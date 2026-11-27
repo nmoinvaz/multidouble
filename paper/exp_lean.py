@@ -23,6 +23,7 @@ up, g_mul, g_add, g_err, addf_x, pair_x, g_parts = TL.up, TL.g_mul, TL.g_add, TL
 S, DEG = 6, 43                       # the squaring threshold 2^-s and the largest degree
 B = 53 * N + 12
 ETA0 = Fr(1, 2 ** 1075)
+ETAM = Fr(1, 2 ** 1050)             # eta_M: what binary64's subnormals add to MUL (exp8EtaM)
 XMAX = Fr(7452, 10)
 BOUND = Fr(3661, 1000)
 SUB = 8                              # intervals of |r| in a group where |r| exceeds 2^-12
@@ -89,12 +90,12 @@ def exp_lo(z):
 
 
 def horner_step(pq, bp, k, st):
-    """hornerStepL with pi^z = pq, zb = bp, eps_z = eta = 0 and v = coreVQ bp"""
+    """hornerStepL with pi^z = pq, zb = bp, eps_z = 0, eta = ETAM and v = coreVQ bp"""
     e1, p1 = st
     Zm = bp * (core_v(bp, k + 1) + e1)
     em, mu = g_mul(pq, p1, Zm)
-    D = bp * e1 + PHI[k] + em
-    ea, pa = g_add([abs(x) for x in FK[k]], mu, core_v(bp, k) + D)
+    D = bp * e1 + PHI[k] + (em + N * ETAM)
+    ea, pa = g_add([abs(x) for x in FK[k]], [x + ETAM for x in mu], core_v(bp, k) + D)
     return up(D + ea), [up(x) for x in pa]
 
 
@@ -109,14 +110,17 @@ def horner_states(pq, bp, d):
 
 
 def exp_w(pq, bp, st):
+    """expWLM: the product within G_MUL up to ETAM"""
     Zw = bp * (core_v(bp, 2) + st[0])
     e1, w1 = g_mul(pq, st[1], Zw)
-    return ((up(Zw + e1), up(e1 + bp * st[0])), [up(x) for x in w1])
+    e1 += N * ETAM
+    return ((up(Zw + e1), up(e1 + bp * st[0])), [up(x + ETAM) for x in w1])
 
 
 def exp_y(pq, bp, D, d, st):
+    """expYLM"""
     e2, w = g_mul(pq, st[1], bp * st[0][0])
-    return (up(e2 + bp * st[0][1] + etr(bp, d) + D), [up(x) for x in w])
+    return (up(e2 + N * ETAM + bp * st[0][1] + etr(bp, d) + D), [up(x + ETAM) for x in w])
 
 
 def exp_t(pq, T0, eta, st):
@@ -125,8 +129,11 @@ def exp_t(pq, T0, eta, st):
 
 
 def exp_sq(T, T2, g, st):
+    """expSqLM"""
     E, ps = st
     em, nu = g_mul(ps, ps, (T + E) ** 2)
+    em += N * ETAM
+    nu = [x + ETAM for x in nu]
     ea, pa = g_add([2 * x for x in ps], nu, T2 + 2 * E * (1 + T) + E ** 2 + em)
     return (up(2 * g * E + E ** 2 + em + ea), [up(x) for x in pa])
 
@@ -340,11 +347,11 @@ def group_text(c, tag):
         sw, sy = c['sw'], c['sy']
         o.append(f'\ndef {tag}_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=\n  (({pair(sw[0][0])},\n     {pair(sw[0][1])}),\n    ['
                  + wrap([pair(x) for x in sw[1]], ', ', 5) + '])\n')
-        o.append(f'\n{DEC}theorem {tag}_wt : expWL red8U 8 (upQ 200) {pqf} {tag}_bp {fin} =\n'
+        o.append(f'\n{DEC}theorem {tag}_wt : expWLM red8U 8 (upQ 200) {pqf} {tag}_bp exp8EtaM {fin} =\n'
                  f'    dyStW {tag}_w := by\n  decide +kernel\n')
         o.append(f'\ndef {tag}_y : (ℤ × ℕ) × List (ℤ × ℕ) :=\n  {st_text(sy, 4)}\n')
-        o.append(f'\n{DEC}theorem {tag}_yt : expYL red8U 8 (upQ 200) {pqf} {tag}_bp\n'
-                 f'    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 {m}) {d} (dyStW {tag}_w) = dySt {tag}_y := by\n  decide +kernel\n')
+        o.append(f'\n{DEC}theorem {tag}_yt : expYLM red8U 8 (upQ 200) {pqf} {tag}_bp\n'
+                 f'    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 {m}) exp8EtaM {d} (dyStW {tag}_w) = dySt {tag}_y := by\n  decide +kernel\n')
         st0 = {}
         for s, sg in ((True, 'p'), (False, 'm')):
             B_ = 'true' if s else 'false'
@@ -445,7 +452,12 @@ if __name__ == '__main__':
     DROP = False
     caught = ctl < ref * (1 - Fr(1, 10 ** 6))
     print(f'control, no error of the last ADDF, falls below explog_consts.py: {caught}')
-    ok = ok and tight and agree and caught
+    ETAM, keep = Fr(1, 2 ** 430), ETAM
+    big = max(max(eps.values()) for _, _, _, _, eps in group_case(wc['k0'], wc['g'])['bins'])
+    ETAM = keep
+    slack = big > BOUND * u8
+    print(f'control, eta_M = 2^-430 exceeds {float(BOUND)} u^8: {slack}')
+    ok = ok and tight and agree and caught and slack
     if len(sys.argv) > 1 and ok:
         os.makedirs(os.path.join(sys.argv[1], 'Exp8'), exist_ok=True)
         for name, text in lean_modules(cs).items():

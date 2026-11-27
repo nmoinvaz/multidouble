@@ -28,6 +28,9 @@ def exp8Eta : ℚ := 1 / 2 ^ 1075
 /-- `η_0[m > 0]` -/
 def exp8Eta1 (m : ℕ) : ℚ := if m = 0 then 0 else exp8Eta
 
+/-- `η_M = 2^{-1050}`, at least what binary64's subnormals add to MUL's bounds at `n = 8` (`mulOpB_within`) -/
+def exp8EtaM : ℚ := 1 / 2 ^ 1050
+
 /-- step (3)'s degree for `|r'| < 2^{e'+1}`: `min(43, ⌈436/(-e' - 1)⌉)` for `e' ≥ -437`, and 1 below -/
 def exp8Deg (e' : ℤ) : ℕ := if e' < -437 then 1 else min 43 ((436 + (-e' - 1) - 1) / (-e' - 1)).toNat
 
@@ -50,7 +53,7 @@ def dyStW (st : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ)) : (ℚ × �
 
 /-- Horner's run on the `F_k`, rounded to 200 bits -/
 abbrev exp8Run (pq : List ℚ) (bp : ℚ) (d a m : ℕ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
-  hornerRunL red8U 8 (upQ 200) (fun i => pq.getD i 0) bp 0 0 exp8F exp8Phi (coreVQ bp) d a m st
+  hornerRunL red8U 8 (upQ 200) (fun i => pq.getD i 0) bp 0 exp8EtaM exp8F exp8Phi (coreVQ bp) d a m st
 
 /-- two pieces of a run make one -/
 theorem exp8Run_cut (pq : List ℚ) (bp : ℚ) (d a m1 m2 : ℕ) {st st1 st2 : ℚ × List ℚ}
@@ -62,14 +65,14 @@ theorem exp8Run_cut (pq : List ℚ) (bp : ℚ) (d a m1 m2 : ℕ) {st st1 st2 : �
 /-- step (3) for `d' ≠ 1`: Horner's run, then the two products and the sum, give the state `st0` -/
 def Exp8HeadH (pos : Bool) (m d : ℕ) (pq : List ℚ) (bp : ℚ) (st0 : ℚ × List ℚ) : Prop :=
   expTL red8U 8 (upQ 200) (fun i => pq.getD i 0) (coreTQ (upQ 200) pos bp 0) exp8Eta
-    (expYL red8U 8 (upQ 200) (fun i => pq.getD i 0) bp (2 * ((8 : ℕ) : ℚ) * exp8Eta1 m) d
-      (expWL red8U 8 (upQ 200) (fun i => pq.getD i 0) bp
+    (expYLM red8U 8 (upQ 200) (fun i => pq.getD i 0) bp (2 * ((8 : ℕ) : ℚ) * exp8Eta1 m) exp8EtaM d
+      (expWLM red8U 8 (upQ 200) (fun i => pq.getD i 0) bp exp8EtaM
         (exp8Run pq bp d 0 (d - 2) (hornerInitL 8 exp8F exp8Phi d)))) = st0
 
 theorem exp8HeadH_mk {pos : Bool} {m d : ℕ} {pq : List ℚ} {bp : ℚ} {st0 sH sY : ℚ × List ℚ}
     {sW : (ℚ × ℚ) × List ℚ} (hH : exp8Run pq bp d 0 (d - 2) (hornerInitL 8 exp8F exp8Phi d) = sH)
-    (hW : expWL red8U 8 (upQ 200) (fun i => pq.getD i 0) bp sH = sW)
-    (hY : expYL red8U 8 (upQ 200) (fun i => pq.getD i 0) bp (2 * ((8 : ℕ) : ℚ) * exp8Eta1 m) d sW = sY)
+    (hW : expWLM red8U 8 (upQ 200) (fun i => pq.getD i 0) bp exp8EtaM sH = sW)
+    (hY : expYLM red8U 8 (upQ 200) (fun i => pq.getD i 0) bp (2 * ((8 : ℕ) : ℚ) * exp8Eta1 m) exp8EtaM d sW = sY)
     (hT : expTL red8U 8 (upQ 200) (fun i => pq.getD i 0) (coreTQ (upQ 200) pos bp 0) exp8Eta sY = st0) :
     Exp8HeadH pos m d pq bp st0 := by
   unfold Exp8HeadH
@@ -103,13 +106,13 @@ instance (k0 : Bool) (m : ℕ) (eHi : ℤ) (hi : ℚ) (pq : List ℚ) (bpT : ℚ
 def exp8SqChk (pos : Bool) (ap bp : ℚ) : ℕ → ℚ × List ℚ → List (ℚ × List ℚ) → Bool
   | _, _, [] => true
   | j, st, s :: rest =>
-    decide (expSqL red8U 8 (upQ 200) (coreTQ (upQ 200) pos bp j) (coreTQ (upQ 200) pos bp (j + 1))
-      (coreGQ (upQ 200) pos ap bp j) st = s) && exp8SqChk pos ap bp (j + 1) s rest
+    decide (expSqLM red8U 8 (upQ 200) (coreTQ (upQ 200) pos bp j) (coreTQ (upQ 200) pos bp (j + 1))
+      (coreGQ (upQ 200) pos ap bp j) exp8EtaM st = s) && exp8SqChk pos ap bp (j + 1) s rest
 
 theorem exp8SqChk_spec (pos : Bool) (ap bp : ℚ) : ∀ (l : List (ℚ × List ℚ)) (j : ℕ) (st : ℚ × List ℚ),
     exp8SqChk pos ap bp j st l = true → ∀ i < l.length,
-      expSqL red8U 8 (upQ 200) (coreTQ (upQ 200) pos bp (j + i)) (coreTQ (upQ 200) pos bp (j + i + 1))
-        (coreGQ (upQ 200) pos ap bp (j + i)) ((st :: l).getD i (0, [])) = (st :: l).getD (i + 1) (0, [])
+      expSqLM red8U 8 (upQ 200) (coreTQ (upQ 200) pos bp (j + i)) (coreTQ (upQ 200) pos bp (j + i + 1))
+        (coreGQ (upQ 200) pos ap bp (j + i)) exp8EtaM ((st :: l).getD i (0, [])) = (st :: l).getD (i + 1) (0, [])
   | [], _, _, _, i, hi => absurd hi (by simp)
   | s :: rest, j, st, hc, i, hi => by
     simp only [exp8SqChk, Bool.and_eq_true, decide_eq_true_eq] at hc
