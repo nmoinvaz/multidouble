@@ -277,6 +277,40 @@ def expSqL (T T' g : ℚ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
       (T' + 2 * st.1 * (1 + T) + st.1 ^ 2 +
         GmulEQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2)) i))
 
+/-- `expWL` for a product within `G_MUL` up to `η_M`: `nη_M` on the error and `η_M` on each part -/
+def expWLM (πq : ℕ → ℚ) (bp ηM : ℚ) (st : ℚ × List ℚ) : (ℚ × ℚ) × List ℚ :=
+  ((ρ (bp * (coreVQ bp 2 + st.1) + (GmulEQ uq n πq (fun i => st.2.getD i 0) (bp * (coreVQ bp 2 + st.1)) + n * ηM)),
+      ρ ((GmulEQ uq n πq (fun i => st.2.getD i 0) (bp * (coreVQ bp 2 + st.1)) + n * ηM) + bp * st.1)),
+    (List.range n).map fun i => ρ (GmulPQ uq n πq (fun i => st.2.getD i 0) (bp * (coreVQ bp 2 + st.1)) i + ηM))
+
+/-- `expYL` for a product within `G_MUL` up to `η_M` -/
+def expYLM (πq : ℕ → ℚ) (bp D ηM : ℚ) (d : ℕ) (st : (ℚ × ℚ) × List ℚ) : ℚ × List ℚ :=
+  (ρ ((GmulEQ uq n πq (fun i => st.2.getD i 0) (bp * st.1.1) + n * ηM) + bp * st.1.2 + eTrQ bp d + D),
+    (List.range n).map fun i => ρ (GmulPQ uq n πq (fun i => st.2.getD i 0) (bp * st.1.1) i + ηM))
+
+/-- `expSqL` for a product within `G_MUL` up to `η_M` -/
+def expSqLM (T T' g ηM : ℚ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
+  (ρ (2 * g * st.1 + st.1 ^ 2 +
+      (GmulEQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) + n * ηM) +
+      GaddEQ uq n (fun i => 2 * st.2.getD i 0)
+        (fun i => GmulPQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) i + ηM)
+        (T' + 2 * st.1 * (1 + T) + st.1 ^ 2 +
+          (GmulEQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) + n * ηM))),
+    (List.range n).map fun i => ρ (GaddPQ uq n (fun i => 2 * st.2.getD i 0)
+      (fun i => GmulPQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) i + ηM)
+      (T' + 2 * st.1 * (1 + T) + st.1 ^ 2 +
+        (GmulEQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) + n * ηM)) i))
+
+theorem expWLM_zero (πq : ℕ → ℚ) (bp : ℚ) (st : ℚ × List ℚ) : expWLM uq n ρ πq bp 0 st = expWL uq n ρ πq bp st := by
+  simp only [expWLM, expWL, mul_zero, add_zero]
+
+theorem expYLM_zero (πq : ℕ → ℚ) (bp D : ℚ) (d : ℕ) (st : (ℚ × ℚ) × List ℚ) :
+    expYLM uq n ρ πq bp D 0 d st = expYL uq n ρ πq bp D d st := by
+  simp only [expYLM, expYL, mul_zero, add_zero]
+
+theorem expSqLM_zero (T T' g : ℚ) (st : ℚ × List ℚ) : expSqLM uq n ρ T T' g 0 st = expSqL uq n ρ T T' g st := by
+  simp only [expSqLM, expSqL, mul_zero, add_zero]
+
 /-- the bound of a case from `(E_m, ψ_m)`: `(E_m + ε_s)/v + (e^δ - 1)`, with bounds of `e^b` or `e^{-a}`, of `v` from
 below and of `e^δ - 1` -/
 def expEpsL (Zexp v dexp : ℚ) (st : ℚ × List ℚ) : ℚ :=
@@ -357,23 +391,24 @@ theorem Gaddf_le_mirror (hn : 1 ≤ n) {α : ℕ → ℝ} {αq : ℕ → ℚ} (h
 include h hρ in
 /-- step (3) for `d' ≠ 1`: from a state above Horner's `(e_2, π^q_2)`, the three steps give a state above
 `(E_0, ψ_0)` -/
-theorem core0_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} {πq : ℕ → ℚ}
+theorem core0M_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} {πq : ℕ → ℚ}
     (hπ0 : ∀ i, 0 ≤ π' i) (hπ : ∀ i < n, π' i ≤ ((πq i : ℚ) : ℝ)) {b' : ℝ} {bp : ℚ} (hb0 : 0 ≤ b')
-    (hb : b' ≤ ((bp : ℚ) : ℝ)) (hbp : bp < 1) {T0 D η : ℝ} {T0q Dq ηq : ℚ} (hT : T0 ≤ ((T0q : ℚ) : ℝ))
+    (hb : b' ≤ ((bp : ℚ) : ℝ)) (hbp : bp < 1) {ηM : ℝ} {ηMq : ℚ} (hηM0 : 0 ≤ ηM)
+    (hηM : ηM ≤ ((ηMq : ℚ) : ℝ)) {T0 D η : ℝ} {T0q Dq ηq : ℚ} (hT : T0 ≤ ((T0q : ℚ) : ℝ))
     (hD : D ≤ ((Dq : ℚ) : ℝ)) (hη : η ≤ ((ηq : ℚ) : ℝ)) (Fk : ℕ → ℕ → ℝ) (φ : ℕ → ℝ) (hφ : ∀ k, 0 ≤ φ k)
     (d : ℕ) (hd : d ≠ 1) (st : ℚ × List ℚ)
-    (hst : Dom n (hornerB p n π' b' 0 0 Fk φ (coreV b' d) d (d - 2)).1
-      (hornerB p n π' b' 0 0 Fk φ (coreV b' d) d (d - 2)).2 st) :
-    Dom n (core0 p n T0 D η π' b' Fk φ d).1 (core0 p n T0 D η π' b' Fk φ d).2
-      (expTL uq n ρ πq T0q ηq (expYL uq n ρ πq bp Dq d (expWL uq n ρ πq bp st))) := by
+    (hst : Dom n (hornerB p n π' b' 0 ηM Fk φ (coreV b' d) d (d - 2)).1
+      (hornerB p n π' b' 0 ηM Fk φ (coreV b' d) d (d - 2)).2 st) :
+    Dom n (core0M p n ηM T0 D η π' b' Fk φ d).1 (core0M p n ηM T0 D η π' b' Fk φ d).2
+      (expTL uq n ρ πq T0q ηq (expYLM uq n ρ πq bp Dq ηMq d (expWLM uq n ρ πq bp ηMq st))) := by
   have hbp' : ((bp : ℚ) : ℝ) < 1 := by exact_mod_cast hbp
   have hbp0 : (0 : ℝ) ≤ ((bp : ℚ) : ℝ) := hb0.trans hb
   have hvk : ∀ k, 0 ≤ coreV b' d k := fun k =>
     (coreV_le hb0 hb d k (by linarith [(Nat.cast_nonneg k : (0 : ℝ) ≤ k)])).1
   obtain ⟨hv0, hv⟩ := coreV_le hb0 hb d 2 (by norm_num; linarith)
   rw [← cast_coreVQ] at hv
-  obtain ⟨hH0, hH20⟩ := hornerB_nonneg p n hA3 hπ0 hb0 le_rfl le_rfl Fk hφ hvk d (d - 2)
-  obtain ⟨H, hHd⟩ : ∃ H, H = hornerB p n π' b' 0 0 Fk φ (coreV b' d) d (d - 2) := ⟨_, rfl⟩
+  obtain ⟨hH0, hH20⟩ := hornerB_nonneg p n hA3 hπ0 hb0 le_rfl hηM0 Fk hφ hvk d (d - 2)
+  obtain ⟨H, hHd⟩ : ∃ H, H = hornerB p n π' b' 0 ηM Fk φ (coreV b' d) d (d - 2) := ⟨_, rfl⟩
   rw [← hHd] at hst hH0 hH20
   obtain ⟨s1, s2⟩ := hst
   -- `w = MUL(r', q)`
@@ -385,32 +420,37 @@ theorem core0_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ
     push_cast
     exact mul_le_mul hb (add_le_add hv s1) (add_nonneg hv0 hH0) hbp0
   obtain ⟨w1, w2⟩ := Gmul_le_mirror p n h hA3 (fun i _ => hπ0 i) (fun i _ => hH20 i) hπ s2 hZwle
-  obtain ⟨hε10, hω10⟩ := Gmul_nonneg p n hA3 hπ0 hH20 hZw0
-  obtain ⟨ε1, hε1⟩ : ∃ ε1, ε1 = GmulE p n π' H.2 Zw := ⟨_, rfl⟩
-  obtain ⟨ω1, hω1⟩ : ∃ ω1, ω1 = GmulP p n π' H.2 Zw := ⟨_, rfl⟩
-  rw [← hε1] at w1 hε10
-  rw [← hω1] at w2 hω10
-  obtain ⟨sW, hsW⟩ : ∃ sW, sW = expWL uq n ρ πq bp st := ⟨_, rfl⟩
+  obtain ⟨hε10', hω10'⟩ := Gmul_nonneg p n hA3 hπ0 hH20 hZw0
+  have hnηM : (n : ℝ) * ηM ≤ n * ((ηMq : ℚ) : ℝ) := mul_le_mul_of_nonneg_left hηM (Nat.cast_nonneg n)
+  have hnηM0 : 0 ≤ (n : ℝ) * ηM := mul_nonneg (Nat.cast_nonneg n) hηM0
+  obtain ⟨ε1, hε1⟩ : ∃ ε1, ε1 = GmulE p n π' H.2 Zw + n * ηM := ⟨_, rfl⟩
+  obtain ⟨ω1, hω1⟩ : ∃ ω1 : ℕ → ℝ, ω1 = fun i => GmulP p n π' H.2 Zw i + ηM := ⟨_, rfl⟩
+  have hε10 : 0 ≤ ε1 := by rw [hε1]; linarith
+  have hω10 : ∀ i, 0 ≤ ω1 i := fun i => by simp only [hω1]; linarith [hω10' i]
+  obtain ⟨sW, hsW⟩ : ∃ sW, sW = expWLM uq n ρ πq bp ηMq st := ⟨_, rfl⟩
   rw [← hsW]
   have hW11 : Zw + ε1 ≤ ((sW.1.1 : ℚ) : ℝ) := by
     rw [hsW]
-    simp only [expWL]
+    simp only [expWLM]
     rw [← hZwq]
     refine le_trans ?_ (Rat.cast_le.mpr (hρ _))
     push_cast
     linarith
   have hW12 : ε1 + b' * H.1 ≤ ((sW.1.2 : ℚ) : ℝ) := by
     rw [hsW]
-    simp only [expWL]
+    simp only [expWLM]
     rw [← hZwq]
     refine le_trans ?_ (Rat.cast_le.mpr (hρ _))
     push_cast
     linarith [mul_le_mul hb s1 hH0 hbp0]
   have hW2 : ∀ i < n, ω1 i ≤ ((sW.2.getD i 0 : ℚ) : ℝ) := fun i hi => by
     rw [hsW]
-    simp only [expWL]
+    simp only [expWLM]
     rw [getD_range_map _ hi, ← hZwq]
-    exact (w2 i).trans (Rat.cast_le.mpr (hρ _))
+    refine le_trans ?_ (Rat.cast_le.mpr (hρ _))
+    push_cast
+    simp only [hω1]
+    linarith [w2 i]
   -- the second product
   obtain ⟨Zy, hZy⟩ : ∃ Zy, Zy = b' * (Zw + ε1) := ⟨_, rfl⟩
   have hZy0 : 0 ≤ Zy := by rw [hZy]; exact mul_nonneg hb0 (add_nonneg hZw0 hε10)
@@ -419,34 +459,35 @@ theorem core0_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ
     push_cast
     exact mul_le_mul hb hW11 (add_nonneg hZw0 hε10) hbp0
   obtain ⟨y1, y2⟩ := Gmul_le_mirror p n h hA3 (fun i _ => hπ0 i) (fun i _ => hω10 i) hπ hW2 hZyle
-  obtain ⟨hε20, hω0⟩ := Gmul_nonneg p n hA3 hπ0 hω10 hZy0
-  obtain ⟨ε2, hε2⟩ : ∃ ε2, ε2 = GmulE p n π' ω1 Zy := ⟨_, rfl⟩
-  obtain ⟨ω, hω⟩ : ∃ ω, ω = GmulP p n π' ω1 Zy := ⟨_, rfl⟩
-  rw [← hε2] at y1 hε20
-  rw [← hω] at y2 hω0
+  obtain ⟨hε20', hω0'⟩ := Gmul_nonneg p n hA3 hπ0 hω10 hZy0
+  obtain ⟨ε2, hε2⟩ : ∃ ε2, ε2 = GmulE p n π' ω1 Zy + n * ηM := ⟨_, rfl⟩
+  obtain ⟨ω, hω⟩ : ∃ ω : ℕ → ℝ, ω = fun i => GmulP p n π' ω1 Zy i + ηM := ⟨_, rfl⟩
   obtain ⟨Em, hEm⟩ : ∃ Em, Em = ε2 + b' * (ε1 + b' * H.1) + eTr b' d + D := ⟨_, rfl⟩
-  obtain ⟨sY, hsY⟩ : ∃ sY, sY = expYL uq n ρ πq bp Dq d sW := ⟨_, rfl⟩
+  obtain ⟨sY, hsY⟩ : ∃ sY, sY = expYLM uq n ρ πq bp Dq ηMq d sW := ⟨_, rfl⟩
   rw [← hsY]
   have hbd : ((bp : ℚ) : ℝ) < d + 2 := by linarith [(Nat.cast_nonneg d : (0 : ℝ) ≤ d)]
   have hY1 : Em ≤ ((sY.1 : ℚ) : ℝ) := by
     rw [hsY]
-    simp only [expYL]
+    simp only [expYLM]
     refine le_trans ?_ (Rat.cast_le.mpr (hρ _))
     push_cast
-    rw [hEm]
+    rw [hEm, hε2]
     have a1 := mul_le_mul hb hW12 (add_nonneg hε10 (mul_nonneg hb0 hH0)) hbp0
     linarith [eTr_le hb0 hb d hbd]
   have hY2 : ∀ i < n, ω i ≤ ((sY.2.getD i 0 : ℚ) : ℝ) := fun i hi => by
     rw [hsY]
-    simp only [expYL]
+    simp only [expYLM]
     rw [getD_range_map _ hi]
-    exact (y2 i).trans (Rat.cast_le.mpr (hρ _))
+    refine le_trans ?_ (Rat.cast_le.mpr (hρ _))
+    push_cast
+    simp only [hω]
+    linarith [y2 i]
   -- the sum and its scaling back
   have hZt : T0 + Em ≤ ((T0q + sY.1 : ℚ) : ℝ) := by push_cast; linarith
   obtain ⟨t1, t2⟩ := Gadd_le_mirror p n h hn hA3 hπ hY2 hZt
-  have hcore : core0 p n T0 D η π' b' Fk φ d =
+  have hcore : core0M p n ηM T0 D η π' b' Fk φ d =
       (Em + GaddE p n π' ω (T0 + Em) + n * η, fun i => GaddP p n π' ω (T0 + Em) i + η) := by
-    simp only [core0, hd, ↓reduceIte]
+    simp only [core0M, hd, ↓reduceIte]
     rw [hEm, hε2, hω, hZy, hε1, hω1, hZw, hHd]
   rw [hcore]
   refine ⟨?_, fun i hi => ?_⟩
@@ -463,38 +504,43 @@ theorem core0_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ
     linarith [t2 i]
 
 include h hρ in
-/-- one squaring: a state above `(E, ψ)` gives one above `sqB`'s -/
-theorem sqB_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T T' g E : ℝ} {ψ : ℕ → ℝ} {Tq T'q gq : ℚ}
+/-- one squaring: a state above `(E, ψ)` gives one above `sqBM`'s -/
+theorem sqBM_le (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T T' g E : ℝ} {ψ : ℕ → ℝ} {Tq T'q gq : ℚ}
+    {ηM : ℝ} {ηMq : ℚ} (hηM0 : 0 ≤ ηM) (hηM : ηM ≤ ((ηMq : ℚ) : ℝ))
     (hT0 : 0 ≤ T) (hT : T ≤ ((Tq : ℚ) : ℝ)) (hT' : T' ≤ ((T'q : ℚ) : ℝ)) (hg0 : 0 ≤ g) (hg : g ≤ ((gq : ℚ) : ℝ))
     (hE0 : 0 ≤ E) (hψ0 : ∀ i, 0 ≤ ψ i) (st : ℚ × List ℚ) (hst : Dom n E ψ st) :
-    Dom n (sqB p n T T' g E ψ).1 (sqB p n T T' g E ψ).2 (expSqL uq n ρ Tq T'q gq st) := by
+    Dom n (sqBM p n ηM T T' g E ψ).1 (sqBM p n ηM T T' g E ψ).2 (expSqLM uq n ρ Tq T'q gq ηMq st) := by
   obtain ⟨s1, s2⟩ := hst
   have hEq0 : (0 : ℝ) ≤ ((st.1 : ℚ) : ℝ) := hE0.trans s1
   have hZm : (T + E) ^ 2 ≤ (((Tq + st.1) ^ 2 : ℚ) : ℝ) := by
     push_cast
     exact pow_le_pow_left₀ (by linarith) (by linarith) 2
   obtain ⟨m1, m2⟩ := Gmul_le_mirror p n h hA3 (fun i _ => hψ0 i) (fun i _ => hψ0 i) s2 s2 hZm
-  obtain ⟨hεm0, -⟩ := Gmul_nonneg p n hA3 hψ0 hψ0 (Zb := (T + E) ^ 2) (by positivity)
-  obtain ⟨εm, hεm⟩ : ∃ εm, εm = GmulE p n ψ ψ ((T + E) ^ 2) := ⟨_, rfl⟩
-  rw [← hεm] at m1 hεm0
+  obtain ⟨hεm0', hν0'⟩ := Gmul_nonneg p n hA3 hψ0 hψ0 (Zb := (T + E) ^ 2) (by positivity)
+  have hnηM : (n : ℝ) * ηM ≤ n * ((ηMq : ℚ) : ℝ) := mul_le_mul_of_nonneg_left hηM (Nat.cast_nonneg n)
+  have hnηM0 : 0 ≤ (n : ℝ) * ηM := mul_nonneg (Nat.cast_nonneg n) hηM0
+  obtain ⟨εm, hεm⟩ : ∃ εm, εm = GmulE p n ψ ψ ((T + E) ^ 2) + n * ηM := ⟨_, rfl⟩
+  have hεm0 : 0 ≤ εm := by rw [hεm]; linarith
   have hE2 : E ^ 2 ≤ ((st.1 : ℚ) : ℝ) ^ 2 := pow_le_pow_left₀ hE0 s1 2
   have hET : 2 * E * (1 + T) ≤ 2 * ((st.1 : ℚ) : ℝ) * (1 + ((Tq : ℚ) : ℝ)) :=
     mul_le_mul (by linarith) (by linarith) (by linarith) (by linarith)
   have hZs : T' + 2 * E * (1 + T) + E ^ 2 + εm ≤ ((T'q + 2 * st.1 * (1 + Tq) + st.1 ^ 2 +
-      GmulEQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((Tq + st.1) ^ 2) : ℚ) : ℝ) := by
+      (GmulEQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((Tq + st.1) ^ 2) + n * ηMq) : ℚ) : ℝ) := by
     push_cast
     linarith
   obtain ⟨a1, a2⟩ := Gadd_le_mirror p n h hn hA3 (α := fun i => 2 * ψ i)
-    (αq := fun i => 2 * st.2.getD i 0) (fun i hi => by push_cast; linarith [s2 i hi]) (fun j _ => m2 j) hZs
+    (αq := fun i => 2 * st.2.getD i 0) (β := fun i => GmulP p n ψ ψ ((T + E) ^ 2) i + ηM)
+    (βq := fun i => GmulPQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((Tq + st.1) ^ 2) i + ηMq)
+    (fun i hi => by push_cast; linarith [s2 i hi]) (fun j _ => by push_cast; linarith [m2 j]) hZs
   have hgE : 2 * g * E ≤ 2 * ((gq : ℚ) : ℝ) * ((st.1 : ℚ) : ℝ) :=
     mul_le_mul (by linarith) s1 hE0 (by linarith)
   refine ⟨?_, fun i hi => ?_⟩
-  · simp only [sqB, expSqL]
+  · simp only [sqBM, expSqLM]
     rw [← hεm]
     refine le_trans ?_ (Rat.cast_le.mpr (hρ _))
     push_cast
     linarith
-  · simp only [sqB, expSqL]
+  · simp only [sqBM, expSqLM]
     rw [getD_range_map _ hi, ← hεm]
     exact (a2 i).trans (Rat.cast_le.mpr (hρ _))
 
@@ -582,16 +628,17 @@ theorem coreG_le {pos : Bool} {a' b' : ℝ} {ap bp : ℚ} (ha0 : 0 ≤ ap) (ha :
 include h hρ in
 /-- step (3) from Horner's run: the three steps on the last state of `hornerRunL`, with `π^z` a list and `v_k`
 replaced by its bound, give a state above `(E_0, ψ_0)` -/
-theorem core0_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} (pq : List ℚ)
+theorem core0M_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} (pq : List ℚ)
     (hπ0 : ∀ i, 0 ≤ π' i) (hπ : ∀ i < n, π' i ≤ ((pq.getD i 0 : ℚ) : ℝ)) (hpq0 : ∀ i, 0 ≤ pq.getD i 0)
-    {b' : ℝ} {bp : ℚ} (hb0 : 0 ≤ b') (hb : b' ≤ ((bp : ℚ) : ℝ)) (hbp : bp < 1) {T0 D η : ℝ} {T0q Dq ηq : ℚ}
+    {b' : ℝ} {bp : ℚ} (hb0 : 0 ≤ b') (hb : b' ≤ ((bp : ℚ) : ℝ)) (hbp : bp < 1) {ηMq : ℚ} (hηM0 : 0 ≤ ηMq)
+    {T0 D η : ℝ} {T0q Dq ηq : ℚ}
     (hT : T0 ≤ ((T0q : ℚ) : ℝ)) (hD : D ≤ ((Dq : ℚ) : ℝ)) (hη : η ≤ ((ηq : ℚ) : ℝ)) (Fk : ℕ → ℕ → ℚ)
     (hF0 : ∀ k i, n ≤ i → Fk k i = 0) (φ : ℕ → ℚ) (hφ : ∀ k, 0 ≤ φ k) (d : ℕ) (hd : d ≠ 1) :
-    Dom n (core0 p n T0 D η π' b' (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d).1
-      (core0 p n T0 D η π' b' (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d).2
-      (expTL uq n ρ (fun i => pq.getD i 0) T0q ηq (expYL uq n ρ (fun i => pq.getD i 0) bp Dq d
-        (expWL uq n ρ (fun i => pq.getD i 0) bp
-          (hornerRunL uq n ρ (fun i => pq.getD i 0) bp 0 0 Fk φ (coreVQ bp) d 0 (d - 2)
+    Dom n (core0M p n ((ηMq : ℚ) : ℝ) T0 D η π' b' (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d).1
+      (core0M p n ((ηMq : ℚ) : ℝ) T0 D η π' b' (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d).2
+      (expTL uq n ρ (fun i => pq.getD i 0) T0q ηq (expYLM uq n ρ (fun i => pq.getD i 0) bp Dq ηMq d
+        (expWLM uq n ρ (fun i => pq.getD i 0) bp ηMq
+          (hornerRunL uq n ρ (fun i => pq.getD i 0) bp 0 ηMq Fk φ (coreVQ bp) d 0 (d - 2)
             (hornerInitL n Fk φ d))))) := by
   have hbp' : ((bp : ℚ) : ℝ) < 1 := by exact_mod_cast hbp
   have hbp0 : (0 : ℝ) ≤ ((bp : ℚ) : ℝ) := hb0.trans hb
@@ -603,73 +650,88 @@ theorem core0_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : �
   have hvq0 : ∀ k, (0 : ℚ) ≤ coreVQ bp k := fun k => by
     have := (hvk k).1.trans (hvk k).2
     exact_mod_cast this
-  refine core0_le p n h hρ hn hA3 hπ0 hπ hb0 hb hbp hT hD hη _ _ hφ' d hd _ ?_
+  have hηM0' : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
+  refine core0M_le p n h hρ hn hA3 hπ0 hπ hb0 hb hbp hηM0' le_rfl hT hD hη _ _ hφ' d hd _ ?_
   -- Horner's bounds: below `n`, then at the rational `z̄` and `v`, then their rounded mirrors
-  have ht := hornerB_trunc p n π' b' 0 0 (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) (coreV b' d) d
+  have ht := hornerB_trunc p n π' b' 0 ((ηMq : ℚ) : ℝ)
+    (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) (coreV b' d) d
     (d - 2)
   have hm := hornerB_mono2 p n hA3 (πz := trunc n π') (πz' := fun i => ((pq.getD i 0 : ℚ) : ℝ))
     (trunc_nonneg n fun i _ => hπ0 i) (fun i => by
       unfold trunc
       split_ifs with hi
       · exact hπ i hi
-      · exact_mod_cast hpq0 i) hb0 hb (le_refl (0 : ℝ)) (le_refl (0 : ℝ)) (le_refl (0 : ℝ))
+      · exact_mod_cast hpq0 i) hb0 hb (le_refl (0 : ℝ)) (le_refl (0 : ℝ)) hηM0'
     (fun k i => ((Fk k i : ℚ) : ℝ)) hφ' (fun k => (hvk k).1) (fun k => (hvk k).2) d (d - 2)
   have hr := hornerRunL_ge p n h hρ hn hA3 (πz := fun i => ((pq.getD i 0 : ℚ) : ℝ))
     (πzq := fun i => pq.getD i 0) (fun i => by exact_mod_cast hpq0 i) (fun i => le_rfl) hbpq0 (εz := 0)
-    (εzq := 0) le_rfl (by simp) (η := 0) le_rfl Fk hF0 hφ hvq0 d (d - 2)
-  simp only [Rat.cast_zero] at hr
+    (εzq := 0) le_rfl (by simp) (η := ηMq) hηM0 Fk hF0 hφ hvq0 d (d - 2)
   rw [ht] at hm
   exact ⟨hm.1.trans hr.1, fun i _ => (hm.2 i).trans (hr.2 i)⟩
 
 include h hρ in
-/-- the squarings: from a state above `(E_0, ψ_0)`, states that follow each other by `expSqL` stay above `coreE`'s -/
-theorem coreE_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T g : ℕ → ℝ} {E0 : ℝ} {ψ0 : ℕ → ℝ}
+/-- the squarings: from a state above `(E_0, ψ_0)`, states that follow each other by `expSqLM` stay above `coreEM`'s -/
+theorem coreEM_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T g : ℕ → ℝ} {E0 : ℝ} {ψ0 : ℕ → ℝ}
+    {ηMq : ℚ} (hηM0 : 0 ≤ ηMq)
     (Tq gq : ℕ → ℚ) (m : ℕ) (hT0 : ∀ j, 0 ≤ T j) (hT : ∀ j ≤ m, T j ≤ ((Tq j : ℚ) : ℝ)) (hg0 : ∀ j, 0 ≤ g j)
     (hg : ∀ j < m, g j ≤ ((gq j : ℚ) : ℝ)) (hE0 : 0 ≤ E0) (hψ0 : ∀ i, 0 ≤ ψ0 i) (sts : ℕ → ℚ × List ℚ)
     (h0 : Dom n E0 ψ0 (sts 0))
-    (hstep : ∀ j < m, expSqL uq n ρ (Tq j) (Tq (j + 1)) (gq j) (sts j) = sts (j + 1)) :
-    ∀ j ≤ m, Dom n (coreE p n T g E0 ψ0 j).1 (coreE p n T g E0 ψ0 j).2 (sts j) ∧
-      0 ≤ (coreE p n T g E0 ψ0 j).1 ∧ ∀ i, 0 ≤ (coreE p n T g E0 ψ0 j).2 i
+    (hstep : ∀ j < m, expSqLM uq n ρ (Tq j) (Tq (j + 1)) (gq j) ηMq (sts j) = sts (j + 1)) :
+    ∀ j ≤ m, Dom n (coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 j).1 (coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 j).2 (sts j) ∧
+      0 ≤ (coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 j).1 ∧ ∀ i, 0 ≤ (coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 j).2 i
   | 0, _ => ⟨h0, hE0, hψ0⟩
   | j + 1, hj => by
-    obtain ⟨i1, i2, i3⟩ := coreE_cert hn hA3 Tq gq m hT0 hT hg0 hg hE0 hψ0 sts h0 hstep j (by omega)
-    obtain ⟨E, hE⟩ : ∃ E, E = (coreE p n T g E0 ψ0 j).1 := ⟨_, rfl⟩
-    obtain ⟨ψ, hψ⟩ : ∃ ψ, ψ = (coreE p n T g E0 ψ0 j).2 := ⟨_, rfl⟩
+    obtain ⟨i1, i2, i3⟩ := coreEM_cert hn hA3 hηM0 Tq gq m hT0 hT hg0 hg hE0 hψ0 sts h0 hstep j (by omega)
+    obtain ⟨E, hE⟩ : ∃ E, E = (coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 j).1 := ⟨_, rfl⟩
+    obtain ⟨ψ, hψ⟩ : ∃ ψ, ψ = (coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 j).2 := ⟨_, rfl⟩
     rw [← hE, ← hψ] at i1
     rw [← hE] at i2
     rw [← hψ] at i3
-    have hs := sqB_le p n h hρ hn hA3 (hT0 j) (hT j (by omega)) (hT (j + 1) hj) (hg0 j) (hg j (by omega)) i2 i3
-      (sts j) i1
+    have hηM0' : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
+    have hs := sqBM_le p n h hρ hn hA3 hηM0' le_rfl (hT0 j) (hT j (by omega)) (hT (j + 1) hj) (hg0 j)
+      (hg j (by omega)) i2 i3 (sts j) i1
     rw [hstep j (by omega)] at hs
-    have hce : coreE p n T g E0 ψ0 (j + 1) = sqB p n (T j) (T (j + 1)) (g j) E ψ := by
+    have hce : coreEM p n ((ηMq : ℚ) : ℝ) T g E0 ψ0 (j + 1) = sqBM p n ((ηMq : ℚ) : ℝ) (T j) (T (j + 1)) (g j) E ψ := by
       rw [hE, hψ]
       rfl
     rw [hce]
     refine ⟨hs, ?_, ?_⟩
     · obtain ⟨hεm0, hν0⟩ := Gmul_nonneg p n hA3 i3 i3 (Zb := (T j + E) ^ 2) (by positivity)
-      have hZs : 0 ≤ T (j + 1) + 2 * E * (1 + T j) + E ^ 2 + GmulE p n ψ ψ ((T j + E) ^ 2) := by
+      have hZs : 0 ≤ T (j + 1) + 2 * E * (1 + T j) + E ^ 2 +
+          (GmulE p n ψ ψ ((T j + E) ^ 2) + n * ((ηMq : ℚ) : ℝ)) := by
         have := hT0 j
         have := hT0 (j + 1)
+        have : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
         positivity
-      obtain ⟨hεa0, -⟩ := Gadd_nonneg p n hA3 (α := fun i => 2 * ψ i) (fun i => by linarith [i3 i]) hν0 hZs
-      simp only [sqB]
+      have hν0' : ∀ i, 0 ≤ GmulP p n ψ ψ ((T j + E) ^ 2) i + ((ηMq : ℚ) : ℝ) := fun i => by
+        have : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
+        linarith [hν0 i]
+      obtain ⟨hεa0, -⟩ := Gadd_nonneg p n hA3 (α := fun i => 2 * ψ i) (fun i => by linarith [i3 i]) hν0' hZs
+      simp only [sqBM]
       have := hg0 j
+      have : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
       positivity
     · obtain ⟨hεm0, hν0⟩ := Gmul_nonneg p n hA3 i3 i3 (Zb := (T j + E) ^ 2) (by positivity)
-      have hZs : 0 ≤ T (j + 1) + 2 * E * (1 + T j) + E ^ 2 + GmulE p n ψ ψ ((T j + E) ^ 2) := by
+      have hZs : 0 ≤ T (j + 1) + 2 * E * (1 + T j) + E ^ 2 +
+          (GmulE p n ψ ψ ((T j + E) ^ 2) + n * ((ηMq : ℚ) : ℝ)) := by
         have := hT0 j
         have := hT0 (j + 1)
+        have : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
         positivity
-      obtain ⟨-, hπa0⟩ := Gadd_nonneg p n hA3 (α := fun i => 2 * ψ i) (fun i => by linarith [i3 i]) hν0 hZs
-      simp only [sqB]
+      have hν0' : ∀ i, 0 ≤ GmulP p n ψ ψ ((T j + E) ^ 2) i + ((ηMq : ℚ) : ℝ) := fun i => by
+        have : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
+        linarith [hν0 i]
+      obtain ⟨-, hπa0⟩ := Gadd_nonneg p n hA3 (α := fun i => 2 * ψ i) (fun i => by linarith [i3 i]) hν0' hZs
+      simp only [sqBM]
       exact hπa0
 
 omit h in
 /-- `(E_0, ψ_0)` is nonnegative -/
-theorem core0_nonneg (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} (hπ0 : ∀ i, 0 ≤ π' i) {b' T0 D η : ℝ}
+theorem core0M_nonneg (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} (hπ0 : ∀ i, 0 ≤ π' i) {ηM b' T0 D η : ℝ}
+    (hηM0 : 0 ≤ ηM)
     (hb0 : 0 ≤ b') (hb1 : b' < 1) (hT0 : 0 ≤ T0) (hD0 : 0 ≤ D) (hη0 : 0 ≤ η) (Fk : ℕ → ℕ → ℝ) (φ : ℕ → ℝ)
     (hφ : ∀ k, 0 ≤ φ k) (d : ℕ) :
-    0 ≤ (core0 p n T0 D η π' b' Fk φ d).1 ∧ ∀ i, 0 ≤ (core0 p n T0 D η π' b' Fk φ d).2 i := by
+    0 ≤ (core0M p n ηM T0 D η π' b' Fk φ d).1 ∧ ∀ i, 0 ≤ (core0M p n ηM T0 D η π' b' Fk φ d).2 i := by
   have htr : ∀ d : ℕ, 0 ≤ eTr b' d := fun d => by
     unfold eTr
     have hd2 : (0 : ℝ) < d + 2 := by positivity
@@ -679,34 +741,38 @@ theorem core0_nonneg (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} (
     positivity
   by_cases hd : d = 1
   · subst hd
-    simp only [core0, ↓reduceIte]
+    simp only [core0M, ↓reduceIte]
     exact ⟨add_nonneg (htr 1) hD0, hπ0⟩
   · have hvk : ∀ k, 0 ≤ coreV b' d k := fun k =>
       (coreV_le hb0 le_rfl d k (by linarith [(Nat.cast_nonneg k : (0 : ℝ) ≤ k)])).1
-    obtain ⟨hH0, hH20⟩ := hornerB_nonneg p n hA3 hπ0 hb0 le_rfl le_rfl Fk hφ hvk d (d - 2)
-    obtain ⟨H, hHd⟩ : ∃ H, H = hornerB p n π' b' 0 0 Fk φ (coreV b' d) d (d - 2) := ⟨_, rfl⟩
+    obtain ⟨hH0, hH20⟩ := hornerB_nonneg p n hA3 hπ0 hb0 le_rfl hηM0 Fk hφ hvk d (d - 2)
+    obtain ⟨H, hHd⟩ : ∃ H, H = hornerB p n π' b' 0 ηM Fk φ (coreV b' d) d (d - 2) := ⟨_, rfl⟩
     rw [← hHd] at hH0 hH20
+    have hnηM0 : 0 ≤ (n : ℝ) * ηM := mul_nonneg (Nat.cast_nonneg n) hηM0
     have hZw0 : 0 ≤ b' * (coreV b' d 2 + H.1) := mul_nonneg hb0 (add_nonneg (hvk 2) hH0)
     obtain ⟨hε10, hω10⟩ := Gmul_nonneg p n hA3 hπ0 hH20 hZw0
-    have hZy0 : 0 ≤ b' * (b' * (coreV b' d 2 + H.1) + GmulE p n π' H.2 (b' * (coreV b' d 2 + H.1))) :=
-      mul_nonneg hb0 (add_nonneg hZw0 hε10)
-    obtain ⟨hε20, hω0⟩ := Gmul_nonneg p n hA3 hπ0 hω10 hZy0
-    obtain ⟨Em, hEm⟩ : ∃ Em, Em = GmulE p n π' (GmulP p n π' H.2 (b' * (coreV b' d 2 + H.1)))
-        (b' * (b' * (coreV b' d 2 + H.1) + GmulE p n π' H.2 (b' * (coreV b' d 2 + H.1)))) +
-        b' * (GmulE p n π' H.2 (b' * (coreV b' d 2 + H.1)) + b' * H.1) + eTr b' d + D := ⟨_, rfl⟩
+    obtain ⟨ε1, hε1⟩ : ∃ ε1, ε1 = GmulE p n π' H.2 (b' * (coreV b' d 2 + H.1)) + n * ηM := ⟨_, rfl⟩
+    obtain ⟨ω1, hω1⟩ : ∃ ω1 : ℕ → ℝ, ω1 = fun i => GmulP p n π' H.2 (b' * (coreV b' d 2 + H.1)) i + ηM :=
+      ⟨_, rfl⟩
+    have hε1' : 0 ≤ ε1 := by rw [hε1]; linarith
+    have hω1' : ∀ i, 0 ≤ ω1 i := fun i => by simp only [hω1]; linarith [hω10 i]
+    have hZy0 : 0 ≤ b' * (b' * (coreV b' d 2 + H.1) + ε1) := mul_nonneg hb0 (add_nonneg hZw0 hε1')
+    obtain ⟨hε20, hω0⟩ := Gmul_nonneg p n hA3 hπ0 hω1' hZy0
+    obtain ⟨ω, hω⟩ : ∃ ω : ℕ → ℝ, ω = fun i => GmulP p n π' ω1 (b' * (b' * (coreV b' d 2 + H.1) + ε1)) i + ηM :=
+      ⟨_, rfl⟩
+    have hω' : ∀ i, 0 ≤ ω i := fun i => by simp only [hω]; linarith [hω0 i]
+    obtain ⟨Em, hEm⟩ : ∃ Em, Em = (GmulE p n π' ω1 (b' * (b' * (coreV b' d 2 + H.1) + ε1)) + n * ηM) +
+        b' * (ε1 + b' * H.1) + eTr b' d + D := ⟨_, rfl⟩
     have hEm0 : 0 ≤ Em := by
       rw [hEm]
       have := htr d
-      have := mul_nonneg hb0 (add_nonneg hε10 (mul_nonneg hb0 hH0))
+      have := mul_nonneg hb0 (add_nonneg hε1' (mul_nonneg hb0 hH0))
       linarith
-    obtain ⟨ha0, hpa0⟩ := Gadd_nonneg p n hA3 hπ0 hω0 (Zb := T0 + Em) (by linarith)
-    have hcore : core0 p n T0 D η π' b' Fk φ d = (Em + GaddE p n π'
-        (GmulP p n π' (GmulP p n π' H.2 (b' * (coreV b' d 2 + H.1)))
-          (b' * (b' * (coreV b' d 2 + H.1) + GmulE p n π' H.2 (b' * (coreV b' d 2 + H.1))))) (T0 + Em) + n * η,
-        fun i => GaddP p n π' (GmulP p n π' (GmulP p n π' H.2 (b' * (coreV b' d 2 + H.1)))
-          (b' * (b' * (coreV b' d 2 + H.1) + GmulE p n π' H.2 (b' * (coreV b' d 2 + H.1))))) (T0 + Em) i + η) := by
-      simp only [core0, hd, ↓reduceIte]
-      rw [hEm, hHd]
+    obtain ⟨ha0, hpa0⟩ := Gadd_nonneg p n hA3 hπ0 hω' (Zb := T0 + Em) (by linarith)
+    have hcore : core0M p n ηM T0 D η π' b' Fk φ d =
+        (Em + GaddE p n π' ω (T0 + Em) + n * η, fun i => GaddP p n π' ω (T0 + Em) i + η) := by
+      simp only [core0M, hd, ↓reduceIte]
+      rw [hEm, hω, hε1, hω1, hHd]
     rw [hcore]
     refine ⟨?_, fun i => add_nonneg (hpa0 i) hη0⟩
     have := mul_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n) hη0
@@ -714,9 +780,11 @@ theorem core0_nonneg (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {π' : ℕ → ℝ} (
     linarith
 
 include h hρ in
-/-- the bound of a case from stored states: Horner's run and step (3) at bounds `p_q` and `b_T` of `π'` and `b'`, the
-squarings at a bound `b_B` of `b'`, each state following the one before by `expSqL`, and `expEpsL` on the last -/
-theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : Bool) (e : ℤ) (m d : ℕ)
+/-- the bound of a case from stored states, for a product within `G_MUL` up to `η_M`: Horner's run and step (3) at
+bounds `p_q` and `b_T` of `π'` and `b'`, the squarings at a bound `b_B` of `b'`, each state following the one before by
+`expSqLM`, and `expEpsL` on the last -/
+theorem expEpsM_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (ηMq : ℚ) (hηM0 : 0 ≤ ηMq) (pos : Bool)
+    (e : ℤ) (m d : ℕ)
     (aq bq δq η₁q η₂q : ℚ) (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℚ) (hF0 : ∀ k i, n ≤ i → Fk k i = 0) (φ : ℕ → ℚ)
     (hφ : ∀ k, 0 ≤ φ k) (hη₁ : 0 ≤ η₁q) (hη₂ : 0 ≤ η₂q) (ha0 : 0 ≤ aq) (hab : aq ≤ bq) (hδ0 : 0 ≤ δq)
     (hbδ : bq + δq ≤ 1) (hπ0 : ∀ i, 0 ≤ π i) (pq : List ℚ) (bpT : ℚ)
@@ -724,17 +792,17 @@ theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : 
     (hbpT : coreBp n e m ((bq : ℚ) : ℝ) ((η₁q : ℚ) : ℝ) ≤ ((bpT : ℚ) : ℝ)) (hbpT1 : bpT < 1) (st0 : ℚ × List ℚ)
     (hhead : if d = 1 then st0 = (eTrQ bpT 1 + 2 * n * η₁q, pq) else
       expTL uq n ρ (fun i => pq.getD i 0) (coreTQ ρ pos bpT 0) η₂q
-        (expYL uq n ρ (fun i => pq.getD i 0) bpT (2 * n * η₁q) d (expWL uq n ρ (fun i => pq.getD i 0) bpT
-          (hornerRunL uq n ρ (fun i => pq.getD i 0) bpT 0 0 Fk φ (coreVQ bpT) d 0 (d - 2)
+        (expYLM uq n ρ (fun i => pq.getD i 0) bpT (2 * n * η₁q) ηMq d (expWLM uq n ρ (fun i => pq.getD i 0) bpT ηMq
+          (hornerRunL uq n ρ (fun i => pq.getD i 0) bpT 0 ηMq Fk φ (coreVQ bpT) d 0 (d - 2)
             (hornerInitL n Fk φ d)))) = st0)
     (bpB : ℚ) (hbpB : coreBp n e m ((bq : ℚ) : ℝ) ((η₁q : ℚ) : ℝ) ≤ ((bpB : ℚ) : ℝ)) (hbpB1 : 2 ^ m * bpB ≤ 1)
     (sts : ℕ → ℚ × List ℚ) (hs0 : sts 0 = st0)
-    (hstep : ∀ j < m, expSqL uq n ρ (coreTQ ρ pos bpB j) (coreTQ ρ pos bpB (j + 1))
-      (coreGQ ρ pos ((2 : ℚ) ^ (-(m : ℤ)) * aq) bpB j) (sts j) = sts (j + 1))
+    (hstep : ∀ j < m, expSqLM uq n ρ (coreTQ ρ pos bpB j) (coreTQ ρ pos bpB (j + 1))
+      (coreGQ ρ pos ((2 : ℚ) ^ (-(m : ℤ)) * aq) bpB j) ηMq (sts j) = sts (j + 1))
     (εq : ℚ) (hv0 : 0 < (if pos then expLoQ (aq - δq) else expLoQ (-bq - δq)))
     (hfin : expEpsL uq n (ρ (if pos then expUpQ bq else expUpQ (-aq)))
       (if pos then expLoQ (aq - δq) else expLoQ (-bq - δq)) (expUpQ δq - 1) (sts m) ≤ εq) :
-    expEps p n ((η₁q : ℚ) : ℝ) ((η₂q : ℚ) : ℝ) pos e m ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) ((δq : ℚ) : ℝ) π
+    expEpsM p n ((ηMq : ℚ) : ℝ) ((η₁q : ℚ) : ℝ) ((η₂q : ℚ) : ℝ) pos e m ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) ((δq : ℚ) : ℝ) π
       (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d ≤ ((εq : ℚ) : ℝ) := by
   have hη₁' : (0 : ℝ) ≤ ((η₁q : ℚ) : ℝ) := by exact_mod_cast hη₁
   have hη₂' : (0 : ℝ) ≤ ((η₂q : ℚ) : ℝ) := by exact_mod_cast hη₂
@@ -776,7 +844,8 @@ theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : 
     unfold coreG
     split_ifs <;> exact (Real.exp_pos _).le
   -- the head
-  obtain ⟨c0, hc0d⟩ : ∃ c0, c0 = core0 p n (T 0) (2 * n * ((η₁q : ℚ) : ℝ)) ((η₂q : ℚ) : ℝ) π' b'
+  have hηM0' : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
+  obtain ⟨c0, hc0d⟩ : ∃ c0, c0 = core0M p n ((ηMq : ℚ) : ℝ) (T 0) (2 * n * ((η₁q : ℚ) : ℝ)) ((η₂q : ℚ) : ℝ) π' b'
       (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d := ⟨_, rfl⟩
   have hT00 : T 0 ≤ ((coreTQ ρ pos bpT 0 : ℚ) : ℝ) := by
     rw [hT]
@@ -788,14 +857,14 @@ theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : 
     · subst hd
       simp only [↓reduceIte] at hhead
       rw [hhead]
-      simp only [core0, ↓reduceIte]
+      simp only [core0M, ↓reduceIte]
       refine ⟨?_, fun i hi => hpq i hi⟩
       push_cast
       linarith [eTr_le hb'0 hbpT 1 (by push_cast; linarith)]
     · simp only [hd, ↓reduceIte] at hhead
       rw [← hhead]
-      exact core0_cert p n h hρ hn hA3 pq hπ'0 hpq hpq0 hb'0 hbpT hbpT1 hT00 hD le_rfl Fk hF0 φ hφ d hd
-  obtain ⟨hc00, hc01⟩ := core0_nonneg p n hA3 hπ'0 hb'0 (lt_of_le_of_lt hbpT hbpT1') (hT0 0)
+      exact core0M_cert p n h hρ hn hA3 pq hπ'0 hpq hpq0 hb'0 hbpT hbpT1 hηM0 hT00 hD le_rfl Fk hF0 φ hφ d hd
+  obtain ⟨hc00, hc01⟩ := core0M_nonneg p n hA3 hπ'0 hηM0' hb'0 (lt_of_le_of_lt hbpT hbpT1') (hT0 0)
     (by positivity : (0 : ℝ) ≤ 2 * n * ((η₁q : ℚ) : ℝ)) hη₂' (fun k i => ((Fk k i : ℚ) : ℝ))
     (fun k => ((φ k : ℚ) : ℝ)) hφ' d
   rw [← hc0d] at hc00 hc01
@@ -811,16 +880,16 @@ theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : 
     calc (2 : ℚ) ^ j * ((2 : ℚ) ^ (-(m : ℤ)) * aq) = (2 : ℚ) ^ j * (2 : ℚ) ^ (-(m : ℤ)) * aq := by ring
       _ ≤ 1 * aq := mul_le_mul_of_nonneg_right h1 ha0
       _ ≤ 1 := by linarith
-  obtain ⟨f1, f2, f3⟩ := coreE_cert p n h hρ hn hA3 (T := T) (g := g) (coreTQ ρ pos bpB)
+  obtain ⟨f1, f2, f3⟩ := coreEM_cert p n h hρ hn hA3 (T := T) (g := g) hηM0 (coreTQ ρ pos bpB)
     (coreGQ ρ pos ((2 : ℚ) ^ (-(m : ℤ)) * aq) bpB) m hT0
     (fun j hj => by rw [hT]; exact (coreT_le hρ hb'0 hbpB j (hpow j hj)).2) hg0
     (fun j hj => by
       rw [hg]
       exact (coreG_le hρ hap0 hapc.le hb'0 hbpB j (hpowa j hj.le) (hpow j hj.le)).2)
     hc00 hc01 sts (by rw [hs0]; exact hhd) hstep m le_rfl
-  have hcb : coreBound p n ((η₁q : ℚ) : ℝ) ((η₂q : ℚ) : ℝ) pos e m ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) π
-      (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d = coreE p n T g c0.1 c0.2 m := by
-    rw [coreBound, hc0d, hT, hg, hb', hπ']
+  have hcb : coreBoundM p n ((ηMq : ℚ) : ℝ) ((η₁q : ℚ) : ℝ) ((η₂q : ℚ) : ℝ) pos e m ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) π
+      (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d = coreEM p n ((ηMq : ℚ) : ℝ) T g c0.1 c0.2 m := by
+    rw [coreBoundM, hc0d, hT, hg, hb', hπ']
   -- the last ADDF and the division by `v`
   obtain ⟨Zr, hZr⟩ : ∃ Zr, Zr = (if pos then Real.exp ((bq : ℚ) : ℝ) else Real.exp (-((aq : ℚ) : ℝ))) := ⟨_, rfl⟩
   have hZr0 : 0 ≤ Zr := by rw [hZr]; split_ifs <;> exact (Real.exp_pos _).le
@@ -856,10 +925,44 @@ theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : 
     linarith
   have hfinal := expEps_le p n h hn f2 f3 hZr0 hZrle hv0 hV hdr (sts m) f1
   refine le_trans ?_ (hfinal.trans (Rat.cast_le.mpr hfin))
-  rw [expEps, hcb]
+  rw [expEpsM, hcb]
   unfold expZ
   rw [← hZr]
   exact le_of_eq (by ring)
+
+include h hρ in
+/-- the bound of a case from stored states: Horner's run and step (3) at bounds `p_q` and `b_T` of `π'` and `b'`, the
+squarings at a bound `b_B` of `b'`, each state following the one before by `expSqL`, and `expEpsL` on the last -/
+theorem expEps_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (pos : Bool) (e : ℤ) (m d : ℕ)
+    (aq bq δq η₁q η₂q : ℚ) (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℚ) (hF0 : ∀ k i, n ≤ i → Fk k i = 0) (φ : ℕ → ℚ)
+    (hφ : ∀ k, 0 ≤ φ k) (hη₁ : 0 ≤ η₁q) (hη₂ : 0 ≤ η₂q) (ha0 : 0 ≤ aq) (hab : aq ≤ bq) (hδ0 : 0 ≤ δq)
+    (hbδ : bq + δq ≤ 1) (hπ0 : ∀ i, 0 ≤ π i) (pq : List ℚ) (bpT : ℚ)
+    (hpq : ∀ i < n, corePi e m π ((η₁q : ℚ) : ℝ) i ≤ ((pq.getD i 0 : ℚ) : ℝ)) (hpq0 : ∀ i, 0 ≤ pq.getD i 0)
+    (hbpT : coreBp n e m ((bq : ℚ) : ℝ) ((η₁q : ℚ) : ℝ) ≤ ((bpT : ℚ) : ℝ)) (hbpT1 : bpT < 1) (st0 : ℚ × List ℚ)
+    (hhead : if d = 1 then st0 = (eTrQ bpT 1 + 2 * n * η₁q, pq) else
+      expTL uq n ρ (fun i => pq.getD i 0) (coreTQ ρ pos bpT 0) η₂q
+        (expYL uq n ρ (fun i => pq.getD i 0) bpT (2 * n * η₁q) d (expWL uq n ρ (fun i => pq.getD i 0) bpT
+          (hornerRunL uq n ρ (fun i => pq.getD i 0) bpT 0 0 Fk φ (coreVQ bpT) d 0 (d - 2)
+            (hornerInitL n Fk φ d)))) = st0)
+    (bpB : ℚ) (hbpB : coreBp n e m ((bq : ℚ) : ℝ) ((η₁q : ℚ) : ℝ) ≤ ((bpB : ℚ) : ℝ)) (hbpB1 : 2 ^ m * bpB ≤ 1)
+    (sts : ℕ → ℚ × List ℚ) (hs0 : sts 0 = st0)
+    (hstep : ∀ j < m, expSqL uq n ρ (coreTQ ρ pos bpB j) (coreTQ ρ pos bpB (j + 1))
+      (coreGQ ρ pos ((2 : ℚ) ^ (-(m : ℤ)) * aq) bpB j) (sts j) = sts (j + 1))
+    (εq : ℚ) (hv0 : 0 < (if pos then expLoQ (aq - δq) else expLoQ (-bq - δq)))
+    (hfin : expEpsL uq n (ρ (if pos then expUpQ bq else expUpQ (-aq)))
+      (if pos then expLoQ (aq - δq) else expLoQ (-bq - δq)) (expUpQ δq - 1) (sts m) ≤ εq) :
+    expEps p n ((η₁q : ℚ) : ℝ) ((η₂q : ℚ) : ℝ) pos e m ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) ((δq : ℚ) : ℝ) π
+      (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φ k : ℚ) : ℝ)) d ≤ ((εq : ℚ) : ℝ) := by
+  have hhead' : if d = 1 then st0 = (eTrQ bpT 1 + 2 * n * η₁q, pq) else
+      expTL uq n ρ (fun i => pq.getD i 0) (coreTQ ρ pos bpT 0) η₂q
+        (expYLM uq n ρ (fun i => pq.getD i 0) bpT (2 * n * η₁q) 0 d (expWLM uq n ρ (fun i => pq.getD i 0) bpT 0
+          (hornerRunL uq n ρ (fun i => pq.getD i 0) bpT 0 0 Fk φ (coreVQ bpT) d 0 (d - 2)
+            (hornerInitL n Fk φ d)))) = st0 := by
+    simpa only [expYLM_zero, expWLM_zero] using hhead
+  have h := expEpsM_cert p n h hρ hn hA3 0 le_rfl pos e m d aq bq δq η₁q η₂q π Fk hF0 φ hφ hη₁ hη₂ ha0 hab hδ0 hbδ
+    hπ0 pq bpT hpq hpq0 hbpT hbpT1 st0 hhead' bpB hbpB hbpB1 sts hs0
+    (fun j hj => by rw [expSqLM_zero]; exact hstep j hj) εq hv0 hfin
+  rwa [Rat.cast_zero, expEpsM_zero] at h
 
 end Bounds
 
