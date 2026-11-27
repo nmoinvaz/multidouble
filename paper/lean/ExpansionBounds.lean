@@ -12,6 +12,7 @@ import ExpansionBounds.Ops
 import ExpansionBounds.MulOps
 import ExpansionBounds.MulOpsB
 import ExpansionBounds.MulWithinB
+import ExpansionBounds.MulfB
 import ExpansionBounds.Acc
 import ExpansionBounds.Horner
 import ExpansionBounds.GScale
