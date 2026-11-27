@@ -206,6 +206,14 @@ theorem gParts_shift {X X' : ℕ → ℝ} {c : ℝ} (hc : 0 ≤ c) (hX : ∀ m, 
       nlinarith
     · positivity
 
+/-- a product within `G_MUL` up to `η` is within it up to any larger `η'` -/
+theorem MulWithin.mono {M : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ} {η η' : ℝ} (h : MulWithin p n M η) (hle : η ≤ η') :
+    MulWithin p n M η' := by
+  intro a b α β Zb ha hb hα hβ hZ
+  obtain ⟨r1, r2, r3, r4⟩ := h a b α β Zb ha hb hα hβ hZ
+  have : (n : ℝ) * η ≤ n * η' := mul_le_mul_of_nonneg_left hle (Nat.cast_nonneg n)
+  exact ⟨r1.trans (by linarith), fun i => (r2 i).trans (by linarith), r3, r4⟩
+
 /-- `η_M = 2(c + κ_Y) + 8nc` with `c = κ_A 2^{n+1}`: MUL in binary64 within `G_MUL` up to it -/
 noncomputable def etaM : ℝ := 2 * (kapA E n * 2 ^ (n + 1) + kapY E n) + 8 * n * (kapA E n * 2 ^ (n + 1))
 
@@ -232,5 +240,19 @@ theorem mulOpB_within (hp : 1 < p) (hn : 1 ≤ n) (hA : ((n : ℝ) ^ 2 + n) * u 
     unfold etaM; nlinarith
   simp only [GmulE]
   linarith
+
+/-- at `n = 8` in binary64, `η_M ≤ 2^{-1050}` -/
+theorem etaM_8 : etaM (-1074) 8 ≤ 1 / 2 ^ 1050 := by
+  have e1 : (2 : ℝ) ^ (-1074 : ℤ) = 1 / 2 ^ 1050 * (1 / 2 ^ 24) := by
+    rw [show (-1074 : ℤ) = -((1050 + 24 : ℕ) : ℤ) by norm_num, zpow_neg, zpow_natCast, pow_add]
+    field_simp
+  have e2 : (2 : ℝ) ^ ((-1074 : ℤ) - 1) = 1 / 2 ^ 1050 * (1 / 2 ^ 25) := by
+    rw [show (-1074 : ℤ) - 1 = -((1050 + 25 : ℕ) : ℤ) by norm_num, zpow_neg, zpow_natCast, pow_add]
+    field_simp
+  have hy : (0 : ℝ) < 1 / 2 ^ 1050 := by positivity
+  simp only [etaM, kapA, kapY, e1, e2]
+  generalize (1 : ℝ) / 2 ^ 1050 = y at hy ⊢
+  norm_num
+  nlinarith
 
 end ExpansionBounds

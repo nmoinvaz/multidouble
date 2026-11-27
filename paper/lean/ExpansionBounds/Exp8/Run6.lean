@@ -399,7 +399,7 @@ def exp8_z3_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=
      (403837834977280104381794056218067063804021557717032556425551, 576)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z3_wt : expWL red8U 8 (upQ 200) (fun i => exp8_z3_pq.getD i 0) exp8_z3_bp (dySt exp8_z3_s41) =
+theorem exp8_z3_wt : expWLM red8U 8 (upQ 200) (fun i => exp8_z3_pq.getD i 0) exp8_z3_bp exp8EtaM (dySt exp8_z3_s41) =
     dyStW exp8_z3_w := by
   decide +kernel
 
@@ -415,8 +415,8 @@ def exp8_z3_y : (ℤ × ℕ) × List (ℤ × ℕ) :=
      (807675669954560208763591502067553293697609233968768672856447, 583)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z3_yt : expYL red8U 8 (upQ 200) (fun i => exp8_z3_pq.getD i 0) exp8_z3_bp
-    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 2) 43 (dyStW exp8_z3_w) = dySt exp8_z3_y := by
+theorem exp8_z3_yt : expYLM red8U 8 (upQ 200) (fun i => exp8_z3_pq.getD i 0) exp8_z3_bp
+    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 2) exp8EtaM 43 (dyStW exp8_z3_w) = dySt exp8_z3_y := by
   decide +kernel
 
 def exp8_z3_tp : (ℤ × ℕ) × List (ℤ × ℕ) :=
@@ -1168,7 +1168,7 @@ def exp8_z8_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=
      (803501720408915075639967533503988293108977183234595593293533, 584)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z8_wt : expWL red8U 8 (upQ 200) (fun i => exp8_z8_pq.getD i 0) exp8_z8_bp (dySt exp8_z8_s32) =
+theorem exp8_z8_wt : expWLM red8U 8 (upQ 200) (fun i => exp8_z8_pq.getD i 0) exp8_z8_bp exp8EtaM (dySt exp8_z8_s32) =
     dyStW exp8_z8_w := by
   decide +kernel
 
@@ -1184,8 +1184,8 @@ def exp8_z8_y : (ℤ × ℕ) × List (ℤ × ℕ) :=
      (200875430102228768909992726780748147755026665071561965692175, 595)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z8_yt : expYL red8U 8 (upQ 200) (fun i => exp8_z8_pq.getD i 0) exp8_z8_bp
-    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) 34 (dyStW exp8_z8_w) = dySt exp8_z8_y := by
+theorem exp8_z8_yt : expYLM red8U 8 (upQ 200) (fun i => exp8_z8_pq.getD i 0) exp8_z8_bp
+    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) exp8EtaM 34 (dyStW exp8_z8_w) = dySt exp8_z8_y := by
   decide +kernel
 
 def exp8_z8_tp : (ℤ × ℕ) × List (ℤ × ℕ) :=
@@ -1485,7 +1485,7 @@ def exp8_z13_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=
      (401735023752605642124528705212848079410423415888668352352401, 588)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z13_wt : expWL red8U 8 (upQ 200) (fun i => exp8_z13_pq.getD i 0) exp8_z13_bp (dySt exp8_z13_s23) =
+theorem exp8_z13_wt : expWLM red8U 8 (upQ 200) (fun i => exp8_z13_pq.getD i 0) exp8_z13_bp exp8EtaM (dySt exp8_z13_s23) =
     dyStW exp8_z13_w := by
   decide +kernel
 
@@ -1501,8 +1501,8 @@ def exp8_z13_y : (ℤ × ℕ) × List (ℤ × ℕ) :=
      (200867511876302821062265195980804855600240793681416343266045, 605)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z13_yt : expYL red8U 8 (upQ 200) (fun i => exp8_z13_pq.getD i 0) exp8_z13_bp
-    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) 25 (dyStW exp8_z13_w) = dySt exp8_z13_y := by
+theorem exp8_z13_yt : expYLM red8U 8 (upQ 200) (fun i => exp8_z13_pq.getD i 0) exp8_z13_bp
+    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) exp8EtaM 25 (dyStW exp8_z13_w) = dySt exp8_z13_y := by
   decide +kernel
 
 def exp8_z13_tp : (ℤ × ℕ) × List (ℤ × ℕ) :=
@@ -1734,7 +1734,7 @@ def exp8_z19_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=
      (401734516910980632920165289380253969346792301975536848628383, 595)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z19_wt : expWL red8U 8 (upQ 200) (fun i => exp8_z19_pq.getD i 0) exp8_z19_bp (dySt exp8_z19_s16) =
+theorem exp8_z19_wt : expWLM red8U 8 (upQ 200) (fun i => exp8_z19_pq.getD i 0) exp8_z19_bp exp8EtaM (dySt exp8_z19_s16) =
     dyStW exp8_z19_w := by
   decide +kernel
 
@@ -1750,8 +1750,8 @@ def exp8_z19_y : (ℤ × ℕ) × List (ℤ × ℕ) :=
      (803469033821961265840333952254143238784416101119890162555003, 621)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z19_yt : expYL red8U 8 (upQ 200) (fun i => exp8_z19_pq.getD i 0) exp8_z19_bp
-    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) 18 (dyStW exp8_z19_w) = dySt exp8_z19_y := by
+theorem exp8_z19_yt : expYLM red8U 8 (upQ 200) (fun i => exp8_z19_pq.getD i 0) exp8_z19_bp
+    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) exp8EtaM 18 (dyStW exp8_z19_w) = dySt exp8_z19_y := by
   decide +kernel
 
 def exp8_z19_tp : (ℤ × ℕ) × List (ℤ × ℕ) :=
@@ -1932,7 +1932,7 @@ def exp8_z25_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=
      (803469025842162209868390029475670090916452627651084183052551, 608)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z25_wt : expWL red8U 8 (upQ 200) (fun i => exp8_z25_pq.getD i 0) exp8_z25_bp (dySt exp8_z25_s10) =
+theorem exp8_z25_wt : expWLM red8U 8 (upQ 200) (fun i => exp8_z25_pq.getD i 0) exp8_z25_bp exp8EtaM (dySt exp8_z25_s10) =
     dyStW exp8_z25_w := by
   decide +kernel
 
@@ -1948,8 +1948,8 @@ def exp8_z25_y : (ℤ × ℕ) × List (ℤ × ℕ) :=
      (803469025842162209868393402969274784636079420559280702461197, 645)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z25_yt : expYL red8U 8 (upQ 200) (fun i => exp8_z25_pq.getD i 0) exp8_z25_bp
-    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) 12 (dyStW exp8_z25_w) = dySt exp8_z25_y := by
+theorem exp8_z25_yt : expYLM red8U 8 (upQ 200) (fun i => exp8_z25_pq.getD i 0) exp8_z25_bp
+    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) exp8EtaM 12 (dyStW exp8_z25_w) = dySt exp8_z25_y := by
   decide +kernel
 
 def exp8_z25_tp : (ℤ × ℕ) × List (ℤ × ℕ) :=
@@ -2079,7 +2079,7 @@ def exp8_z31_w : ((ℤ × ℕ) × (ℤ × ℕ)) × List (ℤ × ℕ) :=
      (803469025840213541009639446364721141450408298417919452792779, 644)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z31_wt : expWL red8U 8 (upQ 200) (fun i => exp8_z31_pq.getD i 0) exp8_z31_bp (dySt exp8_z31_s4) =
+theorem exp8_z31_wt : expWLM red8U 8 (upQ 200) (fun i => exp8_z31_pq.getD i 0) exp8_z31_bp exp8EtaM (dySt exp8_z31_s4) =
     dyStW exp8_z31_w := by
   decide +kernel
 
@@ -2095,8 +2095,8 @@ def exp8_z31_y : (ℤ × ℕ) × List (ℤ × ℕ) :=
      (200867256460053385252410704964581456923987961580854093558273, 715)])
 
 set_option maxHeartbeats 4000000 in
-theorem exp8_z31_yt : expYL red8U 8 (upQ 200) (fun i => exp8_z31_pq.getD i 0) exp8_z31_bp
-    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) 6 (dyStW exp8_z31_w) = dySt exp8_z31_y := by
+theorem exp8_z31_yt : expYLM red8U 8 (upQ 200) (fun i => exp8_z31_pq.getD i 0) exp8_z31_bp
+    (2 * ((8 : ℕ) : ℚ) * exp8Eta1 0) exp8EtaM 6 (dyStW exp8_z31_w) = dySt exp8_z31_y := by
   decide +kernel
 
 def exp8_z31_tp : (ℤ × ℕ) × List (ℤ × ℕ) :=

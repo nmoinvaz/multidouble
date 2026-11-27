@@ -1,14 +1,16 @@
 import ExpansionBounds.Exp8.All
 import ExpansionBounds.Trig8
+import ExpansionBounds.MulWithinB
 
 /-!
 # Theorem 40 (`thm:exp`) at `n = 8` and `p = 53`
 
 `EXP_{8,6,43}` with multidouble's constants: for `x` in `F` on `H(2)` with `|x_0| ≤ 745.2`, the result is within
-`3.661u^8 e^x + 8·2^{-1074}` of `e^x`. The scalings round below `2^{-1022}` as binary64 does. The model has no largest
+`3.661u^8 e^x + 8·2^{-1074}` of `e^x`. The scalings round below `2^{-1022}` as binary64 does, and every MUL is
+binary64's, within `G_MUL` up to `η_M = 2^{-1050}` (`mulOpB_within`, `etaM_8`). The model has no largest
 finite value, so nothing overflows: the bound is the paper's, which takes a finite result. A run falls in a group
 of exponents `e` of step (2), which share `m` and the degree `d'`, and in an interval `[a, b]` of `|r|`; the kernel
-checked the bound of each (`Exp8/Run0.lean` to `Run11.lean`), and `expEps_cert` carries it to the paper's `ε`.
+checked the bound of each (`Exp8/Run0.lean` to `Run11.lean`), and `expEpsM_cert` carries it to the paper's `ε`.
 -/
 
 namespace ExpansionBounds
@@ -321,9 +323,8 @@ for `x` in `F` on `H(2)` with `|x_0| ≤ 745.2`, with `e` the exponent of step (
 which keeps a value or rounds one below `2^{-1022}` to a multiple of `2^{-1074}`, the last in two steps, `2^{k₁}` then
 `2^{k₂}` with `k₂ ≤ 0`: `|y - e^x| ≤ 3.661u^8 e^x + 8·2^{-1074}`. multidouble takes `k₁ = k/2`, rounded toward zero, so
 `k₂ > 0` where `k > 0`; both steps then scale up, which binary64 does exactly, and the value is that of the split
-`(k, 0)`. For binary64 the run must also meet the paper's (A2′): every product, fused multiply-add and quotient returns
-what it would with an unbounded exponent range, as in the model, but those that only select `k` or an exponent, which
-the paper exempts -/
+`(k, 0)`. Every MUL is binary64's, its products and fused multiply-adds rounded with subnormals (`mulOpB`); `k` and
+`e` are those the model's roundings select -/
 theorem thm40_8 (hp : p = 53) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℕ → ℝ) (hx : ∀ i < 8, F p (x i)) (hH : Htheta p 8 2 x) (hx0 : |x 0| ≤ 7452 / 10) (k₁ k₂ : ℤ)
@@ -331,7 +332,7 @@ theorem thm40_8 (hp : p = 53) (S : ℝ → ℝ)
     (hsel : ((2 : ℝ) ^ e ≤ expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (exp8R p x) ∧
         expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (exp8R p x) < (2 : ℝ) ^ (e + 1)) ∨
       (expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (exp8R p x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023)) :
-    |∑ i ∈ range 8, S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ * (addfOp p 8 (expCore p 8
+    |∑ i ∈ range 8, S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ * (addfOp p 8 (expCoreM p 8 (mulOpB p (-1074) 8)
         (if (e + 7).toNat = 0 then id else S) S e (e + 7).toNat (exp8R p x) exp8FR
         (exp8Deg (e - (e + 7).toNat))) 1).getD i 0)) - Real.exp (∑ i ∈ range 8, x i)| ≤
       3661 / 1000 * u p ^ 8 * Real.exp (∑ i ∈ range 8, x i) + 8 * (2 : ℝ) ^ (-1074 : ℤ) := by
@@ -504,9 +505,17 @@ theorem thm40_8 (hp : p = 53) (S : ℝ → ℝ)
     have h1 := Real.exp_one_lt_d9
     have h2 : Real.exp (1 / 2) * Real.exp (1 / 2) = Real.exp 1 := by rw [← Real.exp_add]; norm_num
     nlinarith [Real.exp_pos (1 / 2)]
-  have hthm := thm40_case_sub p 8 hp (by norm_num) hA3 S hS r hrF X k₁ k₂ hk2 ((exp8Delta k0 : ℚ) : ℝ)
+  -- binary64's MUL is within `G_MUL` up to `η_M ≤ 2^{-1050}`
+  have hηMc : ((exp8EtaM : ℚ) : ℝ) = 1 / 2 ^ 1050 := by unfold exp8EtaM; push_cast; rfl
+  have hηM0 : (0 : ℝ) ≤ ((exp8EtaM : ℚ) : ℝ) := by rw [hηMc]; positivity
+  have hM : MulWithin p 8 (mulOpB p (-1074) 8) ((exp8EtaM : ℚ) : ℝ) := by
+    refine (mulOpB_within p (-1074) 8 (by omega) (by norm_num) (by rw [hu53]; norm_num) ?_ (by rw [hu53]; norm_num)).mono
+      p 8 (by rw [hηMc]; exact etaM_8)
+    simp only [us, hu53]
+    norm_num
+  have hthm := thm40_case_subM p 8 hp (by norm_num) hA3 hM hηM0 S hS r hrF X k₁ k₂ hk2 ((exp8Delta k0 : ℚ) : ℝ)
     (by rw [hk, ← hR]; exact hδ) ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) (by rw [← hR]; exact hab1) (by rw [← hR]; exact hab2)
-    (fun i => ((exp8Pi k0 hiq i : ℚ) : ℝ)) hπ e hU m d' hd1
+    (fun i => ((exp8Pi k0 hiq i : ℚ) : ℝ)) hπ e hU m d' (fun _ => by rw [hm]; omega) hd1
     (by
       rw [← cast_exp8Eta1]
       have : (1 : ℝ) ≤ (d' : ℝ) := by exact_mod_cast hd1
@@ -524,7 +533,8 @@ theorem thm40_8 (hp : p = 53) (S : ℝ → ℝ)
     exp8FR hF (fun k => ((exp8Phi k : ℚ) : ℝ)) hφ pos (by rw [← hR]; exact hpos)
   -- the kernel's bound of the case
   have hstep := exp8SqChk_spec pos ((2 : ℚ) ^ (-(m : ℤ)) * aq) bpB l 0 st0 b8
-  have hcert := expEps_cert p 8 hu (le_upQ 200) (by norm_num) hA3 pos e m d' aq bq (exp8Delta k0) (exp8Eta1 m)
+  have hcert := expEpsM_cert p 8 hu (le_upQ 200) (by norm_num) hA3 exp8EtaM (by unfold exp8EtaM; positivity) pos e m
+    d' aq bq (exp8Delta k0) (exp8Eta1 m)
     exp8Eta (fun i => ((exp8Pi k0 hiq i : ℚ) : ℝ)) exp8F
     (fun k i hi => dyFn_getD_zero exp8Fact tF1 k hi) exp8Phi (fun k => abs_nonneg _)
     (by unfold exp8Eta1 exp8Eta; split_ifs <;> positivity) (by unfold exp8Eta; positivity) b2 b3
