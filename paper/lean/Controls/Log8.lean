@@ -16,7 +16,7 @@ namespace ExpansionBounds
 set_option maxHeartbeats 4000000 in
 /-- the tight case's bound is not within `9.925818u^8 ℓ` -/
 example : ¬ logEndL red8U 8 (log8PiY log8_g0nm3e0_v.2.2.2) log8_g0nm3e0_v.2.2.2
-    (logPL red8U 8 (upQ 200) exp8Eta (fun i => (dySt log8_g0nm3e0_c4).2.getD i 0)
+    (logPL red8U 8 (upQ 200) (exp8Eta + exp8EtaM) (fun i => (dySt log8_g0nm3e0_c4).2.getD i 0)
       (log8_g0nm3e0_x.2.2.1 + (dySt log8_g0nm3e0_c4).1) (dySt log8_g0nm3e0_c4).1 (dySt log8SH).1
       (dyStW log8HH).1.1 (dyStW log8HH).1.2 4 436 (dySt log8GG)) ≤
     9925818 / 1000000 * red8U ^ 8 * log8_g0nm3e0_v.2.2.2 := by decide +kernel
@@ -31,6 +31,15 @@ set_option maxHeartbeats 4000000 in
 example : ¬ Log8Leaf false false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 log8_g0nm3e0_v.2.2.1 log8_g0nm3e0_v.2.2.2
     log8_h0_bp (log8_h0_pq.map (· / 2)) log8_g0nm3e0_x.1 log8_g0nm3e0_x.2.1 log8_g0nm3e0_x.2.2.1
     log8_g0nm3e0_x.2.2.2 log8_g0nm3e0_ph := by decide +kernel
+
+set_option maxHeartbeats 4000000 in
+/-- the case's part bounds of `φ` quadrupled sum above 1 -/
+example : ¬ Log8Leaf false false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 log8_g0nm3e0_v.2.2.1 log8_g0nm3e0_v.2.2.2
+    log8_h0_bp log8_h0_pq log8_g0nm3e0_x.1 log8_g0nm3e0_x.2.1 log8_g0nm3e0_x.2.2.1
+    log8_g0nm3e0_x.2.2.2 (log8_g0nm3e0_ph.map (· * 4)) := by decide +kernel
+
+/-- the shared part bounds of `c` times `2^{93}` sum above 1 -/
+example : ¬ ∑ i ∈ Finset.range 8, 2 ^ 93 * dyFn log8ChiM i ≤ 1 := by decide +kernel
 
 set_option maxHeartbeats 4000000 in
 /-- the reduction's `δ` is not zero for `k ≠ 0` -/

@@ -106,6 +106,41 @@ def expSqLC (T T' g : ℚ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
       (T' + 2 * st.1 * (1 + T) + st.1 ^ 2 +
         GmulECQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2)) i))
 
+/-- `expWLC` for a product within `G_MUL` up to `η_M` -/
+def expWLCM (πq : ℕ → ℚ) (bp ηM : ℚ) (st : ℚ × List ℚ) : (ℚ × ℚ) × List ℚ :=
+  ((ρ (bp * (coreVQ bp 2 + st.1) + (GmulECQ uq n πq (fun i => st.2.getD i 0) (bp * (coreVQ bp 2 + st.1)) + n * ηM)),
+      ρ ((GmulECQ uq n πq (fun i => st.2.getD i 0) (bp * (coreVQ bp 2 + st.1)) + n * ηM) + bp * st.1)),
+    (List.range n).map fun i => ρ (GmulPCQ uq n πq (fun i => st.2.getD i 0) (bp * (coreVQ bp 2 + st.1)) i + ηM))
+
+/-- `expYLC` for a product within `G_MUL` up to `η_M` -/
+def expYLCM (πq : ℕ → ℚ) (bp D ηM : ℚ) (d : ℕ) (st : (ℚ × ℚ) × List ℚ) : ℚ × List ℚ :=
+  (ρ ((GmulECQ uq n πq (fun i => st.2.getD i 0) (bp * st.1.1) + n * ηM) + bp * st.1.2 + eTrQ bp d + D),
+    (List.range n).map fun i => ρ (GmulPCQ uq n πq (fun i => st.2.getD i 0) (bp * st.1.1) i + ηM))
+
+/-- `expSqLC` for a product within `G_MUL` up to `η_M` -/
+def expSqLCM (T T' g ηM : ℚ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
+  (ρ (2 * g * st.1 + st.1 ^ 2 +
+      (GmulECQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) + n * ηM) +
+      GaddECQ uq n (fun i => 2 * st.2.getD i 0)
+        (fun i => GmulPCQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) i + ηM)
+        (T' + 2 * st.1 * (1 + T) + st.1 ^ 2 +
+          (GmulECQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) + n * ηM))),
+    (List.range n).map fun i => ρ (GaddPCQ uq n (fun i => 2 * st.2.getD i 0)
+      (fun i => GmulPCQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) i + ηM)
+      (T' + 2 * st.1 * (1 + T) + st.1 ^ 2 +
+        (GmulECQ uq n (fun i => st.2.getD i 0) (fun i => st.2.getD i 0) ((T + st.1) ^ 2) + n * ηM)) i))
+
+theorem expWLCM_zero (πq : ℕ → ℚ) (bp : ℚ) (st : ℚ × List ℚ) :
+    expWLCM uq n ρ πq bp 0 st = expWLC uq n ρ πq bp st := by
+  simp only [expWLCM, expWLC, mul_zero, add_zero]
+
+theorem expYLCM_zero (πq : ℕ → ℚ) (bp D : ℚ) (d : ℕ) (st : (ℚ × ℚ) × List ℚ) :
+    expYLCM uq n ρ πq bp D 0 d st = expYLC uq n ρ πq bp D d st := by
+  simp only [expYLCM, expYLC, mul_zero, add_zero]
+
+theorem expSqLCM_zero (T T' g : ℚ) (st : ℚ × List ℚ) : expSqLCM uq n ρ T T' g 0 st = expSqLC uq n ρ T T' g st := by
+  simp only [expSqLCM, expSqLC, mul_zero, add_zero]
+
 /-- the convex `t̄_j`'s bound: `e^{2^j b'} - 1` for `r ≥ 0`, on the enclosure of `e^z`, and `2^j b'` for `r ≤ 0` -/
 def coreTCQ (pos : Bool) (bp : ℚ) (j : ℕ) : ℚ := ρ (if pos then expUpQ (2 ^ j * bp) - 1 else 2 ^ j * bp)
 

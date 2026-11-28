@@ -50,9 +50,9 @@ theorem log8_psi_state {k0 pos : Bool} {m d' : ℕ} {a b δ l bT : ℚ} {pq : Li
     {br : ℝ} (hbr0 : 0 ≤ br) (hbr : br ≤ ((b : ℚ) : ℝ)) {π : ℕ → ℝ} (hπ0 : ∀ i, 0 ≤ π i)
     (hπ : ∀ i < 8, π i ≤ (((if k0 then log8PiY l i else log8PiR l b i : ℚ)) : ℝ)) :
     Dom 8
-      (coreBoundC 53 8 ((exp8Eta1 m : ℚ) : ℝ) ((exp8Eta : ℚ) : ℝ) pos m ((a : ℚ) : ℝ) br π
+      (coreBoundCM 53 8 ((exp8EtaM : ℚ) : ℝ) ((exp8Eta1 m : ℚ) : ℝ) ((exp8Eta : ℚ) : ℝ) pos m ((a : ℚ) : ℝ) br π
         (fun k i => ((exp8F k i : ℚ) : ℝ)) (fun k => ((exp8Phi k : ℚ) : ℝ)) d').1
-      (coreBoundC 53 8 ((exp8Eta1 m : ℚ) : ℝ) ((exp8Eta : ℚ) : ℝ) pos m ((a : ℚ) : ℝ) br π
+      (coreBoundCM 53 8 ((exp8EtaM : ℚ) : ℝ) ((exp8Eta1 m : ℚ) : ℝ) ((exp8Eta : ℚ) : ℝ) pos m ((a : ℚ) : ℝ) br π
         (fun k i => ((exp8F k i : ℚ) : ℝ)) (fun k => ((exp8Phi k : ℚ) : ℝ)) d').2 (log8SqRun pos m a b m t) := by
   have hu : ((red8U : ℚ) : ℝ) = u (53 : ℤ) := by unfold red8U; exact u_53_rat 53 rfl
   have hu53 : u (53 : ℤ) = 1 / 9007199254740992 := by rw [← hu]; unfold red8U; norm_num
@@ -66,6 +66,8 @@ theorem log8_psi_state {k0 pos : Bool} {m d' : ℕ} {a b δ l bT : ℚ} {pq : Li
   have hφ0 : ∀ k, (0 : ℝ) ≤ ((exp8Phi k : ℚ) : ℝ) := fun k => by
     have : (0 : ℚ) ≤ exp8Phi k := by unfold exp8Phi; exact abs_nonneg _
     exact_mod_cast this
+  have hηMq : (0 : ℚ) ≤ exp8EtaM := by unfold exp8EtaM; positivity
+  have hηM0 : (0 : ℝ) ≤ ((exp8EtaM : ℚ) : ℝ) := by exact_mod_cast hηMq
   have h2m : (0 : ℝ) < (2 : ℝ) ^ (-(m : ℤ)) := by positivity
   have h2mq : (0 : ℚ) ≤ (2 : ℚ) ^ (-(m : ℤ)) := by positivity
   -- the case's `b'` and `2^{-m}a`
@@ -105,11 +107,11 @@ theorem log8_psi_state {k0 pos : Bool} {m d' : ℕ} {a b δ l bT : ℚ} {pq : Li
         ((coreGQ (upQ 200) pos ((2 : ℚ) ^ (-(m : ℤ)) * a) (log8Bp m b) j : ℚ) : ℝ)) := fun j =>
     ⟨by unfold coreG; split_ifs <;> exact (Real.exp_pos _).le,
       fun hj => (coreG_le (le_upQ 200) hap0 hap hb'0 hbpr j (h2a j hj.le) (h2j j hj.le)).2⟩
-  obtain ⟨hc00, hc02⟩ := core0C_nonneg 53 8 hA3 (π' := corePiC m π ((exp8Eta1 m : ℚ) : ℝ))
-    (fun i => add_nonneg (mul_nonneg h2m.le (hπ0 i)) hη₁') hb'0 hb'1 (hT0 0)
+  obtain ⟨hc00, hc02⟩ := core0CM_nonneg 53 8 hA3 (π' := corePiC m π ((exp8Eta1 m : ℚ) : ℝ))
+    (fun i => add_nonneg (mul_nonneg h2m.le (hπ0 i)) hη₁') hηM0 hb'0 hb'1 (hT0 0)
     (mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg 8)) hη₁') hη₂' (fun k i => ((exp8F k i : ℚ) : ℝ))
     (fun k => ((exp8Phi k : ℚ) : ℝ)) hφ0 d'
-  obtain ⟨dm, -, -⟩ := coreEC_cert (53 : ℤ) 8 hu (le_upQ 200) (by norm_num) hA3
+  obtain ⟨dm, -, -⟩ := coreECM_cert (53 : ℤ) 8 hu (le_upQ 200) (by norm_num) hA3 hηMq
     (T := coreTC pos (coreBpC 8 m br ((exp8Eta1 m : ℚ) : ℝ)))
     (g := coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * ((a : ℚ) : ℝ)) (coreBpC 8 m br ((exp8Eta1 m : ℚ) : ℝ)))
     (coreTCQ (upQ 200) pos (log8Bp m b)) (coreGQ (upQ 200) pos ((2 : ℚ) ^ (-(m : ℤ)) * a) (log8Bp m b)) m hT0 hT
@@ -117,9 +119,10 @@ theorem log8_psi_state {k0 pos : Bool} {m d' : ℕ} {a b δ l bT : ℚ} {pq : Li
     (fun j _ => rfl) m le_rfl
   exact dm
 
-/-- The parts of `t` for a case on an interval `[ℓ₁, ℓ₂]` of `|ln x|`, from the kernel's check of `ψ_m` at `ℓ₂`:
-with the case's `b` and `π` functions of `ℓ` in the class `Cvx` that bound the run's `|r|` and `|r_i|` at `ℓ` and lie
-below the check's `b` and `π^y` or `π^r` at `ℓ₂`, `∑|t_i| ≤ 1`, by Lemma 39's part bounds (`lemma_core`) -/
+/-- The parts of `t` for a case on an interval `[ℓ₁, ℓ₂]` of `|ln x|`, from the kernel's check of `ψ_m` at `ℓ₂`: with
+the case's `b` and `π` functions of `ℓ` in the class `Cvx` that bound the run's `|r|` and `|r_i|` at `ℓ` and lie below
+the check's `b` and `π^y` or `π^r` at `ℓ₂`, `∑|t_i| ≤ 1`, by Lemma 39's part bounds (`lemma_coreM`) for binary64's MUL
+-/
 theorem log8_tsum {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8Eta1 m : ℚ) : ℝ) S₁)
     (hS₂ : Scl 53 ((exp8Eta : ℚ) : ℝ) S₂) {l₁ l₂ : ℚ} (h0 : 0 ≤ l₁) {ℓ : ℝ}
     (hl : ℓ ∈ Icc ((l₁ : ℚ) : ℝ) ((l₂ : ℚ) : ℝ)) {b : ℝ → ℝ} {π : ℝ → ℕ → ℝ}
@@ -128,12 +131,12 @@ theorem log8_tsum {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8Eta1
     (a : ℚ) (ha : ((a : ℚ) : ℝ) ≤ |∑ i ∈ range 8, r i|) (hb : |∑ i ∈ range 8, r i| ≤ b ℓ)
     (hπ : ∀ i < 8, |r i| ≤ π ℓ i) (pos : Bool)
     (hsgn : if pos then 0 ≤ ∑ i ∈ range 8, r i else ∑ i ∈ range 8, r i ≤ 0) (e : ℤ)
-    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (d' : ℕ) (hd : 1 ≤ d')
+    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (hem : e ≤ m) (d' : ℕ) (hd : 1 ≤ d')
     (hF : ∀ k, ∀ i < 8, F 53 ((exp8F k i : ℚ) : ℝ))
     (hφF : ∀ k, |∑ i ∈ range 8, ((exp8F k i : ℚ) : ℝ) - invF k| ≤ ((exp8Phi k : ℚ) : ℝ)) {k0 : Bool} {b₂ δ₂ : ℚ}
     (ps : Log8Psi k0 pos m d' a l₂ b₂ δ₂) (hb₂ : b ((l₂ : ℚ) : ℝ) ≤ ((b₂ : ℚ) : ℝ))
     (hπ₂ : ∀ i < 8, π ((l₂ : ℚ) : ℝ) i ≤ (((if k0 then log8PiY l₂ i else log8PiR l₂ b₂ i : ℚ)) : ℝ)) :
-    ∑ i ∈ range 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤ 1 := by
+    ∑ i ∈ range 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤ 1 := by
   have hu : ((red8U : ℚ) : ℝ) = u (53 : ℤ) := by unfold red8U; exact u_53_rat 53 rfl
   have hu53 : u (53 : ℤ) = 1 / 9007199254740992 := by rw [← hu]; unfold red8U; norm_num
   have hA3 : (((8 : ℕ) : ℝ) ^ 2 + (8 : ℕ)) * u (53 : ℤ) < 1 := by rw [hu53]; norm_num
@@ -144,6 +147,9 @@ theorem log8_tsum {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8Eta1
   have m₂ : ((l₂ : ℚ) : ℝ) ∈ Icc ((l₁ : ℚ) : ℝ) ((l₂ : ℚ) : ℝ) := right_mem_Icc.mpr h12
   have hη₁ := Scl.nonneg 53 hS₁
   have hη₂ := Scl.nonneg 53 hS₂
+  have hηM0 : (0 : ℝ) ≤ ((exp8EtaM : ℚ) : ℝ) := by
+    have : (0 : ℚ) ≤ exp8EtaM := by unfold exp8EtaM; positivity
+    exact_mod_cast this
   have hφF0 : ∀ k, (0 : ℝ) ≤ ((exp8Phi k : ℚ) : ℝ) := fun k => (abs_nonneg _).trans (hφF k)
   -- the state after the squarings bounds the convex `ψ_m` at `ℓ₂`
   have dm := log8_psi_state leaf hh (hbc.nonneg _ m₂) hb₂ (fun i => (hπc i).nonneg _ m₂) hπ₂
@@ -195,17 +201,18 @@ theorem log8_tsum {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8Eta1
   have hbp2 : coreBp 8 e m (b ℓ) ((exp8Eta1 m : ℚ) : ℝ) ≤ coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ) :=
     (coreBp_sand 8 e m (Sand.refl hb0) hη₁).le.trans (hbpC.mono hl m₂ hl.2)
   -- the parts of `t`, their convex bounds at `ℓ` and at `ℓ₂`
-  obtain ⟨-, hparts, -⟩ := lemma_core 53 8 (by norm_num) (by norm_num) hA3 hS₁ hS₂ r hr _ rfl ((a : ℚ) : ℝ) (b ℓ)
-    ha hb (π ℓ) hπ e hU m d' hd (hbp2.trans_lt hbd) (fun h1 => (Real.exp_le_exp.mpr hbp2).trans (hb2 h1))
+  obtain ⟨-, hparts, -⟩ := lemma_coreM 53 8 (by norm_num) (by norm_num) hA3 mulB8_within hηM0 hS₁ hS₂ r hr _ rfl
+    ((a : ℚ) : ℝ) (b ℓ) ha hb (π ℓ) hπ e hU m d' (fun _ => hem) hd (hbp2.trans_lt hbd)
+    (fun h1 => (Real.exp_le_exp.mpr hbp2).trans (hb2 h1))
     (fun k i => ((exp8F k i : ℚ) : ℝ)) hF (fun k => ((exp8Phi k : ℚ) : ℝ)) hφF pos hsgn
-  obtain ⟨-, hs2⟩ := coreBound_sand 53 8 hA3 hη₁ hη₂ pos e m ((a : ℚ) : ℝ) (Sand.refl hb0)
+  obtain ⟨-, hs2⟩ := coreBoundM_sand 53 8 hA3 hηM0 hη₁ hη₂ pos e m ((a : ℚ) : ℝ) (Sand.refl hb0)
     (fun i => Sand.refl (hπ0 i)) (fun k i => ((exp8F k i : ℚ) : ℝ)) hφF0 d' (hbdl ℓ hl)
-  obtain ⟨-, hcv⟩ := coreBoundC_cvx 53 8 hA3 hs hη₁ hη₂ pos m ((a : ℚ) : ℝ) hbc hπc
+  obtain ⟨-, hcv⟩ := coreBoundCM_cvx 53 8 hA3 hs hηM0 hη₁ hη₂ pos m ((a : ℚ) : ℝ) hbc hπc
     (fun k i => ((exp8F k i : ℚ) : ℝ)) hφF0 d' hbdl
-  have hi : ∀ i < 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤
+  have hi : ∀ i < 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤
       (((log8SqRun pos m a b₂ m t).2.getD i 0 : ℚ) : ℝ) := fun i hi =>
     (((hparts i hi).trans (hs2 i).le).trans ((hcv i).mono hl m₂ hl.2)).trans (dm.2 i hi)
-  calc ∑ i ∈ range 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤
+  calc ∑ i ∈ range 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤
         ∑ i ∈ range 8, (((log8SqRun pos m a b₂ m t).2.getD i 0 : ℚ) : ℝ) :=
         sum_le_sum fun i hi' => hi i (mem_range.mp hi')
     _ = ((∑ i ∈ range 8, (log8SqRun pos m a b₂ m t).2.getD i 0 : ℚ) : ℝ) := by push_cast; rfl
@@ -220,11 +227,11 @@ theorem log8_tsum_k0 {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8E
     (hry : ∀ i, r i = -y0 i) (a : ℚ) (ha : ((a : ℚ) : ℝ) ≤ |∑ i ∈ range 8, r i|)
     (hb : |∑ i ∈ range 8, r i| ≤ b |L|) (pos : Bool)
     (hsgn : if pos then 0 ≤ ∑ i ∈ range 8, r i else ∑ i ∈ range 8, r i ≤ 0) (e : ℤ)
-    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (d' : ℕ) (hd : 1 ≤ d')
+    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (hem : e ≤ m) (d' : ℕ) (hd : 1 ≤ d')
     (hF : ∀ k, ∀ i < 8, F 53 ((exp8F k i : ℚ) : ℝ))
     (hφF : ∀ k, |∑ i ∈ range 8, ((exp8F k i : ℚ) : ℝ) - invF k| ≤ ((exp8Phi k : ℚ) : ℝ)) {b₂ : ℚ}
     (ps : Log8Psi true pos m d' a l₂ b₂ 0) (hb₂ : b ((l₂ : ℚ) : ℝ) ≤ ((b₂ : ℚ) : ℝ)) :
-    ∑ i ∈ range 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤ 1 := by
+    ∑ i ∈ range 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤ 1 := by
   have hu : ((red8U : ℚ) : ℝ) = u (53 : ℤ) := by unfold red8U; exact u_53_rat 53 rfl
   have hu53 : u (53 : ℤ) = 1 / 9007199254740992 := by rw [← hu]; unfold red8U; norm_num
   obtain ⟨he0, he1, -⟩ := log8E_consts
@@ -235,7 +242,7 @@ theorem log8_tsum_k0 {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8E
   have hpos : ∀ l ∈ Icc ((l₁ : ℚ) : ℝ) ((l₂ : ℚ) : ℝ), 0 ≤ l := fun l h => hl₁.trans h.1
   obtain ⟨-, hπy⟩ := log8_start_parts y0 hy1 hy2 hE
   exact log8_tsum hS₁ hS₂ h0 hl hbc (fun i => logPiY_cvx 53 hs hpos (by rw [hu53]; norm_num) he0' he1' i) r hr a
-    ha hb (fun i hi => by rw [hry i, abs_neg]; exact hπy i hi) pos hsgn e hU d' hd hF hφF ps hb₂
+    ha hb (fun i hi => by rw [hry i, abs_neg]; exact hπy i hi) pos hsgn e hU hem d' hd hF hφF ps hb₂
     (fun i _ => by simpa using log8PiY_le l₂ i)
 
 /-- The parts of `t` for a case of `k ≠ 0`, with the hypotheses of `log8_k1`: `∑|t_i| ≤ 1` -/
@@ -249,11 +256,11 @@ theorem log8_tsum_k1 {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8E
     (hA0 : log8Alpha l₂ 0 < 1 / 2) (a : ℚ) (ha : ((a : ℚ) : ℝ) ≤ |∑ i ∈ range 8, r i|) (rb : ℚ)
     (hb : |∑ i ∈ range 8, r i| ≤ ((rb : ℚ) : ℝ)) (pos : Bool)
     (hsgn : if pos then 0 ≤ ∑ i ∈ range 8, r i else ∑ i ∈ range 8, r i ≤ 0) (e : ℤ)
-    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (d' : ℕ) (hd : 1 ≤ d')
+    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (hem : e ≤ m) (d' : ℕ) (hd : 1 ≤ d')
     (hF : ∀ k, ∀ i < 8, F 53 ((exp8F k i : ℚ) : ℝ))
     (hφF : ∀ k, |∑ i ∈ range 8, ((exp8F k i : ℚ) : ℝ) - invF k| ≤ ((exp8Phi k : ℚ) : ℝ)) {δ₂ : ℚ}
     (ps : Log8Psi false pos m d' a l₂ rb δ₂) :
-    ∑ i ∈ range 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤ 1 := by
+    ∑ i ∈ range 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| ≤ 1 := by
   have hl₁ : (0 : ℝ) ≤ ((l₁ : ℚ) : ℝ) := by exact_mod_cast h0
   have h12 : ((l₁ : ℚ) : ℝ) ≤ ((l₂ : ℚ) : ℝ) := hl.1.trans hl.2
   have h02 : (0 : ℚ) ≤ l₂ := by exact_mod_cast hl₁.trans h12
@@ -263,7 +270,7 @@ theorem log8_tsum_k1 {m : ℕ} {S₁ S₂ : ℝ → ℝ} (hS₁ : Scl 53 ((exp8E
   obtain ⟨-, -, -, hπc⟩ := log8_red_cvx hs hpos hrb0
   subst hrd
   obtain ⟨-, hπ⟩ := log8_red_run y0 hy0 hy1 hy2 hE hl.2 hX1 hA0 hk hb
-  exact log8_tsum hS₁ hS₂ h0 hl (Cvx.const hs hrb0) hπc _ hr a ha hb (fun i _ => hπ i) pos hsgn e hU d' hd hF hφF
+  exact log8_tsum hS₁ hS₂ h0 hl (Cvx.const hs hrb0) hπc _ hr a ha hb (fun i _ => hπ i) pos hsgn e hU hem d' hd hF hφF
     ps le_rfl (fun i _ => by simpa using log8PR_le l₂ h02 (le_refl ((rb : ℚ) : ℝ)) i)
 
 /-- `e_t ≤ 0` from the selection of `e_t`, the exponent of `U_t` or `-1023` where `U_t < 2^{-1022}`, and

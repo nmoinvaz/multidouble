@@ -90,15 +90,15 @@ def dySt4 (st : ((ℤ × ℕ) × (ℤ × ℕ)) × (List (ℤ × ℕ) × List (�
 
 /-- Horner's convex run on the `F_k`, rounded to 200 bits -/
 abbrev log8Run (pq : List ℚ) (bp : ℚ) (d a m : ℕ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
-  hornerRunLC red8U 8 (upQ 200) (fun i => pq.getD i 0) bp 0 0 exp8F exp8Phi (coreVQ bp) d a m st
+  hornerRunLC red8U 8 (upQ 200) (fun i => pq.getD i 0) bp 0 exp8EtaM exp8F exp8Phi (coreVQ bp) d a m st
 
 /-- step (3)'s first product on a group's state -/
 abbrev log8W (pq : List ℚ) (bp : ℚ) (st : ℚ × List ℚ) : (ℚ × ℚ) × List ℚ :=
-  expWLC red8U 8 (upQ 200) (fun i => pq.getD i 0) bp st
+  expWLCM red8U 8 (upQ 200) (fun i => pq.getD i 0) bp exp8EtaM st
 
 /-- step (3)'s second product on a group's state -/
 abbrev log8Y (m d : ℕ) (pq : List ℚ) (bp : ℚ) (st : (ℚ × ℚ) × List ℚ) : ℚ × List ℚ :=
-  expYLC red8U 8 (upQ 200) (fun i => pq.getD i 0) bp (2 * ((8 : ℕ) : ℚ) * exp8Eta1 m) d st
+  expYLCM red8U 8 (upQ 200) (fun i => pq.getD i 0) bp (2 * ((8 : ℕ) : ℚ) * exp8Eta1 m) exp8EtaM d st
 
 /-- step (3)'s sum on a group's state, for a sign -/
 abbrev log8T (pos : Bool) (pq : List ℚ) (bp : ℚ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
@@ -106,13 +106,13 @@ abbrev log8T (pos : Bool) (pq : List ℚ) (bp : ℚ) (st : ℚ × List ℚ) : �
 
 /-- squaring `j` of a case with `|r| ∈ [a, b]` -/
 abbrev log8Sq (pos : Bool) (m : ℕ) (a b : ℚ) (j : ℕ) (st : ℚ × List ℚ) : ℚ × List ℚ :=
-  expSqLC red8U 8 (upQ 200) (coreTCQ (upQ 200) pos (log8Bp m b) j) (coreTCQ (upQ 200) pos (log8Bp m b) (j + 1))
-    (coreGQ (upQ 200) pos ((2 : ℚ) ^ (-(m : ℤ)) * a) (log8Bp m b) j) st
+  expSqLCM red8U 8 (upQ 200) (coreTCQ (upQ 200) pos (log8Bp m b) j) (coreTCQ (upQ 200) pos (log8Bp m b) (j + 1))
+    (coreGQ (upQ 200) pos ((2 : ℚ) ^ (-(m : ℤ)) * a) (log8Bp m b) j) exp8EtaM st
 
 /-- step (4)'s first piece for a case at `ℓ` -/
 abbrev log8C4a (pos : Bool) (m : ℕ) (b δ l xi xs : ℚ) (pphi : List ℚ) (st : ℚ × List ℚ) :
     (ℚ × ℚ) × (List ℚ × List ℚ) :=
-  logC4aL red8U 8 (upQ 200) (((8 : ℕ) : ℚ) * (2 * exp8Eta)) (2 * exp8Eta) (fun i => pphi.getD i 0)
+  logC4aL red8U 8 (upQ 200) (((8 : ℕ) : ℚ) * (2 * exp8Eta)) (2 * exp8Eta + exp8EtaM) (fun i => pphi.getD i 0)
     (log8PhiB xi (log8Eq l) b δ) (coreTCQ (upQ 200) pos (log8Bp m b) m) xs 436 st
 
 /-- step (4)'s second piece for a case -/
@@ -123,7 +123,7 @@ abbrev log8C4b (pos : Bool) (m : ℕ) (b xi cs xd : ℚ) (pphi : List ℚ) (st :
 
 /-- the rational bounds of a case's own arguments at an end `ℓ`: the case's `(π', b')` below the group's state
 `(p_q, b_T)`, `δ` (zero for `k = 0`), the exponents within the enclosure of `e^z`, and `ξ`, the three combinations of
-exponentials of step (4) and `π^φ` below their stored bounds -/
+exponentials of step (4) and `π^φ` below their stored bounds, which sum to at most 1 -/
 def Log8Leaf (k0 pos : Bool) (m : ℕ) (a b δ l bpT : ℚ) (pq : List ℚ) (xi xs cs xd : ℚ) (pphi : List ℚ) : Prop :=
   0 ≤ a ∧ 0 ≤ b ∧ 0 ≤ δ ∧ 0 ≤ l ∧ log8Bp m b ≤ bpT ∧ bpT < 1 ∧ 2 ^ m * bpT ≤ 1 ∧ a ≤ 1 ∧
     (if k0 then δ = 0 else log8Delta l b ≤ δ) ∧
@@ -131,8 +131,9 @@ def Log8Leaf (k0 pos : Bool) (m : ℕ) (a b δ l bpT : ℚ) (pq : List ℚ) (xi 
     |log8Eq l + δ - a| ≤ 1 ∧ |log8Eq l + b + δ| ≤ 1 ∧ |b + δ| ≤ 1 ∧ |log8Eq l + δ| ≤ 1 ∧ |log8Eq l| ≤ 1 ∧ |δ| ≤ 1 ∧
     logXiQ (((8 : ℕ) : ℚ) * (2 * exp8Eta)) pos (log8Eq l) a b δ ≤ xi ∧ logXsQ (log8Eq l) b δ ≤ xs ∧
     logCsQ (log8Eq l) ≤ cs ∧ logXdQ (log8Eq l) δ ≤ xd ∧
-    ∀ i < 8, upQ 200 (GaddfPCQ red8U 8 (log8PiX xi)
-      (log8PhiB xi (log8Eq l) b δ + ∑ i ∈ Ico 1 8, log8PiX xi i) (log8PhiB xi (log8Eq l) b δ) i) ≤ pphi.getD i 0
+    (∀ i < 8, upQ 200 (GaddfPCQ red8U 8 (log8PiX xi)
+      (log8PhiB xi (log8Eq l) b δ + ∑ i ∈ Ico 1 8, log8PiX xi i) (log8PhiB xi (log8Eq l) b δ) i) ≤ pphi.getD i 0) ∧
+    ∑ i ∈ range 8, pphi.getD i 0 ≤ 1
 
 instance (k0 pos : Bool) (m : ℕ) (a b δ l bpT : ℚ) (pq : List ℚ) (xi xs cs xd : ℚ) (pphi : List ℚ) :
     Decidable (Log8Leaf k0 pos m a b δ l bpT pq xi xs cs xd pphi) := by
@@ -143,7 +144,7 @@ instance (k0 pos : Bool) (m : ℕ) (a b δ l bpT : ℚ) (pq : List ℚ) (xi xs c
 the convex `𝓔` is at most `9.926u^8 ℓ`, plus `2^{-509}` where the interval starts at `ℓ = 0` -/
 def Log8End (zero : Bool) (l cs : ℚ) (c4 : ℚ × List ℚ) : Prop :=
   (∀ i < 8, c4.2.getD i 0 ≤ dyFn log8ChiM i) ∧ cs + c4.1 ≤ dyQ log8CM ∧
-    logEndL red8U 8 (log8PiY l) l (logPL red8U 8 (upQ 200) exp8Eta (fun i => c4.2.getD i 0) (cs + c4.1) c4.1
+    logEndL red8U 8 (log8PiY l) l (logPL red8U 8 (upQ 200) (exp8Eta + exp8EtaM) (fun i => c4.2.getD i 0) (cs + c4.1) c4.1
       (dySt log8SH).1 (dyStW log8HH).1.1 (dyStW log8HH).1.2 4 436 (dySt log8GG)) ≤
       (if zero then 1 / 2 ^ 509 else 0) + 9926 / 1000 * red8U ^ 8 * l
 
@@ -152,12 +153,12 @@ instance (zero : Bool) (l cs : ℚ) (c4 : ℚ × List ℚ) : Decidable (Log8End 
   infer_instance
 
 /-- step (5) on the shared state: Horner's rule on the series, `c ⊗ h` and `ADDF(c ⊗ h, 1)` follow the stored
-states, with `C^M < 1` and `χ^M ≥ 0` -/
+states, with `C^M < 1`, `χ^M ≥ 0` and `∑ χ^M_i ≤ 1` -/
 def Log8Shared : Prop :=
-  dyQ log8CM < 1 ∧ (∀ i < 8, 0 ≤ dyFn log8ChiM i) ∧
-    hornerRunLC red8U 8 (upQ 200) (dyFn log8ChiM) (dyQ log8CM) 0 exp8Eta log8F log8Phi (logVQ (dyQ log8CM) 4) 4 0 2
+  dyQ log8CM < 1 ∧ (∀ i < 8, 0 ≤ dyFn log8ChiM i) ∧ ∑ i ∈ range 8, dyFn log8ChiM i ≤ 1 ∧
+    hornerRunLC red8U 8 (upQ 200) (dyFn log8ChiM) (dyQ log8CM) 0 (exp8Eta + exp8EtaM) log8F log8Phi (logVQ (dyQ log8CM) 4) 4 0 2
       (hornerInitL 8 log8F log8Phi 4) = dySt log8SH ∧
-    logHL red8U 8 (upQ 200) exp8Eta (dyFn log8ChiM) (dyQ log8CM) 4 (dySt log8SH) = dyStW log8HH ∧
+    logHL red8U 8 (upQ 200) (exp8Eta + exp8EtaM) (dyFn log8ChiM) (dyQ log8CM) 4 (dySt log8SH) = dyStW log8HH ∧
     logGL red8U 8 (upQ 200) (dyStW log8HH) = dySt log8GG
 
 instance : Decidable Log8Shared := by

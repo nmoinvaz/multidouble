@@ -237,27 +237,91 @@ noncomputable def core0C (T0 D η : ℝ) (π' : ℕ → ℝ) (b' : ℝ) (Fk : �
     let Em := GmulEC p n π' (GmulPC p n π' H.2 Zw) Zy + b' * (ε1 + b' * H.1) + eTr b' d' + D
     (Em + GaddEC p n π' ω (T0 + Em) + n * η, fun i => GaddPC p n π' ω (T0 + Em) i + η)
 
+/-- `core0C` for a product within `G_MUL` up to `η_M` -/
+noncomputable def core0CM (ηM T0 D η : ℝ) (π' : ℕ → ℝ) (b' : ℝ) (Fk : ℕ → ℕ → ℝ) (φ : ℕ → ℝ) (d' : ℕ) :
+    ℝ × (ℕ → ℝ) :=
+  if d' = 1 then (eTr b' 1 + D, π') else
+    let H := hornerBC p n π' b' 0 ηM Fk φ (coreV b' d') d' (d' - 2)
+    let Zw := b' * (coreV b' d' 2 + H.1)
+    let ε1 := GmulEC p n π' H.2 Zw + n * ηM
+    let ω1 := fun i => GmulPC p n π' H.2 Zw i + ηM
+    let Zy := b' * (Zw + ε1)
+    let ω := fun i => GmulPC p n π' ω1 Zy i + ηM
+    let Em := (GmulEC p n π' ω1 Zy + n * ηM) + b' * (ε1 + b' * H.1) + eTr b' d' + D
+    (Em + GaddEC p n π' ω (T0 + Em) + n * η, fun i => GaddPC p n π' ω (T0 + Em) i + η)
+
+theorem core0CM_zero (T0 D η : ℝ) (π' : ℕ → ℝ) (b' : ℝ) (Fk : ℕ → ℕ → ℝ) (φ : ℕ → ℝ) (d' : ℕ) :
+    core0CM p n 0 T0 D η π' b' Fk φ d' = core0C p n T0 D η π' b' Fk φ d' := by
+  simp only [core0CM, core0C, mul_zero, add_zero]
+
+/-- `(E_0, ψ_0)` for a product within `G_MUL` up to `η_M` is nonnegative and at most its convex variant at larger
+`t̄_0`, `π'` and `b' < d' + 2`. -/
+theorem core0M_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {ηM : ℝ} (hηM : 0 ≤ ηM) {T0 T₁ D η : ℝ} (hT : Sand T0 T₁)
+    (hD : 0 ≤ D) (hη : 0 ≤ η) {π' π₁ : ℕ → ℝ} (hπ : ∀ i, Sand (π' i) (π₁ i)) {b' b₁ : ℝ} (hb : Sand b' b₁)
+    (Fk : ℕ → ℕ → ℝ) {φ : ℕ → ℝ} (hφ : ∀ k, 0 ≤ φ k) (d' : ℕ) (hbd : b₁ < d' + 2) :
+    Sand (core0M p n ηM T0 D η π' b' Fk φ d').1 (core0CM p n ηM T₁ D η π₁ b₁ Fk φ d').1 ∧
+      ∀ i, Sand ((core0M p n ηM T0 D η π' b' Fk φ d').2 i) ((core0CM p n ηM T₁ D η π₁ b₁ Fk φ d').2 i) := by
+  have hnη := Sand.refl (mul_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n) hηM)
+  by_cases hd : d' = 1
+  · subst hd
+    simp only [core0M, core0CM, ↓reduceIte]
+    exact ⟨(eTr_sand hb 1 hbd).add (Sand.refl hD), hπ⟩
+  · have hv : ∀ k, Sand (coreV b' d' k) (coreV b₁ d' k) := fun k => coreV_sand hb d' k
+    obtain ⟨hH1, hH2⟩ := hornerB_sand p n hA3 hπ hb (le_refl (0 : ℝ)) hηM Fk hφ hv d' (d' - 2)
+    have hZw := hb.mul ((hv 2).add hH1)
+    obtain ⟨hε1', hω1'⟩ := Gmul_sand p n hA3 hπ hH2 hZw
+    have hε1 := hε1'.add hnη
+    have hω1 : ∀ i, Sand (GmulP p n π' (hornerB p n π' b' 0 ηM Fk φ (coreV b' d') d' (d' - 2)).2
+        (b' * (coreV b' d' 2 + (hornerB p n π' b' 0 ηM Fk φ (coreV b' d') d' (d' - 2)).1)) i + ηM)
+        (GmulPC p n π₁ (hornerBC p n π₁ b₁ 0 ηM Fk φ (coreV b₁ d') d' (d' - 2)).2
+        (b₁ * (coreV b₁ d' 2 + (hornerBC p n π₁ b₁ 0 ηM Fk φ (coreV b₁ d') d' (d' - 2)).1)) i + ηM) :=
+      fun i => (hω1' i).add (Sand.refl hηM)
+    have hZy := hb.mul (hZw.add hε1)
+    obtain ⟨hε2', hω'⟩ := Gmul_sand p n hA3 hπ hω1 hZy
+    have hω : ∀ i, Sand _ _ := fun i => (hω' i).add (Sand.refl hηM)
+    have hEm := (((hε2'.add hnη).add (hb.mul (hε1.add (hb.mul hH1)))).add (eTr_sand hb d' hbd)).add (Sand.refl hD)
+    obtain ⟨hε3, hψ⟩ := Gadd_sand p n hA3 hπ hω (hT.add hEm)
+    simp only [core0M, core0CM, hd, ↓reduceIte]
+    exact ⟨(hEm.add hε3).add (Sand.refl (mul_nonneg (Nat.cast_nonneg n) hη)),
+      fun i => (hψ i).add (Sand.refl hη)⟩
+
 /-- `(E_0, ψ_0)` is nonnegative and at most its convex variant at larger `t̄_0`, `π'` and `b' < d' + 2`. -/
 theorem core0_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T0 T₁ D η : ℝ} (hT : Sand T0 T₁) (hD : 0 ≤ D)
     (hη : 0 ≤ η) {π' π₁ : ℕ → ℝ} (hπ : ∀ i, Sand (π' i) (π₁ i)) {b' b₁ : ℝ} (hb : Sand b' b₁) (Fk : ℕ → ℕ → ℝ)
     {φ : ℕ → ℝ} (hφ : ∀ k, 0 ≤ φ k) (d' : ℕ) (hbd : b₁ < d' + 2) :
     Sand (core0 p n T0 D η π' b' Fk φ d').1 (core0C p n T₁ D η π₁ b₁ Fk φ d').1 ∧
       ∀ i, Sand ((core0 p n T0 D η π' b' Fk φ d').2 i) ((core0C p n T₁ D η π₁ b₁ Fk φ d').2 i) := by
+  have h := core0M_sand p n hA3 le_rfl hT hD hη hπ hb Fk hφ d' hbd
+  rwa [core0M_zero, core0CM_zero] at h
+
+/-- The convex `(E_0, ψ_0)` for a product within `G_MUL` up to `η_M` is in the class when `t̄_0`, `π'` and `b'` are,
+where `b' < d' + 2`. -/
+theorem core0CM_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {ηM : ℝ} (hηM : 0 ≤ ηM) {T0 : ℝ → ℝ}
+    (hT : Cvx s T0) {D η : ℝ} (hD : 0 ≤ D) (hη : 0 ≤ η) {π' : ℝ → ℕ → ℝ} (hπ : ∀ i, Cvx s fun l => π' l i)
+    {b' : ℝ → ℝ} (hb : Cvx s b') (Fk : ℕ → ℕ → ℝ) {φ : ℕ → ℝ} (hφ : ∀ k, 0 ≤ φ k) (d' : ℕ)
+    (hbd : ∀ l ∈ s, b' l < d' + 2) :
+    (Cvx s fun l => (core0CM p n ηM (T0 l) D η (π' l) (b' l) Fk φ d').1) ∧
+      ∀ i, Cvx s fun l => (core0CM p n ηM (T0 l) D η (π' l) (b' l) Fk φ d').2 i := by
+  have hnη := Cvx.const hs (mul_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n) hηM)
   by_cases hd : d' = 1
   · subst hd
-    simp only [core0, core0C, ↓reduceIte]
-    exact ⟨(eTr_sand hb 1 hbd).add (Sand.refl hD), hπ⟩
-  · have hv : ∀ k, Sand (coreV b' d' k) (coreV b₁ d' k) := fun k => coreV_sand hb d' k
-    obtain ⟨hH1, hH2⟩ := hornerB_sand p n hA3 hπ hb (le_refl (0 : ℝ)) (le_refl (0 : ℝ)) Fk hφ hv d' (d' - 2)
+    simp only [core0CM, ↓reduceIte]
+    exact ⟨(eTr_cvx hb 1 hbd).add (Cvx.const hs hD), hπ⟩
+  · have hv : ∀ k, Cvx s fun l => coreV (b' l) d' k := fun k => coreV_cvx hb d' k
+    obtain ⟨hH1, hH2⟩ := hornerBC_cvx p n hA3 hs hπ hb (le_refl (0 : ℝ)) hηM Fk hφ hv d' (d' - 2)
     have hZw := hb.mul ((hv 2).add hH1)
-    obtain ⟨hε1, hω1⟩ := Gmul_sand p n hA3 hπ hH2 hZw
+    have hε1 := (GmulEC_cvx p n hA3 hs hπ hH2 hZw).add hnη
+    have hω1 := fun i => (GmulPC_cvx p n hA3 hs hπ hH2 hZw i).add (Cvx.const hs hηM)
     have hZy := hb.mul (hZw.add hε1)
-    obtain ⟨hε2, hω⟩ := Gmul_sand p n hA3 hπ hω1 hZy
-    have hEm := ((hε2.add (hb.mul (hε1.add (hb.mul hH1)))).add (eTr_sand hb d' hbd)).add (Sand.refl hD)
-    obtain ⟨hε3, hψ⟩ := Gadd_sand p n hA3 hπ hω (hT.add hEm)
-    simp only [core0, core0C, hd, ↓reduceIte]
-    exact ⟨(hEm.add hε3).add (Sand.refl (mul_nonneg (Nat.cast_nonneg n) hη)),
-      fun i => (hψ i).add (Sand.refl hη)⟩
+    have hε2 := (GmulEC_cvx p n hA3 hs hπ hω1 hZy).add hnη
+    have hω := fun i => (GmulPC_cvx p n hA3 hs hπ hω1 hZy i).add (Cvx.const hs hηM)
+    have hEm := ((hε2.add (hb.mul (hε1.add (hb.mul hH1)))).add (eTr_cvx hb d' hbd)).add (Cvx.const hs hD)
+    have hZ := hT.add hEm
+    refine ⟨?_, fun i => ?_⟩
+    · simp only [core0CM, hd, ↓reduceIte]
+      exact (hEm.add (GaddEC_cvx p n hA3 hs hπ hω hZ)).add (Cvx.const hs (mul_nonneg (Nat.cast_nonneg n) hη))
+    · simp only [core0CM, hd, ↓reduceIte]
+      exact (GaddPC_cvx p n hA3 hs hπ hω hZ i).add (Cvx.const hs hη)
 
 /-- The convex `(E_0, ψ_0)` is in the class when `t̄_0`, `π'` and `b'` are, where `b' < d' + 2`. -/
 theorem core0C_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {T0 : ℝ → ℝ} (hT : Cvx s T0) {D η : ℝ}
@@ -265,25 +329,9 @@ theorem core0C_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {T0
     (Fk : ℕ → ℕ → ℝ) {φ : ℕ → ℝ} (hφ : ∀ k, 0 ≤ φ k) (d' : ℕ) (hbd : ∀ l ∈ s, b' l < d' + 2) :
     (Cvx s fun l => (core0C p n (T0 l) D η (π' l) (b' l) Fk φ d').1) ∧
       ∀ i, Cvx s fun l => (core0C p n (T0 l) D η (π' l) (b' l) Fk φ d').2 i := by
-  by_cases hd : d' = 1
-  · subst hd
-    simp only [core0C, ↓reduceIte]
-    exact ⟨(eTr_cvx hb 1 hbd).add (Cvx.const hs hD), hπ⟩
-  · have hv : ∀ k, Cvx s fun l => coreV (b' l) d' k := fun k => coreV_cvx hb d' k
-    obtain ⟨hH1, hH2⟩ := hornerBC_cvx p n hA3 hs hπ hb (le_refl (0 : ℝ)) (le_refl (0 : ℝ)) Fk hφ hv d' (d' - 2)
-    have hZw := hb.mul ((hv 2).add hH1)
-    have hε1 := GmulEC_cvx p n hA3 hs hπ hH2 hZw
-    have hω1 := fun i => GmulPC_cvx p n hA3 hs hπ hH2 hZw i
-    have hZy := hb.mul (hZw.add hε1)
-    have hε2 := GmulEC_cvx p n hA3 hs hπ hω1 hZy
-    have hω := fun i => GmulPC_cvx p n hA3 hs hπ hω1 hZy i
-    have hEm := ((hε2.add (hb.mul (hε1.add (hb.mul hH1)))).add (eTr_cvx hb d' hbd)).add (Cvx.const hs hD)
-    have hZ := hT.add hEm
-    refine ⟨?_, fun i => ?_⟩
-    · simp only [core0C, hd, ↓reduceIte]
-      exact (hEm.add (GaddEC_cvx p n hA3 hs hπ hω hZ)).add (Cvx.const hs (mul_nonneg (Nat.cast_nonneg n) hη))
-    · simp only [core0C, hd, ↓reduceIte]
-      exact (GaddPC_cvx p n hA3 hs hπ hω hZ i).add (Cvx.const hs hη)
+  have h := core0CM_cvx p n hA3 hs le_rfl hT hD hη hπ hb Fk hφ d' hbd
+  simp only [core0CM_zero] at h
+  exact h
 
 /-! ### The squarings -/
 
@@ -294,61 +342,123 @@ noncomputable def sqBC (T T' g E : ℝ) (ψ : ℕ → ℝ) : ℝ × (ℕ → ℝ
   (2 * g * E + E ^ 2 + εm + GaddEC p n (fun i => 2 * ψ i) (GmulPC p n ψ ψ ((T + E) ^ 2)) Zs,
     GaddPC p n (fun i => 2 * ψ i) (GmulPC p n ψ ψ ((T + E) ^ 2)) Zs)
 
+/-- `sqBC` for a product within `G_MUL` up to `η_M` -/
+noncomputable def sqBCM (ηM T T' g E : ℝ) (ψ : ℕ → ℝ) : ℝ × (ℕ → ℝ) :=
+  let εm := GmulEC p n ψ ψ ((T + E) ^ 2) + n * ηM
+  let Zs := T' + 2 * E * (1 + T) + E ^ 2 + εm
+  (2 * g * E + E ^ 2 + εm + GaddEC p n (fun i => 2 * ψ i) (fun i => GmulPC p n ψ ψ ((T + E) ^ 2) i + ηM) Zs,
+    GaddPC p n (fun i => 2 * ψ i) (fun i => GmulPC p n ψ ψ ((T + E) ^ 2) i + ηM) Zs)
+
+theorem sqBCM_zero (T T' g E : ℝ) (ψ : ℕ → ℝ) : sqBCM p n 0 T T' g E ψ = sqBC p n T T' g E ψ := by
+  simp only [sqBCM, sqBC, mul_zero, add_zero]
+
 /-- `(E_j, ψ_j)` with VecSum's second bound alone, from `(E_0, ψ_0)` by `sqBC` -/
 noncomputable def coreEC (T g : ℕ → ℝ) (E0 : ℝ) (ψ0 : ℕ → ℝ) : ℕ → ℝ × (ℕ → ℝ)
   | 0 => (E0, ψ0)
   | j + 1 => sqBC p n (T j) (T (j + 1)) (g j) (coreEC T g E0 ψ0 j).1 (coreEC T g E0 ψ0 j).2
+
+/-- `coreEC` by `sqBCM` -/
+noncomputable def coreECM (ηM : ℝ) (T g : ℕ → ℝ) (E0 : ℝ) (ψ0 : ℕ → ℝ) : ℕ → ℝ × (ℕ → ℝ)
+  | 0 => (E0, ψ0)
+  | j + 1 => sqBCM p n ηM (T j) (T (j + 1)) (g j) (coreECM ηM T g E0 ψ0 j).1 (coreECM ηM T g E0 ψ0 j).2
+
+theorem coreECM_zero (T g : ℕ → ℝ) (E0 : ℝ) (ψ0 : ℕ → ℝ) : ∀ j, coreECM p n 0 T g E0 ψ0 j = coreEC p n T g E0 ψ0 j
+  | 0 => rfl
+  | j + 1 => by simp only [coreECM, coreEC, coreECM_zero T g E0 ψ0 j, sqBCM_zero]
+
+/-- One squaring's bounds for a product within `G_MUL` up to `η_M` are nonnegative and at most their convex variants
+at larger arguments. -/
+theorem sqBM_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {ηM : ℝ} (hηM : 0 ≤ ηM) {T T₁ T' T₁' g g₁ E E₁ : ℝ}
+    (hT : Sand T T₁) (hT' : Sand T' T₁') (hg : Sand g g₁) (hE : Sand E E₁) {ψ ψ₁ : ℕ → ℝ}
+    (hψ : ∀ i, Sand (ψ i) (ψ₁ i)) :
+    Sand (sqBM p n ηM T T' g E ψ).1 (sqBCM p n ηM T₁ T₁' g₁ E₁ ψ₁).1 ∧
+      ∀ i, Sand ((sqBM p n ηM T T' g E ψ).2 i) ((sqBCM p n ηM T₁ T₁' g₁ E₁ ψ₁).2 i) := by
+  have h2 : (0 : ℝ) ≤ 2 := zero_le_two
+  have hZm := (hT.add hE).pow 2
+  obtain ⟨hεm', hν'⟩ := Gmul_sand p n hA3 hψ hψ hZm
+  have hεm := hεm'.add (Sand.refl (mul_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n) hηM))
+  have hν : ∀ i, Sand _ _ := fun i => (hν' i).add (Sand.refl hηM)
+  have hZs := ((hT'.add ((hE.const_mul h2).mul ((Sand.refl zero_le_one).add hT))).add (hE.pow 2)).add hεm
+  obtain ⟨hεs, hψ'⟩ := Gadd_sand p n hA3 (fun i => (hψ i).const_mul h2) hν hZs
+  simp only [sqBM, sqBCM]
+  exact ⟨((((hg.const_mul h2).mul hE).add (hE.pow 2)).add hεm).add hεs, hψ'⟩
 
 /-- One squaring's bounds are nonnegative and at most their convex variants at larger arguments. -/
 theorem sqB_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T T₁ T' T₁' g g₁ E E₁ : ℝ} (hT : Sand T T₁)
     (hT' : Sand T' T₁') (hg : Sand g g₁) (hE : Sand E E₁) {ψ ψ₁ : ℕ → ℝ} (hψ : ∀ i, Sand (ψ i) (ψ₁ i)) :
     Sand (sqB p n T T' g E ψ).1 (sqBC p n T₁ T₁' g₁ E₁ ψ₁).1 ∧
       ∀ i, Sand ((sqB p n T T' g E ψ).2 i) ((sqBC p n T₁ T₁' g₁ E₁ ψ₁).2 i) := by
+  have h := sqBM_sand p n hA3 le_rfl hT hT' hg hE hψ
+  rwa [sqBM_zero, sqBCM_zero] at h
+
+/-- The convex bounds of one squaring for a product within `G_MUL` up to `η_M` are in the class when their
+arguments are. -/
+theorem sqBCM_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {ηM : ℝ} (hηM : 0 ≤ ηM) {T T' g E : ℝ → ℝ}
+    (hT : Cvx s T) (hT' : Cvx s T') (hg : Cvx s g) (hE : Cvx s E) {ψ : ℝ → ℕ → ℝ} (hψ : ∀ i, Cvx s fun l => ψ l i) :
+    (Cvx s fun l => (sqBCM p n ηM (T l) (T' l) (g l) (E l) (ψ l)).1) ∧
+      ∀ i, Cvx s fun l => (sqBCM p n ηM (T l) (T' l) (g l) (E l) (ψ l)).2 i := by
   have h2 : (0 : ℝ) ≤ 2 := zero_le_two
   have hZm := (hT.add hE).pow 2
-  obtain ⟨hεm, hν⟩ := Gmul_sand p n hA3 hψ hψ hZm
-  have hZs := ((hT'.add ((hE.const_mul h2).mul ((Sand.refl zero_le_one).add hT))).add (hE.pow 2)).add hεm
-  obtain ⟨hεs, hψ'⟩ := Gadd_sand p n hA3 (fun i => (hψ i).const_mul h2) hν hZs
-  simp only [sqB, sqBC]
-  exact ⟨((((hg.const_mul h2).mul hE).add (hE.pow 2)).add hεm).add hεs, hψ'⟩
+  have hεm := (GmulEC_cvx p n hA3 hs hψ hψ hZm).add (Cvx.const hs (mul_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n) hηM))
+  have hν := fun i => (GmulPC_cvx p n hA3 hs hψ hψ hZm i).add (Cvx.const hs hηM)
+  have hZs := ((hT'.add ((hE.const_mul h2).mul ((Cvx.const hs zero_le_one).add hT))).add (hE.pow 2)).add hεm
+  have h2ψ := fun i => (hψ i).const_mul h2
+  refine ⟨?_, fun i => ?_⟩
+  · simp only [sqBCM]
+    exact ((((hg.const_mul h2).mul hE).add (hE.pow 2)).add hεm).add (GaddEC_cvx p n hA3 hs h2ψ hν hZs)
+  · simp only [sqBCM]
+    exact GaddPC_cvx p n hA3 hs h2ψ hν hZs i
 
 /-- The convex bounds of one squaring are in the class when their arguments are. -/
 theorem sqBC_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {T T' g E : ℝ → ℝ} (hT : Cvx s T)
     (hT' : Cvx s T') (hg : Cvx s g) (hE : Cvx s E) {ψ : ℝ → ℕ → ℝ} (hψ : ∀ i, Cvx s fun l => ψ l i) :
     (Cvx s fun l => (sqBC p n (T l) (T' l) (g l) (E l) (ψ l)).1) ∧
       ∀ i, Cvx s fun l => (sqBC p n (T l) (T' l) (g l) (E l) (ψ l)).2 i := by
-  have h2 : (0 : ℝ) ≤ 2 := zero_le_two
-  have hZm := (hT.add hE).pow 2
-  have hεm := GmulEC_cvx p n hA3 hs hψ hψ hZm
-  have hν := fun i => GmulPC_cvx p n hA3 hs hψ hψ hZm i
-  have hZs := ((hT'.add ((hE.const_mul h2).mul ((Cvx.const hs zero_le_one).add hT))).add (hE.pow 2)).add hεm
-  have h2ψ := fun i => (hψ i).const_mul h2
-  refine ⟨?_, fun i => ?_⟩
-  · simp only [sqBC]
-    exact ((((hg.const_mul h2).mul hE).add (hE.pow 2)).add hεm).add (GaddEC_cvx p n hA3 hs h2ψ hν hZs)
-  · simp only [sqBC]
-    exact GaddPC_cvx p n hA3 hs h2ψ hν hZs i
+  have h := sqBCM_cvx p n hA3 hs le_rfl hT hT' hg hE hψ
+  simp only [sqBCM_zero] at h
+  exact h
+
+/-- `(E_j, ψ_j)` for a product within `G_MUL` up to `η_M` is nonnegative and at most its convex variant at larger
+`t̄_j`, `g_j` and `(E_0, ψ_0)`. -/
+theorem coreEM_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {ηM : ℝ} (hηM : 0 ≤ ηM) {T T₁ g g₁ : ℕ → ℝ}
+    (hT : ∀ j, Sand (T j) (T₁ j)) (hg : ∀ j, Sand (g j) (g₁ j)) {E0 E₁ : ℝ} (hE : Sand E0 E₁) {ψ0 ψ₁ : ℕ → ℝ}
+    (hψ : ∀ i, Sand (ψ0 i) (ψ₁ i)) :
+    ∀ j, Sand (coreEM p n ηM T g E0 ψ0 j).1 (coreECM p n ηM T₁ g₁ E₁ ψ₁ j).1 ∧
+      ∀ i, Sand ((coreEM p n ηM T g E0 ψ0 j).2 i) ((coreECM p n ηM T₁ g₁ E₁ ψ₁ j).2 i)
+  | 0 => ⟨hE, hψ⟩
+  | j + 1 => by
+    obtain ⟨h1, h2⟩ := coreEM_sand hA3 hηM hT hg hE hψ j
+    exact sqBM_sand p n hA3 hηM (hT j) (hT (j + 1)) (hg j) h1 h2
 
 /-- `(E_j, ψ_j)` is nonnegative and at most its convex variant at larger `t̄_j`, `g_j` and `(E_0, ψ_0)`. -/
 theorem coreE_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {T T₁ g g₁ : ℕ → ℝ} (hT : ∀ j, Sand (T j) (T₁ j))
-    (hg : ∀ j, Sand (g j) (g₁ j)) {E0 E₁ : ℝ} (hE : Sand E0 E₁) {ψ0 ψ₁ : ℕ → ℝ} (hψ : ∀ i, Sand (ψ0 i) (ψ₁ i)) :
-    ∀ j, Sand (coreE p n T g E0 ψ0 j).1 (coreEC p n T₁ g₁ E₁ ψ₁ j).1 ∧
-      ∀ i, Sand ((coreE p n T g E0 ψ0 j).2 i) ((coreEC p n T₁ g₁ E₁ ψ₁ j).2 i)
+    (hg : ∀ j, Sand (g j) (g₁ j)) {E0 E₁ : ℝ} (hE : Sand E0 E₁) {ψ0 ψ₁ : ℕ → ℝ} (hψ : ∀ i, Sand (ψ0 i) (ψ₁ i))
+    (j : ℕ) : Sand (coreE p n T g E0 ψ0 j).1 (coreEC p n T₁ g₁ E₁ ψ₁ j).1 ∧
+      ∀ i, Sand ((coreE p n T g E0 ψ0 j).2 i) ((coreEC p n T₁ g₁ E₁ ψ₁ j).2 i) := by
+  have h := coreEM_sand p n hA3 le_rfl hT hg hE hψ j
+  rwa [coreEM_zero, coreECM_zero] at h
+
+/-- The convex `(E_j, ψ_j)` for a product within `G_MUL` up to `η_M` is in the class when `t̄_j`, `g_j` and
+`(E_0, ψ_0)` are. -/
+theorem coreECM_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {ηM : ℝ} (hηM : 0 ≤ ηM)
+    {T g : ℝ → ℕ → ℝ} (hT : ∀ j, Cvx s fun l => T l j) (hg : ∀ j, Cvx s fun l => g l j) {E0 : ℝ → ℝ}
+    (hE : Cvx s E0) {ψ0 : ℝ → ℕ → ℝ} (hψ : ∀ i, Cvx s fun l => ψ0 l i) :
+    ∀ j, (Cvx s fun l => (coreECM p n ηM (T l) (g l) (E0 l) (ψ0 l) j).1) ∧
+      ∀ i, Cvx s fun l => (coreECM p n ηM (T l) (g l) (E0 l) (ψ0 l) j).2 i
   | 0 => ⟨hE, hψ⟩
   | j + 1 => by
-    obtain ⟨h1, h2⟩ := coreE_sand hA3 hT hg hE hψ j
-    exact sqB_sand p n hA3 (hT j) (hT (j + 1)) (hg j) h1 h2
+    obtain ⟨h1, h2⟩ := coreECM_cvx hA3 hs hηM hT hg hE hψ j
+    exact sqBCM_cvx p n hA3 hs hηM (hT j) (hT (j + 1)) (hg j) h1 h2
 
 /-- The convex `(E_j, ψ_j)` is in the class when `t̄_j`, `g_j` and `(E_0, ψ_0)` are. -/
 theorem coreEC_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {T g : ℝ → ℕ → ℝ}
     (hT : ∀ j, Cvx s fun l => T l j) (hg : ∀ j, Cvx s fun l => g l j) {E0 : ℝ → ℝ} (hE : Cvx s E0)
-    {ψ0 : ℝ → ℕ → ℝ} (hψ : ∀ i, Cvx s fun l => ψ0 l i) :
-    ∀ j, (Cvx s fun l => (coreEC p n (T l) (g l) (E0 l) (ψ0 l) j).1) ∧
-      ∀ i, Cvx s fun l => (coreEC p n (T l) (g l) (E0 l) (ψ0 l) j).2 i
-  | 0 => ⟨hE, hψ⟩
-  | j + 1 => by
-    obtain ⟨h1, h2⟩ := coreEC_cvx hA3 hs hT hg hE hψ j
-    exact sqBC_cvx p n hA3 hs (hT j) (hT (j + 1)) (hg j) h1 h2
+    {ψ0 : ℝ → ℕ → ℝ} (hψ : ∀ i, Cvx s fun l => ψ0 l i) (j : ℕ) :
+    (Cvx s fun l => (coreEC p n (T l) (g l) (E0 l) (ψ0 l) j).1) ∧
+      ∀ i, Cvx s fun l => (coreEC p n (T l) (g l) (E0 l) (ψ0 l) j).2 i := by
+  have h := coreECM_cvx p n hA3 hs le_rfl hT hg hE hψ j
+  simp only [coreECM_zero] at h
+  exact h
 
 /-! ### Lemma 39's bounds -/
 
@@ -360,6 +470,34 @@ noncomputable def coreBoundC (η₁ η₂ : ℝ) (pos : Bool) (m : ℕ) (a b : �
     (core0C p n (coreTC pos (coreBpC n m b η₁) 0) (2 * n * η₁) η₂ (corePiC m π η₁) (coreBpC n m b η₁) Fk φ d').1
     (core0C p n (coreTC pos (coreBpC n m b η₁) 0) (2 * n * η₁) η₂ (corePiC m π η₁) (coreBpC n m b η₁) Fk φ d').2 m
 
+/-- `coreBoundC` for a product within `G_MUL` up to `η_M` -/
+noncomputable def coreBoundCM (ηM η₁ η₂ : ℝ) (pos : Bool) (m : ℕ) (a b : ℝ) (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℝ)
+    (φ : ℕ → ℝ) (d' : ℕ) : ℝ × (ℕ → ℝ) :=
+  coreECM p n ηM (coreTC pos (coreBpC n m b η₁)) (coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) (coreBpC n m b η₁))
+    (core0CM p n ηM (coreTC pos (coreBpC n m b η₁) 0) (2 * n * η₁) η₂ (corePiC m π η₁) (coreBpC n m b η₁) Fk φ
+      d').1
+    (core0CM p n ηM (coreTC pos (coreBpC n m b η₁) 0) (2 * n * η₁) η₂ (corePiC m π η₁) (coreBpC n m b η₁) Fk φ
+      d').2 m
+
+theorem coreBoundCM_zero (η₁ η₂ : ℝ) (pos : Bool) (m : ℕ) (a b : ℝ) (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℝ) (φ : ℕ → ℝ)
+    (d' : ℕ) : coreBoundCM p n 0 η₁ η₂ pos m a b π Fk φ d' = coreBoundC p n η₁ η₂ pos m a b π Fk φ d' := by
+  rw [coreBoundCM, coreBoundC, core0CM_zero, coreECM_zero]
+
+/-- Lemma 39's `(E_m, ψ_m)` for a product within `G_MUL` up to `η_M` is nonnegative and at most its convex variant at
+larger `b` and `π`, where the convex `b'` is below `d' + 2`. -/
+theorem coreBoundM_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {ηM : ℝ} (hηM : 0 ≤ ηM) {η₁ η₂ : ℝ} (hη₁ : 0 ≤ η₁)
+    (hη₂ : 0 ≤ η₂) (pos : Bool) (e : ℤ) (m : ℕ) (a : ℝ) {b b₁ : ℝ} (hb : Sand b b₁) {π π₁ : ℕ → ℝ}
+    (hπ : ∀ i, Sand (π i) (π₁ i)) (Fk : ℕ → ℕ → ℝ) {φ : ℕ → ℝ} (hφ : ∀ k, 0 ≤ φ k) (d' : ℕ)
+    (hbd : coreBpC n m b₁ η₁ < d' + 2) :
+    Sand (coreBoundM p n ηM η₁ η₂ pos e m a b π Fk φ d').1 (coreBoundCM p n ηM η₁ η₂ pos m a b₁ π₁ Fk φ d').1 ∧
+      ∀ i, Sand ((coreBoundM p n ηM η₁ η₂ pos e m a b π Fk φ d').2 i)
+        ((coreBoundCM p n ηM η₁ η₂ pos m a b₁ π₁ Fk φ d').2 i) := by
+  have hbp := coreBp_sand n e m hb hη₁
+  have hD : (0 : ℝ) ≤ 2 * n * η₁ := mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg n)) hη₁
+  obtain ⟨h1, h2⟩ := core0M_sand p n hA3 hηM (coreT_sand hbp pos 0) hD hη₂ (fun i => corePi_sand e m hπ hη₁ i) hbp
+    Fk hφ d' hbd
+  exact coreEM_sand p n hA3 hηM (fun j => coreT_sand hbp pos j) (fun j => coreG_sand hbp pos _ j) h1 h2 m
+
 /-- Lemma 39's `(E_m, ψ_m)` is nonnegative and at most its convex variant at larger `b` and `π`, where the convex
 `b'` is below `d' + 2`. -/
 theorem coreBound_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ : ℝ} (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) (pos : Bool)
@@ -368,11 +506,22 @@ theorem coreBound_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ : ℝ}
     Sand (coreBound p n η₁ η₂ pos e m a b π Fk φ d').1 (coreBoundC p n η₁ η₂ pos m a b₁ π₁ Fk φ d').1 ∧
       ∀ i, Sand ((coreBound p n η₁ η₂ pos e m a b π Fk φ d').2 i)
         ((coreBoundC p n η₁ η₂ pos m a b₁ π₁ Fk φ d').2 i) := by
-  have hbp := coreBp_sand n e m hb hη₁
+  have h := coreBoundM_sand p n hA3 le_rfl hη₁ hη₂ pos e m a hb hπ Fk hφ d' hbd
+  rwa [coreBoundM_zero, coreBoundCM_zero] at h
+
+/-- The convex `(E_m, ψ_m)` for a product within `G_MUL` up to `η_M` is in the class as a function of `ℓ` when `b`
+and the `π_i` are, for a fixed case and where the convex `b'` is below `d' + 2`. -/
+theorem coreBoundCM_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {ηM : ℝ} (hηM : 0 ≤ ηM) {η₁ η₂ : ℝ}
+    (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) (pos : Bool) (m : ℕ) (a : ℝ) {b : ℝ → ℝ} (hb : Cvx s b) {π : ℝ → ℕ → ℝ}
+    (hπ : ∀ i, Cvx s fun l => π l i) (Fk : ℕ → ℕ → ℝ) {φ : ℕ → ℝ} (hφ : ∀ k, 0 ≤ φ k) (d' : ℕ)
+    (hbd : ∀ l ∈ s, coreBpC n m (b l) η₁ < d' + 2) :
+    (Cvx s fun l => (coreBoundCM p n ηM η₁ η₂ pos m a (b l) (π l) Fk φ d').1) ∧
+      ∀ i, Cvx s fun l => (coreBoundCM p n ηM η₁ η₂ pos m a (b l) (π l) Fk φ d').2 i := by
+  have hbp := coreBpC_cvx n hs m hb hη₁
   have hD : (0 : ℝ) ≤ 2 * n * η₁ := mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg n)) hη₁
-  obtain ⟨h1, h2⟩ := core0_sand p n hA3 (coreT_sand hbp pos 0) hD hη₂ (fun i => corePi_sand e m hπ hη₁ i) hbp
-    Fk hφ d' hbd
-  exact coreE_sand p n hA3 (fun j => coreT_sand hbp pos j) (fun j => coreG_sand hbp pos _ j) h1 h2 m
+  obtain ⟨h1, h2⟩ := core0CM_cvx p n hA3 hs hηM (coreTC_cvx pos hbp 0) hD hη₂ (fun i => corePiC_cvx hs m hπ hη₁ i)
+    hbp Fk hφ d' hbd
+  exact coreECM_cvx p n hA3 hs hηM (fun j => coreTC_cvx pos hbp j) (fun j => coreG_cvx pos _ hbp j) h1 h2 m
 
 /-- The convex `(E_m, ψ_m)` is in the class as a function of `ℓ` when `b` and the `π_i` are, for a fixed case and
 where the convex `b'` is below `d' + 2`. -/
@@ -382,10 +531,8 @@ theorem coreBoundC_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s)
     (hbd : ∀ l ∈ s, coreBpC n m (b l) η₁ < d' + 2) :
     (Cvx s fun l => (coreBoundC p n η₁ η₂ pos m a (b l) (π l) Fk φ d').1) ∧
       ∀ i, Cvx s fun l => (coreBoundC p n η₁ η₂ pos m a (b l) (π l) Fk φ d').2 i := by
-  have hbp := coreBpC_cvx n hs m hb hη₁
-  have hD : (0 : ℝ) ≤ 2 * n * η₁ := mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg n)) hη₁
-  obtain ⟨h1, h2⟩ := core0C_cvx p n hA3 hs (coreTC_cvx pos hbp 0) hD hη₂ (fun i => corePiC_cvx hs m hπ hη₁ i) hbp
-    Fk hφ d' hbd
-  exact coreEC_cvx p n hA3 hs (fun j => coreTC_cvx pos hbp j) (fun j => coreG_cvx pos _ hbp j) h1 h2 m
+  have h := coreBoundCM_cvx p n hA3 hs le_rfl hη₁ hη₂ pos m a hb hπ Fk hφ d' hbd
+  simp only [coreBoundCM_zero] at h
+  exact h
 
 end ExpansionBounds

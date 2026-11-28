@@ -46,40 +46,58 @@ theorem abs_sum_map_sub_le (l : List ℝ) (f g : ℝ → ℝ) {η : ℝ} (h : �
       add_mul, one_mul]
     exact (abs_add_le _ _).trans (by linarith [h v])
 
-/-- the scaled product is within `G_MUL`'s bounds, which scale with the factor, and the scaling back moves each part by
-at most `η` -/
-theorem smulOp_within (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {S : ℝ → ℝ}
-    (hS : Scl p η S) (e : ℤ) : MulWithin p n (smulOp p n S e) η := by
+omit [Prec_gt_0 p] in
+/-- `smulOp` with the product `M` in place of MUL -/
+noncomputable def smulOpM (M : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ) (S : ℝ → ℝ) (e : ℤ) (a b : ℕ → ℝ) : List ℝ :=
+  (M (fun i => (2 : ℝ) ^ (-e) * a i) b).map fun v => S ((2 : ℝ) ^ e * v)
+
+omit [Prec_gt_0 p] in
+theorem smulOpM_mulOp : smulOpM (mulOp p n) = smulOp p n := rfl
+
+/-- the scaled product of a product `M` within `G_MUL` up to `η_M` is within `G_MUL`'s bounds, which scale with the
+factor, up to `η + η_M`: the scaling back moves each part by at most `η`, and shrinks `M`'s `η_M` where `e ≤ 0` -/
+theorem smulOpM_within {M : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ} {ηM : ℝ} (hM : MulWithin p n M ηM) (hηM : 0 ≤ ηM)
+    {η : ℝ} {S : ℝ → ℝ} (hS : Scl p η S) (e : ℤ) (he : 0 < ηM → e ≤ 0) :
+    MulWithin p n (smulOpM M S e) (η + ηM) := by
   intro a b α β Zb ha hb hα hβ hZ
   have hη := hS.nonneg
   have hc : (0 : ℝ) < (2 : ℝ) ^ (-e) := by positivity
   have hce : (2 : ℝ) ^ e * (2 : ℝ) ^ (-e) = 1 := by rw [← zpow_add₀ two_ne_zero]; simp
-  have h := mul_G p n hp hn hA3 (fun i => (2 : ℝ) ^ (-e) * a i) b (fun i => (2 : ℝ) ^ (-e) * α i) β
+  have h2e : (0 : ℝ) < (2 : ℝ) ^ e := by positivity
+  -- `2^e η_M ≤ η_M`
+  have heη : (2 : ℝ) ^ e * ηM ≤ ηM := by
+    rcases hηM.eq_or_lt with h0 | h0
+    · rw [← h0, mul_zero]
+    · have : (2 : ℝ) ^ e ≤ 1 := zpow_le_one_of_nonpos₀ (by norm_num) (he h0)
+      nlinarith
+  have h := hM (fun i => (2 : ℝ) ^ (-e) * a i) b (fun i => (2 : ℝ) ^ (-e) * α i) β ((2 : ℝ) ^ (-e) * Zb)
     (fun i hi => F_zpow_mul p _ (ha i hi)) hb
-    (fun i hi => by rw [abs_mul, abs_of_pos hc]; exact mul_le_mul_of_nonneg_left (hα i hi) hc.le) hβ
-    ((2 : ℝ) ^ (-e) * Zb) (by
+    (fun i hi => by rw [abs_mul, abs_of_pos hc]; exact mul_le_mul_of_nonneg_left (hα i hi) hc.le) hβ (by
       rw [← mul_sum, mul_assoc, abs_mul, abs_of_pos hc]; exact mul_le_mul_of_nonneg_left hZ hc.le)
   have hG := Gmul_smul p n α β Zb hc.le zero_le_one
   simp only [one_mul, mul_one] at hG
   rw [hG.1] at h
   obtain ⟨h1, h2, h3, h4⟩ := h
-  simp only [smulOp]
-  obtain ⟨l, hl⟩ : ∃ l, l = mulOp p n (fun i => (2 : ℝ) ^ (-e) * a i) b := ⟨_, rfl⟩
+  simp only [smulOpM]
+  obtain ⟨l, hl⟩ : ∃ l, l = M (fun i => (2 : ℝ) ^ (-e) * a i) b := ⟨_, rfl⟩
   rw [← hl] at h1 h2 h3 h4 ⊢
   -- the exact scaling back
-  have hex : |(∑ i ∈ range n, a i) * (∑ j ∈ range n, b j) - (2 : ℝ) ^ e * l.sum| ≤ GmulE p n α β Zb := by
+  have hex : |(∑ i ∈ range n, a i) * (∑ j ∈ range n, b j) - (2 : ℝ) ^ e * l.sum| ≤ GmulE p n α β Zb + n * ηM := by
     have e1 : (∑ i ∈ range n, a i) * (∑ j ∈ range n, b j) - (2 : ℝ) ^ e * l.sum =
         (2 : ℝ) ^ e * ((∑ i ∈ range n, (2 : ℝ) ^ (-e) * a i) * (∑ j ∈ range n, b j) - l.sum) := by
       rw [← mul_sum, mul_sub, ← mul_assoc, ← mul_assoc, hce, one_mul]
-    rw [e1, abs_mul, abs_of_pos (by positivity : (0 : ℝ) < (2 : ℝ) ^ e)]
-    calc (2 : ℝ) ^ e * |_| ≤ (2 : ℝ) ^ e * ((2 : ℝ) ^ (-e) * GmulE p n α β Zb) :=
-          mul_le_mul_of_nonneg_left h1 (by positivity)
-      _ = GmulE p n α β Zb := by rw [← mul_assoc, hce, one_mul]
-  have hpart : ∀ i, |(2 : ℝ) ^ e * l.getD i 0| ≤ GmulP p n α β Zb i := fun i => by
-    rw [abs_mul, abs_of_pos (by positivity : (0 : ℝ) < (2 : ℝ) ^ e)]
-    calc (2 : ℝ) ^ e * |_| ≤ (2 : ℝ) ^ e * ((2 : ℝ) ^ (-e) * GmulP p n α β Zb i) :=
-          mul_le_mul_of_nonneg_left ((h2 i).trans_eq (hG.2 i)) (by positivity)
-      _ = GmulP p n α β Zb i := by rw [← mul_assoc, hce, one_mul]
+    rw [e1, abs_mul, abs_of_pos h2e]
+    have hn0 : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+    calc (2 : ℝ) ^ e * |_| ≤ (2 : ℝ) ^ e * ((2 : ℝ) ^ (-e) * GmulE p n α β Zb + n * ηM) :=
+          mul_le_mul_of_nonneg_left h1 h2e.le
+      _ = GmulE p n α β Zb + n * ((2 : ℝ) ^ e * ηM) := by rw [mul_add, ← mul_assoc, hce, one_mul]; ring
+      _ ≤ _ := by nlinarith
+  have hpart : ∀ i, |(2 : ℝ) ^ e * l.getD i 0| ≤ GmulP p n α β Zb i + ηM := fun i => by
+    rw [abs_mul, abs_of_pos h2e]
+    calc (2 : ℝ) ^ e * |_| ≤ (2 : ℝ) ^ e * ((2 : ℝ) ^ (-e) * GmulP p n α β Zb i + ηM) :=
+          mul_le_mul_of_nonneg_left ((h2 i).trans_eq (by rw [hG.2 i])) h2e.le
+      _ = GmulP p n α β Zb i + (2 : ℝ) ^ e * ηM := by rw [mul_add, ← mul_assoc, hce, one_mul]
+      _ ≤ _ := by linarith
   refine ⟨?_, fun i => ?_, fun i => ?_, by rw [List.length_map]; exact h4⟩
   · have hd := abs_sum_map_sub_le l (fun v => S ((2 : ℝ) ^ e * v)) (fun v => (2 : ℝ) ^ e * v) fun v => hS.err _
     rw [sum_map_mul] at hd
@@ -87,7 +105,9 @@ theorem smulOp_within (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u
     rw [show (∑ i ∈ range n, a i) * (∑ j ∈ range n, b j) - (l.map fun v => S ((2 : ℝ) ^ e * v)).sum =
       ((∑ i ∈ range n, a i) * (∑ j ∈ range n, b j) - (2 : ℝ) ^ e * l.sum) -
         ((l.map fun v => S ((2 : ℝ) ^ e * v)).sum - (2 : ℝ) ^ e * l.sum) by ring]
-    exact (abs_sub _ _).trans (by linarith)
+    refine (abs_sub _ _).trans ?_
+    rw [mul_add]
+    linarith
   · rcases getD_map_cases l (fun v => S ((2 : ℝ) ^ e * v)) i with h | h
     · rw [h]
       have t := abs_sub_abs_le_abs_sub (S ((2 : ℝ) ^ e * l.getD i 0)) ((2 : ℝ) ^ e * l.getD i 0)
@@ -99,6 +119,13 @@ theorem smulOp_within (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u
       exact hS.mem _ (F_zpow_mul p _ (h3 i))
     · rw [h]
       exact F_zero p
+
+/-- the scaled product is within `G_MUL`'s bounds, which scale with the factor, and the scaling back moves each part by
+at most `η` -/
+theorem smulOp_within (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {S : ℝ → ℝ}
+    (hS : Scl p η S) (e : ℤ) : MulWithin p n (smulOp p n S e) η := by
+  have h := smulOpM_within p n (mulOp_within p n hp hn hA3) le_rfl hS e (fun h => absurd h (lt_irrefl 0))
+  rwa [add_zero, smulOpM_mulOp] at h
 
 /-! ## The series of `log(1 + c)` -/
 
@@ -168,6 +195,15 @@ noncomputable def logYc (S : ℝ → ℝ) (B ec : ℤ) (c : ℕ → ℝ) (F' : �
       1)))
 
 omit [Prec_gt_0 p] in
+/-- step (5) with the product `M'` in place of `c ⊗ v` -/
+noncomputable def logYcG (M' : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ) (B ec : ℤ) (c : ℕ → ℝ) (F' : ℕ → ℕ → ℝ) (q : ℕ) : ℕ → ℝ :=
+  if ec < -B - 13 then c else
+    pt (M' c (pt (addfOp p n (pt (M' c (hornerP p n M' c F' q (q - 2)))) 1)))
+
+omit [Prec_gt_0 p] in
+theorem logYc_eq (S : ℝ → ℝ) (B ec : ℤ) : logYc p n S B ec = logYcG p n (smulOp p n S ec) B ec := rfl
+
+omit [Prec_gt_0 p] in
 /-- step (5)'s bounds, each `G_MUL` with `nη` added to its error and `η` to its part bounds: `(e_2, π^h_2)` of
 Lemma 33 for `z = c`, `z̄ = C`, `π^z = χ` and the loss `η`; `(ε^h, ω^h) = G_MUL(χ, π^h_2; C(v_2 + e_2))`,
 `h̄ = C(v_2 + e_2) + ε^h`, `(ε^g, ω^g) = G_ADDF(ω^h, 1; 1 + h̄, 1 + h̄ + ∑_{j≥1}ω^h_j)`,
@@ -218,12 +254,12 @@ theorem logS_eq (z : ℝ) (q : ℕ) (hq : 2 ≤ q) :
   ring
 
 /-- step (5) without the drop: `|y_c - S_q(c)| ≤ ε^r + C(ε^g + ε^h + Ce_2)` for `|c| ≤ C`, with the parts of `y_c`
-within `ω'_r`, each scaling back moving a part by at most `η` -/
-theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {S : ℝ → ℝ}
-    (hS : Scl p η S) (c : ℕ → ℝ)
+within `ω'_r`, for a product `M'` within `G_MUL` up to `η` -/
+theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {M' : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ}
+    (hM : MulWithin p n M' η) (hη : 0 ≤ η) (c : ℕ → ℝ)
     (hc : ∀ i < n, F p (c i)) (χ : ℕ → ℝ) (hχ0 : ∀ i, 0 ≤ χ i) (hχ : ∀ i < n, |c i| ≤ χ i) (C : ℝ)
     (hcC : |∑ i ∈ range n, c i| ≤ C) (F' : ℕ → ℕ → ℝ) (hF' : ∀ k, ∀ i < n, F p (F' k i)) (φ' : ℕ → ℝ)
-    (hφ' : ∀ k, |∑ i ∈ range n, F' k i - logFe k| ≤ φ' k) (q : ℕ) (hq : 2 ≤ q) (ec : ℤ) :
+    (hφ' : ∀ k, |∑ i ∈ range n, F' k i - logFe k| ≤ φ' k) (q : ℕ) (hq : 2 ≤ q) :
     let H := hornerB p n χ C 0 η F' φ' (logV C q) q (q - 2)
     let Zh := C * (logV C q 2 + H.1)
     let ωh := fun i => GmulP p n χ H.2 Zh i + η
@@ -232,14 +268,12 @@ theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
     let εg := GaddfE' p n ωh (1 + hb + ∑ j ∈ Ico 1 n, ωh j) (1 + hb)
     let ωg := GaddfP' p n ωh (1 + hb + ∑ j ∈ Ico 1 n, ωh j) (1 + hb)
     let Zr := C * (1 + hb + εg)
-    let yc := pt (smulOp p n S ec c (pt (addfOp p n (pt (smulOp p n S ec c (hornerP p n (smulOp p n S ec) c F' q
+    let yc := pt (M' c (pt (addfOp p n (pt (M' c (hornerP p n (M') c F' q
       (q - 2)))) 1)))
     |∑ i ∈ range n, yc i - -∑ i ∈ range q, (-∑ i ∈ range n, c i) ^ (i + 1) / ((i : ℝ) + 1)| ≤
         GmulE p n χ ωg Zr + n * η + C * (εg + εh + C * H.1) ∧
       (∀ i < n, |yc i| ≤ GmulP p n χ ωg Zr i + η) ∧ ∀ i < n, F p (yc i) := by
   intro H Zh ωh εh hb εg ωg Zr yc
-  have hM := smulOp_within p n hp hn hA3 hS ec
-  have hη := hS.nonneg
   set cs := ∑ i ∈ range n, c i with hcsd
   have hC0 : 0 ≤ C := (abs_nonneg _).trans hcC
   have hφ0 : ∀ k, 0 ≤ φ' k := fun k => (abs_nonneg _).trans (hφ' k)
@@ -249,7 +283,7 @@ theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
   rw [show q - (q - 2) = 2 by omega] at hh1
   obtain ⟨hH0, hH20⟩ := hornerB_nonneg p n hA3 hχ0 (le_trans (abs_nonneg _) hcC) le_rfl hη F' hφ0
     (logV_nonneg hC0 q) q (q - 2)
-  set h := hornerP p n (smulOp p n S ec) c F' q (q - 2) with hhd
+  set h := hornerP p n (M') c F' q (q - 2) with hhd
   set He := hornerE logFe cs q 2 with hHe
   set Hs := ∑ i ∈ range n, h i with hHs
   have hHe2 : |He| ≤ logV C q 2 := logV_bound hcC q 2
@@ -260,7 +294,7 @@ theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
   have hZh : |cs * Hs| ≤ Zh := by
     rw [abs_mul]; exact mul_le_mul hcC hHs (abs_nonneg _) hC0
   obtain ⟨m1, m2, m3, m4⟩ := hM c h χ H.2 Zh hc hh3 hχ hh2 hZh
-  set hh := smulOp p n S ec c h with hhhd
+  set hh := M' c h with hhhd
   have hhs : hh.sum = ∑ i ∈ range n, pt hh i := list_sum_getD hh n m4
   set hs := hh.sum with hsd
   have hsb : |hs| ≤ hb := by
@@ -294,16 +328,16 @@ theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
   have hZr : |cs * ∑ i ∈ range n, pt g i| ≤ Zr := by
     rw [← hgs, abs_mul]; exact mul_le_mul hcC hGb (abs_nonneg _) hC0
   obtain ⟨r1, r2, r3, r4⟩ := hM c (pt g) χ ωg Zr hc (fun i _ => g3 i) hχ (fun i _ => g2 i) hZr
-  have hys : (smulOp p n S ec c (pt g)).sum = ∑ i ∈ range n, yc i := list_sum_getD _ n r4
+  have hys : (M' c (pt g)).sum = ∑ i ∈ range n, yc i := list_sum_getD _ n r4
   refine ⟨?_, fun i _ => r2 i, fun i _ => r3 i⟩
   rw [logS_eq cs q hq, ← hys]
   rw [← hgs] at r1
   rw [← hhs] at g1
-  have e : (smulOp p n S ec c (pt g)).sum - (cs + cs ^ 2 * He) =
-      -(cs * g.sum - (smulOp p n S ec c (pt g)).sum) - cs * (hs + 1 - g.sum) + cs * (hs - cs * Hs) +
+  have e : (M' c (pt g)).sum - (cs + cs ^ 2 * He) =
+      -(cs * g.sum - (M' c (pt g)).sum) - cs * (hs + 1 - g.sum) + cs * (hs - cs * Hs) +
         cs ^ 2 * (Hs - He) := by ring
   rw [e]
-  set X1 := cs * g.sum - (smulOp p n S ec c (pt g)).sum
+  set X1 := cs * g.sum - (M' c (pt g)).sum
   set X2 := hs + 1 - g.sum
   set X3 := hs - cs * Hs
   set X4 := Hs - He
@@ -324,16 +358,16 @@ theorem log_horner (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
 
 /-- step (5): for `c` within `E_c` of `c*`, `|c*| ≤ c̄*` and `C = c̄* + E_c < 1`, `y_c` is within `P` of `log(1 + c*)`,
 with parts within `ω_r` -/
-theorem log_step5 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {Sc : ℝ → ℝ}
-    (hSc : Scl p η Sc) (c : ℕ → ℝ)
+theorem log_step5 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {M' : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ}
+    (hMw : MulWithin p n M' η) (hη0 : 0 ≤ η) (c : ℕ → ℝ)
     (hc : ∀ i < n, F p (c i)) (χ : ℕ → ℝ) (hχ0 : ∀ i, 0 ≤ χ i) (hχ : ∀ i < n, |c i| ≤ χ i) (cs cb Ec : ℝ)
     (hcs : |cs| ≤ cb) (hEc : |∑ i ∈ range n, c i - cs| ≤ Ec) (hC : cb + Ec < 1) (F' : ℕ → ℕ → ℝ)
     (hF' : ∀ k, ∀ i < n, F p (F' k i)) (φ' : ℕ → ℝ) (hφ' : ∀ k, |∑ i ∈ range n, F' k i - logFe k| ≤ φ' k)
     (q : ℕ) (hq : 2 ≤ q) (B ec : ℤ) (hU : ∑ i ∈ range n, |c i| < (2 : ℝ) ^ (ec + 1)) :
-    |∑ i ∈ range n, logYc p n Sc B ec c F' q i - Real.log (1 + cs)| ≤ (logP p n η χ (cb + Ec) Ec F' φ' q B).1 ∧
-      (∀ i < n, |logYc p n Sc B ec c F' q i| ≤ (logP p n η χ (cb + Ec) Ec F' φ' q B).2 i) ∧
-      ∀ i < n, F p (logYc p n Sc B ec c F' q i) := by
-  have hη := hSc.nonneg
+    |∑ i ∈ range n, logYcG p n M' B ec c F' q i - Real.log (1 + cs)| ≤ (logP p n η χ (cb + Ec) Ec F' φ' q B).1 ∧
+      (∀ i < n, |logYcG p n M' B ec c F' q i| ≤ (logP p n η χ (cb + Ec) Ec F' φ' q B).2 i) ∧
+      ∀ i < n, F p (logYcG p n M' B ec c F' q i) := by
+  have hη := hη0
   have hnη : (0 : ℝ) ≤ n * η := mul_nonneg (Nat.cast_nonneg n) hη
   set C := cb + Ec with hCd
   set S := ∑ i ∈ range n, c i with hSd
@@ -376,7 +410,7 @@ theorem log_step5 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p <
   rw [hP, hP2]
   have hrest : 0 ≤ GmulE p n χ ωg Zr + n * η + C * (εg + εh + C * H.1) :=
     add_nonneg (add_nonneg hεr0 hnη) (mul_nonneg hC0 (add_nonneg (add_nonneg hεg0 hεh0) (mul_nonneg hC0 hH0)))
-  unfold logYc
+  unfold logYcG
   split_ifs with hd
   · -- `y_c = c`, with `|c| < 2^{-B-13}`
     refine ⟨?_, fun i hi => (hχ i hi).trans (le_max_right _ _), hc⟩
@@ -400,7 +434,7 @@ theorem log_step5 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p <
           abs_sub_le _ _ _
       _ ≤ M / (1 - C) + Ec / (1 - C) := add_le_add h5 hlip
       _ ≤ _ := by linarith
-  · obtain ⟨y1, y2, y3⟩ := log_horner p n hp hn hA3 hSc c hc χ hχ0 hχ C hSC F' hF' φ' hφ' q hq ec
+  · obtain ⟨y1, y2, y3⟩ := log_horner p n hp hn hA3 hMw hη0 c hc χ hχ0 hχ C hSC F' hF' φ' hφ' q hq
     refine ⟨?_, fun i hi => (y2 i hi).trans (le_max_left _ _), y3⟩
     have ht := log_tail (lt_of_le_of_lt hSC hC) q
     have h2 : |S| ^ (q + 1) / ((q + 1) * (1 - |S|)) ≤ M / (1 - C) := by
@@ -453,49 +487,58 @@ theorem cosh_sub_two_le (x : ℝ) : Real.exp (-x) + Real.exp x - 2 ≤ 2 * (Real
     rw [neg_neg] at this
     linarith
 
-/-- step (4)'s product `p = 2^{e_t}(2^{e_φ}MUL(2^{-e_φ}φ, 2^{-e_t}t))`, its scalings back rounded by `S` within `η`, is
-within `G_MUL(π^φ, ψ; Z̄)` of `φt`, with `nη` added to the error and `η` to each part bound. `S` takes the exactly
+/-- step (4)'s product `p = 2^{e_t}(2^{e_φ}M''(2^{-e_φ}φ, 2^{-e_t}t))`, with `M''` a MUL within `G_MUL` up to `η_I`
+(`MulWithin`; `e_t ≤ 0` where `η_I > 0`) and its scalings back rounded by `S` within `η`, is within
+`G_MUL(π^φ, ψ; Z̄)` of `φt`, with `n(η + η_I)` added to the error and `η + η_I` to each part bound; `η_I = 0` is the
+model's MUL. `S` takes the exactly
 scaled value and stands for both scalings: two in a row, each rounded by `R`, are `S = fun w => R(2^{e_t}R(2^{-e_t}w))`
 (`Scl.two_step_apply`), within `2η_0` for `e_t ≤ 0` (`Scl.two_step`) -/
-theorem pOp_bound (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {S : ℝ → ℝ}
-    (hS : Scl p η S) (eφ et : ℤ) (φ t : ℕ → ℝ)
+theorem pOp_bound {η : ℝ} {S : ℝ → ℝ} (hS : Scl p η S) {M'' : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ} {ηI : ℝ}
+    (hM'' : MulWithin p n M'' ηI) (hηI : 0 ≤ ηI) (et : ℤ)
+    (het : 0 < ηI → et ≤ 0) (φ t : ℕ → ℝ)
     (hφ : ∀ i < n, F p (φ i)) (ht : ∀ i < n, F p (t i)) (πφ ψ : ℕ → ℝ) (hπφ : ∀ i < n, |φ i| ≤ πφ i)
     (hψ : ∀ i < n, |t i| ≤ ψ i) (Zb : ℝ) (hZ : |(∑ i ∈ range n, φ i) * ∑ i ∈ range n, t i| ≤ Zb) :
-    let P := fun i => S ((2 : ℝ) ^ et * pt (smulOp p n id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i)
-    |(∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - ∑ i ∈ range n, P i| ≤ GmulE p n πφ ψ Zb + n * η ∧
-      (∀ i, |P i| ≤ GmulP p n πφ ψ Zb i + η) ∧ ∀ i, F p (P i) := by
+    let P := fun i => S ((2 : ℝ) ^ et * pt (M'' φ fun i => (2 : ℝ) ^ (-et) * t i) i)
+    |(∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - ∑ i ∈ range n, P i| ≤ GmulE p n πφ ψ Zb + n * (η + ηI) ∧
+      (∀ i, |P i| ≤ GmulP p n πφ ψ Zb i + (η + ηI)) ∧ ∀ i, F p (P i) := by
   intro P
   have hc : (0 : ℝ) < (2 : ℝ) ^ (-et) := by positivity
   have hce : (2 : ℝ) ^ et * (2 : ℝ) ^ (-et) = 1 := by rw [← zpow_add₀ two_ne_zero]; simp
   have h2e : (0 : ℝ) < (2 : ℝ) ^ et := by positivity
   have hG := Gmul_smul p n πφ ψ Zb zero_le_one hc.le
   simp only [one_mul] at hG
-  obtain ⟨m1, m2, m3, m4⟩ := smulOp_within p n hp hn hA3 (Scl.id p) eφ φ (fun i => (2 : ℝ) ^ (-et) * t i) πφ
+  obtain ⟨m1, m2, m3, m4⟩ := hM'' φ (fun i => (2 : ℝ) ^ (-et) * t i) πφ
     (fun j => (2 : ℝ) ^ (-et) * ψ j) ((2 : ℝ) ^ (-et) * Zb) hφ (fun i hi => F_zpow_mul p _ (ht i hi)) hπφ
     (fun i hi => by rw [abs_mul, abs_of_pos hc]; exact mul_le_mul_of_nonneg_left (hψ i hi) hc.le)
     (by rw [← mul_sum, mul_left_comm, abs_mul, abs_of_pos hc]; exact mul_le_mul_of_nonneg_left hZ hc.le)
-  simp only [mul_zero, add_zero] at m1 m2
+  have heη : (2 : ℝ) ^ et * ηI ≤ ηI := by
+    rcases hηI.eq_or_lt with h0 | h0
+    · rw [← h0, mul_zero]
+    · have : (2 : ℝ) ^ et ≤ 1 := zpow_le_one_of_nonpos₀ (by norm_num) (het h0)
+      nlinarith
   rw [hG.1, ← mul_sum, mul_left_comm] at m1
-  set Q := smulOp p n id eφ φ fun i => (2 : ℝ) ^ (-et) * t i with hQ
+  set Q := M'' φ fun i => (2 : ℝ) ^ (-et) * t i with hQ
   have hs : Q.sum = ∑ i ∈ range n, pt Q i := list_sum_getD _ n m4
   -- the exact scalings back
   have hex : |(∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - ∑ i ∈ range n, (2 : ℝ) ^ et * pt Q i| ≤
-      GmulE p n πφ ψ Zb := by
+      GmulE p n πφ ψ Zb + n * ηI := by
     rw [← mul_sum, ← hs]
     have e1 : (∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - (2 : ℝ) ^ et * Q.sum =
         (2 : ℝ) ^ et * ((2 : ℝ) ^ (-et) * ((∑ i ∈ range n, φ i) * ∑ i ∈ range n, t i) - Q.sum) := by
       rw [mul_sub, ← mul_assoc, hce, one_mul]
     rw [e1, abs_mul, abs_of_pos h2e]
-    calc (2 : ℝ) ^ et * |_| ≤ (2 : ℝ) ^ et * ((2 : ℝ) ^ (-et) * GmulE p n πφ ψ Zb) :=
+    calc (2 : ℝ) ^ et * |_| ≤ (2 : ℝ) ^ et * ((2 : ℝ) ^ (-et) * GmulE p n πφ ψ Zb + n * ηI) :=
           mul_le_mul_of_nonneg_left m1 h2e.le
-      _ = GmulE p n πφ ψ Zb := by rw [← mul_assoc, hce, one_mul]
-  have hpart : ∀ i, |(2 : ℝ) ^ et * pt Q i| ≤ GmulP p n πφ ψ Zb i := fun i => by
+      _ = GmulE p n πφ ψ Zb + n * ((2 : ℝ) ^ et * ηI) := by rw [mul_add, ← mul_assoc, hce, one_mul]; ring
+      _ ≤ _ := by nlinarith [(Nat.cast_nonneg n : (0 : ℝ) ≤ n)]
+  have hpart : ∀ i, |(2 : ℝ) ^ et * pt Q i| ≤ GmulP p n πφ ψ Zb i + ηI := fun i => by
     rw [abs_mul, abs_of_pos h2e]
-    calc (2 : ℝ) ^ et * |_| ≤ (2 : ℝ) ^ et * ((2 : ℝ) ^ (-et) * GmulP p n πφ ψ Zb i) :=
-          mul_le_mul_of_nonneg_left ((m2 i).trans_eq (hG.2 i)) h2e.le
-      _ = GmulP p n πφ ψ Zb i := by rw [← mul_assoc, hce, one_mul]
+    calc (2 : ℝ) ^ et * |_| ≤ (2 : ℝ) ^ et * ((2 : ℝ) ^ (-et) * GmulP p n πφ ψ Zb i + ηI) :=
+          mul_le_mul_of_nonneg_left ((m2 i).trans_eq (by rw [hG.2 i])) h2e.le
+      _ = GmulP p n πφ ψ Zb i + (2 : ℝ) ^ et * ηI := by rw [mul_add, ← mul_assoc, hce, one_mul]
+      _ ≤ _ := by linarith
   show |(∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - ∑ i ∈ range n, S ((2 : ℝ) ^ et * pt Q i)| ≤
-      GmulE p n πφ ψ Zb + n * η ∧ (∀ i, |S ((2 : ℝ) ^ et * pt Q i)| ≤ GmulP p n πφ ψ Zb i + η) ∧
+      GmulE p n πφ ψ Zb + n * (η + ηI) ∧ (∀ i, |S ((2 : ℝ) ^ et * pt Q i)| ≤ GmulP p n πφ ψ Zb i + (η + ηI)) ∧
       ∀ i, F p (S ((2 : ℝ) ^ et * pt Q i))
   refine ⟨?_, fun i => ?_, fun i => hS.mem _ (F_zpow_mul p _ (m3 i))⟩
   · have hd : |∑ i ∈ range n, S ((2 : ℝ) ^ et * pt Q i) - ∑ i ∈ range n, (2 : ℝ) ^ et * pt Q i| ≤ n * η := by
@@ -505,7 +548,9 @@ theorem pOp_bound (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p <
     rw [show (∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - ∑ i ∈ range n, S ((2 : ℝ) ^ et * pt Q i) =
       ((∑ i ∈ range n, φ i) * (∑ i ∈ range n, t i) - ∑ i ∈ range n, (2 : ℝ) ^ et * pt Q i) -
         (∑ i ∈ range n, S ((2 : ℝ) ^ et * pt Q i) - ∑ i ∈ range n, (2 : ℝ) ^ et * pt Q i) by ring]
-    exact (abs_sub _ _).trans (by linarith)
+    refine (abs_sub _ _).trans ?_
+    rw [mul_add]
+    linarith
   · have t1 := abs_sub_abs_le_abs_sub (S ((2 : ℝ) ^ et * pt Q i)) ((2 : ℝ) ^ et * pt Q i)
     linarith [hS.err ((2 : ℝ) ^ et * pt Q i), hpart i]
 
@@ -516,6 +561,15 @@ noncomputable def logC (S : ℝ → ℝ) (B eφ et : ℤ) (φ t : ℕ → ℝ) :
   if min eφ et < -B - 13 then pt (addOp p n φ t)
   else pt (addOp p n (pt (addOp p n φ t)) fun i =>
     S ((2 : ℝ) ^ et * pt (smulOp p n id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i))
+
+omit [Prec_gt_0 p] in
+/-- step (4) with the product `M''` in place of `MUL(2^{-e_φ}φ, ·)` scaled back by `2^{e_φ}` -/
+noncomputable def logCG (M'' : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ) (S : ℝ → ℝ) (B eφ et : ℤ) (φ t : ℕ → ℝ) : ℕ → ℝ :=
+  if min eφ et < -B - 13 then pt (addOp p n φ t)
+  else pt (addOp p n (pt (addOp p n φ t)) fun i => S ((2 : ℝ) ^ et * pt (M'' φ fun i => (2 : ℝ) ^ (-et) * t i) i))
+
+omit [Prec_gt_0 p] in
+theorem logC_eq (S : ℝ → ℝ) (B eφ et : ℤ) : logC p n S B eφ et = logCG p n (smulOp p n id eφ) S B eφ et := rfl
 
 omit [Prec_gt_0 p] in
 /-- step (4)'s bounds, with `D` the paper's `2nη_0` between `x'` and `2^kx` and `η` its `2η_0` for the scalings back
@@ -599,20 +653,22 @@ theorem log_c_exact {R re e0 E δ b ξ Φ T Em D tb : ℝ} (hRre : |R - re| ≤ 
 
 /-- step (4): `c` is within `E_c` of `c* = e^{-e_0} - 1`, with parts within `χ`; `1 + φ = x'` is within `D` of
 `e^{-e_0 - r_e}` and at most `ξ`, and the scalings back of `p` move each part by at most `η` -/
-theorem log_step4 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η : ℝ} {Sp : ℝ → ℝ}
-    (hSp : Scl p η Sp) (φ t : ℕ → ℝ)
+theorem log_step4 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η ηs ηI : ℝ} {Sp : ℝ → ℝ}
+    (hSp : Scl p ηs Sp) {M'' : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ} (hM'' : MulWithin p n M'' ηI) (hηI : 0 ≤ ηI)
+    (hηsum : ηs + ηI = η)
+    (φ t : ℕ → ℝ)
     (hφ : ∀ i < n, F p (φ i)) (ht : ∀ i < n, F p (t i)) (πφ ψ : ℕ → ℝ) (hπφ0 : ∀ i, 0 ≤ πφ i)
     (hψ0 : ∀ i, 0 ≤ ψ i) (hπφ : ∀ i < n, |φ i| ≤ πφ i) (hψ : ∀ i < n, |t i| ≤ ψ i)
     {R re e0 E δ b ξ φb tb Em D : ℝ} (hRre : |R - re| ≤ δ) (he0 : |e0| ≤ E) (hRb : |R| ≤ b)
     (hΦ : |∑ i ∈ range n, φ i + 1 - Real.exp (-e0 - re)| ≤ D) (hξ : |∑ i ∈ range n, φ i + 1| ≤ ξ)
     (hφb : |∑ i ∈ range n, φ i| ≤ φb) (hT : |∑ i ∈ range n, t i - (Real.exp R - 1)| ≤ Em)
-    (htb : |Real.exp R - 1| ≤ tb) (B eφ et : ℤ)
+    (htb : |Real.exp R - 1| ≤ tb) (B eφ et : ℤ) (het : 0 < ηI → et ≤ 0)
     (hUφ : ∑ i ∈ range n, |φ i| < (2 : ℝ) ^ (eφ + 1)) (hUt : ∑ i ∈ range n, |t i| < (2 : ℝ) ^ (et + 1)) :
-    |∑ i ∈ range n, logC p n Sp B eφ et φ t i - (Real.exp (-e0) - 1)| ≤
+    |∑ i ∈ range n, logCG p n M'' Sp B eφ et φ t i - (Real.exp (-e0) - 1)| ≤
         (logC4 p n D η πφ ψ φb tb Em E δ b ξ B).1 ∧
-      (∀ i < n, |logC p n Sp B eφ et φ t i| ≤ (logC4 p n D η πφ ψ φb tb Em E δ b ξ B).2 i) ∧
-      (∀ i < n, F p (logC p n Sp B eφ et φ t i)) ∧ ∀ i, 0 ≤ (logC4 p n D η πφ ψ φb tb Em E δ b ξ B).2 i := by
-  have hη := hSp.nonneg
+      (∀ i < n, |logCG p n M'' Sp B eφ et φ t i| ≤ (logC4 p n D η πφ ψ φb tb Em E δ b ξ B).2 i) ∧
+      (∀ i < n, F p (logCG p n M'' Sp B eφ et φ t i)) ∧ ∀ i, 0 ≤ (logC4 p n D η πφ ψ φb tb Em E δ b ξ B).2 i := by
+  have hη : 0 ≤ η := by rw [← hηsum]; linarith [hSp.nonneg]
   have hnη : (0 : ℝ) ≤ n * η := mul_nonneg (Nat.cast_nonneg n) hη
   have hD0 : 0 ≤ D := (abs_nonneg _).trans hΦ
   set Φ := ∑ i ∈ range n, φ i with hΦd
@@ -664,7 +720,7 @@ theorem log_step4 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p <
   rw [← hΦd, ← hTd] at s1
   set S := addOp p n φ t with hSd
   have hSs : S.sum = ∑ i ∈ range n, pt S i := list_sum_getD S n s4
-  unfold logC
+  unfold logCG
   split_ifs with hd
   · -- `c = s`, with `|φt| ≤ 2^{-B-12}max(φ̄, t̄ + E_m)`
     have hsmall : |Φ * T| ≤ (2 : ℝ) ^ (-B - 12) * max φb (tb + Em) := by
@@ -702,9 +758,10 @@ theorem log_step4 (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p <
       _ ≤ εs + (Ec - εs - GaddE p n πs ν Zc) := add_le_add s1 hmain
       _ ≤ Ec := by linarith
   · -- `c = ADD(s, p)`
-    obtain ⟨q1, q2, q3⟩ := pOp_bound p n hp hn hA3 hSp eφ et φ t hφ ht πφ ψ hπφ hψ Zp hZp'
+    obtain ⟨q1, q2, q3⟩ := pOp_bound p n hSp hM'' hηI et het φ t hφ ht πφ ψ hπφ hψ Zp hZp'
+    rw [hηsum] at q1 q2
     rw [← hΦd, ← hTd] at q1
-    set P := fun i => Sp ((2 : ℝ) ^ et * pt (smulOp p n id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i) with hPd
+    set P := fun i => Sp ((2 : ℝ) ^ et * pt (M'' φ fun i => (2 : ℝ) ^ (-et) * t i) i) with hPd
     set Ps := ∑ i ∈ range n, P i with hPs
     have hZc' : |∑ i ∈ range n, pt S i + Ps| ≤ Zc := by
       rw [← hSs]
@@ -752,6 +809,16 @@ noncomputable def logOp (Sx Sp Sc : ℝ → ℝ) (y0 x : ℕ → ℝ) (k : ℤ) 
   addOp p n y0 (logYc p n Sc B ec (logC p n Sp B eφ et (logPhi p n Sx k x) t) F' q)
 
 omit [Prec_gt_0 p] in
+/-- LOG after its start with the product `M` in place of MUL: steps (4) and (5) scale `M` as `smulOp` scales MUL -/
+noncomputable def logOpM (M : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ) (Sx Sp Sc : ℝ → ℝ) (y0 x : ℕ → ℝ) (k : ℤ) (t : ℕ → ℝ)
+    (B eφ et ec : ℤ) (F' : ℕ → ℕ → ℝ) (q : ℕ) : List ℝ :=
+  addOp p n y0 (logYcG p n (smulOpM M Sc ec) B ec
+    (logCG p n (smulOpM M id eφ) Sp B eφ et (logPhi p n Sx k x) t) F' q)
+
+omit [Prec_gt_0 p] in
+theorem logOpM_mulOp : logOpM p n (mulOp p n) = logOp p n := rfl
+
+omit [Prec_gt_0 p] in
 /-- `ξ = e^{E+δ-a} + D` for `r ≥ 0` and `e^{E+b+δ} + D` for `r ≤ 0`, with `D` the paper's `2nη_0` -/
 noncomputable def logXi (D : ℝ) (pos : Bool) (E a b δ : ℝ) : ℝ :=
   (if pos then Real.exp (E + δ - a) else Real.exp (E + b + δ)) + D
@@ -781,13 +848,50 @@ noncomputable def logBound (η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ → 
   let P := logP p n ηc c4.2 (Real.exp E - 1 + c4.1) c4.1 F' φ' q B
   GaddE p n πy P.2 (ℓ + P.1) + P.1
 
-/-- Theorem 42 (`thm:log`) for a case, with `x > 0` and `(n² + n)u < 1`: with the start `y_0` within `E` of `ln x` and
-`ℓ ≥ |ln x|`; EXP's reduction of `-y_0` to `r` within `δ` of `r_e = -y_0 - k ln 2`, with `a ≤ |r| ≤ b` and the case's
-sign; its core run with `∑|r_i| < 2^{e+1}`, `m` squarings and degree `d'`; the computed `x'`, each part of `2^kx`
-rounded within `η_x`, with parts within `π^x` and `x'_0 ∈ [1/2, 2]`; the exponents `e_φ`, `e_t` and `e_c` of steps
-(4) and (5) with `∑|v_i| < 2^{e_v+1}`; and `C = e^E - 1 + E_c < 1`: LOG's result `y` satisfies `|y - ln x| ≤ 𝓔(ℓ)`. The
-scalings back of `p` are rounded within `η_p` and those of each `c ⊗ v` within `η_c` -/
-theorem thm42_case (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ ηx ηp ηc : ℝ}
+omit [Prec_gt_0 p] in
+/-- `logCase4` with Lemma 39's bounds for a product within `G_MUL` up to `η_M` -/
+noncomputable def logCase4M (ηM η₁ η₂ ηx ηp E : ℝ) (pos : Bool) (e : ℤ) (m : ℕ) (a b δ : ℝ) (π : ℕ → ℝ)
+    (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (B : ℤ) : ℝ × (ℕ → ℝ) :=
+  logC4 p n (n * ηx) ηp
+    (GaddfP' p n πx (logPhiB (n * ηx) pos E a b δ + ∑ i ∈ Ico 1 n, πx i) (logPhiB (n * ηx) pos E a b δ))
+    (fun i => max ((coreBoundM p n ηM η₁ η₂ pos e m a b π Fk φF d').2 i) 0) (logPhiB (n * ηx) pos E a b δ)
+    (coreT pos (coreBp n e m b η₁) m) (coreBoundM p n ηM η₁ η₂ pos e m a b π Fk φF d').1 E δ b
+    (logXi (n * ηx) pos E a b δ) B
+
+omit [Prec_gt_0 p] in
+/-- `logBound` with Lemma 39's bounds for a product within `G_MUL` up to `η_M` -/
+noncomputable def logBoundM (ηM η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ → ℝ) (pos : Bool) (e : ℤ) (m : ℕ) (a b δ : ℝ)
+    (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (F' : ℕ → ℕ → ℝ) (φ' : ℕ → ℝ) (q : ℕ)
+    (B : ℤ) : ℝ :=
+  let c4 := logCase4M p n ηM η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B
+  let P := logP p n ηc c4.2 (Real.exp E - 1 + c4.1) c4.1 F' φ' q B
+  GaddE p n πy P.2 (ℓ + P.1) + P.1
+
+omit [Prec_gt_0 p] in
+theorem logCase4M_zero (η₁ η₂ ηx ηp E : ℝ) (pos : Bool) (e : ℤ) (m : ℕ) (a b δ : ℝ) (π : ℕ → ℝ)
+    (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (B : ℤ) :
+    logCase4M p n 0 η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B =
+      logCase4 p n η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B := by
+  simp only [logCase4M, logCase4, coreBoundM_zero]
+
+omit [Prec_gt_0 p] in
+theorem logBoundM_zero (η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ → ℝ) (pos : Bool) (e : ℤ) (m : ℕ) (a b δ : ℝ)
+    (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (F' : ℕ → ℕ → ℝ) (φ' : ℕ → ℝ) (q : ℕ)
+    (B : ℤ) :
+    logBoundM p n 0 η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B =
+      logBound p n η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B := by
+  simp only [logBoundM, logBound, logCase4M_zero]
+
+/-- Theorem 42 (`thm:log`) for a case, with a product `M` within `G_MUL` up to `η_M` in place of MUL, scaled in steps
+(4) and (5) as `smulOp` scales MUL. Where `η_M > 0` it asks `e ≤ m`, `e_t ≤ 0`, and `e_φ ≤ 0`, `e_c ≤ 0` once the parts
+of `φ`, `c` sum to at most 1, which their bounds `π^φ`, `χ` do. With `x > 0` and `(n² + n)u < 1`: with the start `y_0`
+within `E` of `ln x` and `ℓ ≥ |ln x|`; EXP's reduction of `-y_0` to `r` within `δ` of `r_e = -y_0 - k ln 2`, with
+`a ≤ |r| ≤ b` and the case's sign; its core run with `∑|r_i| < 2^{e+1}`, `m` squarings and degree `d'`; the computed
+`x'`, each part of `2^kx` rounded within `η_x`, with parts within `π^x` and `x'_0 ∈ [1/2, 2]`; the exponents `e_φ`,
+`e_t` and `e_c` of steps (4) and (5) with `∑|v_i| < 2^{e_v+1}`; and `C = e^E - 1 + E_c < 1`: LOG's result `y` satisfies
+`|y - ln x| ≤ 𝓔(ℓ)`. The scalings back of `p` are rounded within `η_p` and those of each `c ⊗ v` within `η_c` -/
+theorem thm42_caseM (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1)
+    {M : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ} {ηM : ℝ} (hM : MulWithin p n M ηM) (hηM : 0 ≤ ηM) {η₁ η₂ ηx ηp ηc : ℝ}
     {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl p η₁ S₁) (hS₂ : Scl p η₂ S₂) (hSx : Scl p ηx Sx) (hSp : Scl p ηp Sp)
     (hSc : Scl p ηc Sc) (x : ℕ → ℝ)
     (hx : ∀ i < n, F p (x i)) (hX0 : 0 < ∑ i ∈ range n, x i) (y0 : ℕ → ℝ) (hy0 : ∀ i < n, F p (y0 i))
@@ -797,33 +901,40 @@ theorem thm42_case (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
     (hδ : |∑ i ∈ range n, r i - (-∑ i ∈ range n, y0 i - k * Real.log 2)| ≤ δ) (a b : ℝ)
     (ha : a ≤ |∑ i ∈ range n, r i|) (hb : |∑ i ∈ range n, r i| ≤ b) (π : ℕ → ℝ) (hπ : ∀ i < n, |r i| ≤ π i)
     (pos : Bool) (hsgn : if pos then 0 ≤ ∑ i ∈ range n, r i else ∑ i ∈ range n, r i ≤ 0)
-    (e : ℤ) (hU : ∑ i ∈ range n, |r i| < (2 : ℝ) ^ (e + 1)) (m d' : ℕ)
+    (e : ℤ) (hU : ∑ i ∈ range n, |r i| < (2 : ℝ) ^ (e + 1)) (m d' : ℕ) (hem : 0 < ηM → e ≤ m)
     (hd : 1 ≤ d') (hbd : coreBp n e m b η₁ < d' + 2) (hb2 : 0 < η₁ → Real.exp (coreBp n e m b η₁) ≤ 2)
     (Fk : ℕ → ℕ → ℝ) (hF : ∀ k, ∀ i < n, F p (Fk k i))
     (φF : ℕ → ℝ) (hφF : ∀ k, |∑ i ∈ range n, Fk k i - invF k| ≤ φF k)
     (πx : ℕ → ℝ) (hπx0 : ∀ i, 0 ≤ πx i) (hπx : ∀ i < n, |Sx ((2 : ℝ) ^ k * x i)| ≤ πx i)
     (hx0 : 1 / 2 ≤ Sx ((2 : ℝ) ^ k * x 0) ∧ Sx ((2 : ℝ) ^ k * x 0) ≤ 2) (B eφ et ec : ℤ)
+    (heφ : 0 < ηM → ∑ i ∈ range n, |logPhi p n Sx k x i| ≤ 1 → eφ ≤ 0) (het : 0 < ηM → et ≤ 0)
+    (hec : 0 < ηM → ∑ i ∈ range n,
+      |logCG p n (smulOpM M id eφ) Sp B eφ et (logPhi p n Sx k x) (expCoreM p n M S₁ S₂ e m r Fk d') i| ≤ 1 → ec ≤ 0)
+    (hπφ1 : 0 < ηM → ∑ i ∈ range n,
+      GaddfP' p n πx (logPhiB (n * ηx) pos E a b δ + ∑ i ∈ Ico 1 n, πx i) (logPhiB (n * ηx) pos E a b δ) i ≤ 1)
+    (hχ1 : 0 < ηM → ∑ i ∈ range n, (logCase4M p n ηM η₁ η₂ ηx (ηp + ηM) E pos e m a b δ π Fk φF d' πx B).2 i ≤ 1)
     (hUφ : ∑ i ∈ range n, |logPhi p n Sx k x i| < (2 : ℝ) ^ (eφ + 1))
-    (hUt : ∑ i ∈ range n, |expCore p n S₁ S₂ e m r Fk d' i| < (2 : ℝ) ^ (et + 1))
-    (hUc : ∑ i ∈ range n, |logC p n Sp B eφ et (logPhi p n Sx k x) (expCore p n S₁ S₂ e m r Fk d') i| <
+    (hUt : ∑ i ∈ range n, |expCoreM p n M S₁ S₂ e m r Fk d' i| < (2 : ℝ) ^ (et + 1))
+    (hUc : ∑ i ∈ range n, |logCG p n (smulOpM M id eφ) Sp B eφ et (logPhi p n Sx k x)
+    (expCoreM p n M S₁ S₂ e m r Fk d') i| <
       (2 : ℝ) ^ (ec + 1))
     (F' : ℕ → ℕ → ℝ) (hF' : ∀ k, ∀ i < n, F p (F' k i)) (φ' : ℕ → ℝ)
     (hφ' : ∀ k, |∑ i ∈ range n, F' k i - logFe k| ≤ φ' k) (q : ℕ) (hq : 2 ≤ q)
-    (hC : Real.exp E - 1 + (logCase4 p n η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B).1 < 1) :
-    |(logOp p n Sx Sp Sc y0 x k (expCore p n S₁ S₂ e m r Fk d') B eφ et ec F' q).sum -
+    (hC : Real.exp E - 1 + (logCase4M p n ηM η₁ η₂ ηx (ηp + ηM) E pos e m a b δ π Fk φF d' πx B).1 < 1) :
+    |(logOpM p n M Sx Sp Sc y0 x k (expCoreM p n M S₁ S₂ e m r Fk d') B eφ et ec F' q).sum -
         Real.log (∑ i ∈ range n, x i)| ≤
-      logBound p n η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B := by
+      logBoundM p n ηM η₁ η₂ ηx (ηp + ηM) (ηc + ηM) ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B := by
   set X := ∑ i ∈ range n, x i with hXd
   set Y0 := ∑ i ∈ range n, y0 i with hY0d
   set R := ∑ i ∈ range n, r i with hRd
   have hE0 : 0 ≤ E := (abs_nonneg _).trans hE
   have hδ0 : 0 ≤ δ := (abs_nonneg _).trans hδ
   -- Lemma 39
-  obtain ⟨c1, c2, c3⟩ := lemma_core p n hp hn hA3 hS₁ hS₂ r hr R hRd a b ha hb π hπ e hU m d' hd hbd hb2 Fk hF
+  obtain ⟨c1, c2, c3⟩ := lemma_coreM p n hp hn hA3 hM hηM hS₁ hS₂ r hr R hRd a b ha hb π hπ e hU m d' hem hd hbd hb2 Fk hF
     φF hφF pos hsgn
-  set t := expCore p n S₁ S₂ e m r Fk d' with htd
-  set Em := (coreBound p n η₁ η₂ pos e m a b π Fk φF d').1 with hEm
-  set ψ := fun i => max ((coreBound p n η₁ η₂ pos e m a b π Fk φF d').2 i) 0 with hψd
+  set t := expCoreM p n M S₁ S₂ e m r Fk d' with htd
+  set Em := (coreBoundM p n ηM η₁ η₂ pos e m a b π Fk φF d').1 with hEm
+  set ψ := fun i => max ((coreBoundM p n ηM η₁ η₂ pos e m a b π Fk φF d').2 i) 0 with hψd
   have hψ0 : ∀ i, 0 ≤ ψ i := fun i => le_max_right _ _
   have hψ : ∀ i < n, |t i| ≤ ψ i := fun i hi => (c2 i hi).trans (le_max_left _ _)
   set tb := coreT pos (coreBp n e m b η₁) m with htb
@@ -892,30 +1003,40 @@ theorem thm42_case (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
   set πφ := GaddfP' p n πx (φb + ∑ i ∈ Ico 1 n, πx i) φb with hπφd
   have hπφ0 : ∀ i, 0 ≤ πφ i := gParts_nonneg p n (addfX_nonneg p n hπx0 (by
     have := sum_nonneg fun i (_ : i ∈ Ico 1 n) => hπx0 i; linarith)) hφb0 le_rfl
+  -- `e_φ ≤ 0` where `η_M > 0`: the parts of `φ` sum to at most 1
+  have heφ' : 0 < ηM → eφ ≤ 0 := fun h => heφ h ((sum_le_sum fun i _ => f2 i).trans (hπφ1 h))
   -- step (4)
-  obtain ⟨d1, d2, d3, d4⟩ := log_step4 p n hp hn hA3 hSp φ t (fun i _ => f3 i)
-    (expCore_F p n hp hn hA3 hS₁ hS₂ e m r hr Fk hF d')
-    πφ ψ hπφ0 hψ0 (fun i _ => f2 i) hψ hδ (show |e0| ≤ E from hE) hb hΦ hξ' hφb c1 c3 B eφ et hUφ hUt
-  set c := logC p n Sp B eφ et φ t with hcd
-  set c4 := logC4 p n D ηp πφ ψ φb tb Em E δ b ξ B with hc4
-  have hc4' : logCase4 p n η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B = c4 := rfl
-  rw [hc4'] at hC
+  obtain ⟨d1, d2, d3, d4⟩ := log_step4 p n hp hn hA3 hSp
+    (smulOpM_within p n hM hηM (Scl.id p) eφ heφ') (by linarith)
+    (show ηp + (0 + ηM) = ηp + ηM by ring) φ t (fun i _ => f3 i)
+    (expCore_FM p n hp hn hA3 hM hS₁ hS₂ e m r hr Fk hF d')
+    πφ ψ hπφ0 hψ0 (fun i _ => f2 i) hψ hδ (show |e0| ≤ E from hE) hb hΦ hξ' hφb c1 c3
+    B eφ et (fun h => het (by linarith)) hUφ hUt
+  set c := logCG p n (smulOpM M id eφ) Sp B eφ et φ t with hcd
+  set c4 := logC4 p n D (ηp + ηM) πφ ψ φb tb Em E δ b ξ B with hc4
+  have hc4' : logCase4M p n ηM η₁ η₂ ηx (ηp + ηM) E pos e m a b δ π Fk φF d' πx B = c4 := rfl
+  rw [hc4'] at hC hχ1
+  -- `e_c ≤ 0` where `η_M > 0`: the parts of `c` sum to at most 1
+  have hec' : 0 < ηM → ec ≤ 0 := fun h =>
+    hec h ((sum_le_sum fun i hi => d2 i (mem_range.mp hi)).trans (hχ1 h))
   -- step (5)
   have hcs : |Real.exp (-e0) - 1| ≤ Real.exp E - 1 :=
     (abs_exp_sub_one_le _).trans (by rw [abs_neg]; linarith [Real.exp_le_exp.mpr hE])
-  obtain ⟨g1, g2, g3⟩ := log_step5 p n hp hn hA3 hSc c d3 c4.2 d4 d2 (Real.exp (-e0) - 1) (Real.exp E - 1) c4.1 hcs
+  obtain ⟨g1, g2, g3⟩ := log_step5 p n hp hn hA3
+    (smulOpM_within p n hM hηM hSc ec hec') (by linarith [hSc.nonneg]) c d3 c4.2 d4 d2 (Real.exp (-e0) - 1)
+    (Real.exp E - 1) c4.1 hcs
     d1 hC F' hF' φ' hφ' q hq B ec hUc
   rw [show 1 + (Real.exp (-e0) - 1) = Real.exp (-e0) by ring, Real.log_exp] at g1
-  set yc := logYc p n Sc B ec c F' q with hycd
-  set P := logP p n ηc c4.2 (Real.exp E - 1 + c4.1) c4.1 F' φ' q B with hPd
+  set yc := logYcG p n (smulOpM M Sc ec) B ec c F' q with hycd
+  set P := logP p n (ηc + ηM) c4.2 (Real.exp E - 1 + c4.1) c4.1 F' φ' q B with hPd
   -- the last ADD
   have hZ : |Y0 + ∑ i ∈ range n, yc i| ≤ ℓ + P.1 := by
     have e1 : Y0 + ∑ i ∈ range n, yc i = Real.log X + (∑ i ∈ range n, yc i - -e0) := by rw [he0d]; ring
     rw [e1]
     exact (abs_add_le _ _).trans (add_le_add hℓ g1)
   obtain ⟨a1, -, -, a4⟩ := add_G p n hp hn hA3 y0 yc πy P.2 hy0 g3 hπy g2 (ℓ + P.1) hZ
-  have hres : logOp p n Sx Sp Sc y0 x k t B eφ et ec F' q = addOp p n y0 yc := rfl
-  have hB : logBound p n η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B =
+  have hres : logOpM p n M Sx Sp Sc y0 x k t B eφ et ec F' q = addOp p n y0 yc := rfl
+  have hB : logBoundM p n ηM η₁ η₂ ηx (ηp + ηM) (ηc + ηM) ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B =
       GaddE p n πy P.2 (ℓ + P.1) + P.1 := rfl
   rw [hres, hB]
   calc |(addOp p n y0 yc).sum - Real.log X| ≤ |(Y0 + ∑ i ∈ range n, yc i) - (addOp p n y0 yc).sum| +
@@ -927,5 +1048,46 @@ theorem thm42_case (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p 
         refine add_le_add a1 ?_
         rw [show Y0 + ∑ i ∈ range n, yc i - Real.log X = ∑ i ∈ range n, yc i - -e0 by rw [he0d]; ring]
         exact g1
+
+/-- Theorem 42 (`thm:log`) for a case, with `x > 0` and `(n² + n)u < 1`: with the start `y_0` within `E` of `ln x` and
+`ℓ ≥ |ln x|`; EXP's reduction of `-y_0` to `r` within `δ` of `r_e = -y_0 - k ln 2`, with `a ≤ |r| ≤ b` and the case's
+sign; its core run with `∑|r_i| < 2^{e+1}`, `m` squarings and degree `d'`; the computed `x'`, each part of `2^kx`
+rounded within `η_x`, with parts within `π^x` and `x'_0 ∈ [1/2, 2]`; the exponents `e_φ`, `e_t` and `e_c` of steps
+(4) and (5) with `∑|v_i| < 2^{e_v+1}`; and `C = e^E - 1 + E_c < 1`: LOG's result `y` satisfies `|y - ln x| ≤ 𝓔(ℓ)`. The
+scalings back of `p` are rounded within `η_p` and those of each `c ⊗ v` within `η_c` -/
+theorem thm42_case (hp : 1 < p) (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ ηx ηp ηc : ℝ}
+    {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl p η₁ S₁) (hS₂ : Scl p η₂ S₂) (hSx : Scl p ηx Sx) (hSp : Scl p ηp Sp)
+    (hSc : Scl p ηc Sc) (x : ℕ → ℝ)
+    (hx : ∀ i < n, F p (x i)) (hX0 : 0 < ∑ i ∈ range n, x i) (y0 : ℕ → ℝ) (hy0 : ∀ i < n, F p (y0 i))
+    (πy : ℕ → ℝ) (hπy : ∀ i < n, |y0 i| ≤ πy i) (ℓ E : ℝ) (hℓ : |Real.log (∑ i ∈ range n, x i)| ≤ ℓ)
+    (hE : |∑ i ∈ range n, y0 i - Real.log (∑ i ∈ range n, x i)| ≤ E)
+    (r : ℕ → ℝ) (hr : ∀ i < n, F p (r i)) (k : ℤ) (δ : ℝ)
+    (hδ : |∑ i ∈ range n, r i - (-∑ i ∈ range n, y0 i - k * Real.log 2)| ≤ δ) (a b : ℝ)
+    (ha : a ≤ |∑ i ∈ range n, r i|) (hb : |∑ i ∈ range n, r i| ≤ b) (π : ℕ → ℝ) (hπ : ∀ i < n, |r i| ≤ π i)
+    (pos : Bool) (hsgn : if pos then 0 ≤ ∑ i ∈ range n, r i else ∑ i ∈ range n, r i ≤ 0)
+    (e : ℤ) (hU : ∑ i ∈ range n, |r i| < (2 : ℝ) ^ (e + 1)) (m d' : ℕ)
+    (hd : 1 ≤ d') (hbd : coreBp n e m b η₁ < d' + 2) (hb2 : 0 < η₁ → Real.exp (coreBp n e m b η₁) ≤ 2)
+    (Fk : ℕ → ℕ → ℝ) (hF : ∀ k, ∀ i < n, F p (Fk k i))
+    (φF : ℕ → ℝ) (hφF : ∀ k, |∑ i ∈ range n, Fk k i - invF k| ≤ φF k)
+    (πx : ℕ → ℝ) (hπx0 : ∀ i, 0 ≤ πx i) (hπx : ∀ i < n, |Sx ((2 : ℝ) ^ k * x i)| ≤ πx i)
+    (hx0 : 1 / 2 ≤ Sx ((2 : ℝ) ^ k * x 0) ∧ Sx ((2 : ℝ) ^ k * x 0) ≤ 2) (B eφ et ec : ℤ)
+    (hUφ : ∑ i ∈ range n, |logPhi p n Sx k x i| < (2 : ℝ) ^ (eφ + 1))
+    (hUt : ∑ i ∈ range n, |expCore p n S₁ S₂ e m r Fk d' i| < (2 : ℝ) ^ (et + 1))
+    (hUc : ∑ i ∈ range n, |logC p n Sp B eφ et (logPhi p n Sx k x) (expCore p n S₁ S₂ e m r Fk d') i| <
+      (2 : ℝ) ^ (ec + 1))
+    (F' : ℕ → ℕ → ℝ) (hF' : ∀ k, ∀ i < n, F p (F' k i)) (φ' : ℕ → ℝ)
+    (hφ' : ∀ k, |∑ i ∈ range n, F' k i - logFe k| ≤ φ' k) (q : ℕ) (hq : 2 ≤ q)
+    (hC : Real.exp E - 1 + (logCase4 p n η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B).1 < 1) :
+    |(logOp p n Sx Sp Sc y0 x k (expCore p n S₁ S₂ e m r Fk d') B eφ et ec F' q).sum -
+        Real.log (∑ i ∈ range n, x i)| ≤
+      logBound p n η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B := by
+  have h := thm42_caseM p n hp hn hA3 (mulOp_within p n hp hn hA3) le_rfl hS₁ hS₂ hSx hSp hSc x hx hX0 y0 hy0 πy
+    hπy ℓ E hℓ hE r hr k δ hδ a b ha hb π hπ pos hsgn e hU m d' (fun h => absurd h (lt_irrefl 0)) hd hbd hb2 Fk hF φF
+    hφF πx hπx0 hπx hx0 B eφ et ec (fun h => absurd h (lt_irrefl 0)) (fun h => absurd h (lt_irrefl 0))
+    (fun h => absurd h (lt_irrefl 0)) (fun h => absurd h (lt_irrefl 0))
+    (fun h => absurd h (lt_irrefl 0)) hUφ hUt hUc F' hF' φ' hφ' q hq
+    (by rw [add_zero, logCase4M_zero]; exact hC)
+  simp only [add_zero, logBoundM_zero, logOpM_mulOp, expCoreM_mulOp] at h
+  exact h
 
 end ExpansionBounds

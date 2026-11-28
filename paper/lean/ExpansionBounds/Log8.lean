@@ -4,7 +4,8 @@ import ExpansionBounds.Log8.StartHalf
 /-!
 # Theorem 42 (`thm:log`) at `n = 8` and `p = 53`
 
-The octo-double logarithm, `LOG_{8,6,43,4}` with multidouble's constants and binary64's subnormals, after its start:
+The octo-double logarithm, `LOG_{8,6,43,4}` with multidouble's constants and binary64's subnormals, every MUL
+binary64's (`mulB8`, within `G_MUL` up to `η_M = 2^{-1050}`), after its start:
 `|y - ln x| ≤ 9.926u^8|ln x| + 2^{-509}`, the constants `ε_ln` and `Φ` of the paper's theorem. The proof is the
 paper's, on the convex variant of the bound `𝓔(ℓ)` (paragraph "Convexity"): the cases of the reduction of `-y_0`
 are the tables of `Log8/Table.lean`, each on an interval of `|ln x|`, and the kernel evaluates the variant at the
@@ -38,31 +39,32 @@ theorem ln8Phi_eq (S : ℝ → ℝ) (k₁ k₂ : ℤ) (x : ℕ → ℝ) :
 
 omit [Prec_gt_0 p] in
 /-- Step (4) of the run as the algorithm computes it: `c = ADD(φ, t)` where `min(e_φ, e_t) < -B - 13 = -449`;
-otherwise `c = ADD(ADD(φ, t), p)` with `p_i = S(2^{e_t} S(2^{e_φ} MUL(2^{-e_φ}φ, 2^{-e_t}t)_i))`, the scaling back
-in two rounded steps. -/
+otherwise `c = ADD(ADD(φ, t), p)` with `p_i = S(2^{e_t} S(2^{e_φ} MUL(2^{-e_φ}φ, 2^{-e_t}t)_i))`, MUL binary64's and
+the scaling back in two rounded steps. -/
 theorem ln8C_eq (S : ℝ → ℝ) (eφ et : ℤ) (φ t : ℕ → ℝ) :
     ln8C p S eφ et φ t = if min eφ et < -449 then pt (addOp p 8 φ t)
       else pt (addOp p 8 (pt (addOp p 8 φ t)) fun i => S ((2 : ℝ) ^ et * S ((2 : ℝ) ^ eφ *
-        pt (mulOp p 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i) i))) := by
-  have hpt : ∀ i, pt (smulOp p 8 id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i =
-      (2 : ℝ) ^ eφ * pt (mulOp p 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i) i := fun i => by
-    unfold pt smulOp
-    rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_map]
-    cases (mulOp p 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i)[i]? <;> simp
+        pt (mulOpB p (-1074) 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i) i))) := by
+  have hpt : ∀ i, pt (smulOpM (mulOpB p (-1074) 8) id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i =
+      (2 : ℝ) ^ eφ * pt (mulOpB p (-1074) 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i) i :=
+    fun i => by
+      unfold pt smulOpM
+      rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_map]
+      cases (mulOpB p (-1074) 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i)[i]? <;> simp
   have h : (fun i => (fun w => S ((2 : ℝ) ^ et * S ((2 : ℝ) ^ (-et) * w)))
-        ((2 : ℝ) ^ et * pt (smulOp p 8 id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i)) =
+        ((2 : ℝ) ^ et * pt (smulOpM (mulOpB p (-1074) 8) id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i)) =
       fun i => S ((2 : ℝ) ^ et * S ((2 : ℝ) ^ eφ *
-        pt (mulOp p 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i) i)) := by
+        pt (mulOpB p (-1074) 8 (fun i => (2 : ℝ) ^ (-eφ) * φ i) fun i => (2 : ℝ) ^ (-et) * t i) i)) := by
     funext i
     show S ((2 : ℝ) ^ et * S ((2 : ℝ) ^ (-et) *
-      ((2 : ℝ) ^ et * pt (smulOp p 8 id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i))) = _
+      ((2 : ℝ) ^ et * pt (smulOpM (mulOpB p (-1074) 8) id eφ φ fun i => (2 : ℝ) ^ (-et) * t i) i))) = _
     rw [← mul_assoc ((2 : ℝ) ^ (-et)), ← zpow_add₀ two_ne_zero, neg_add_cancel, zpow_zero, one_mul, hpt i]
-  unfold ln8C logC
+  unfold ln8C logCG
   rw [h, show (-436 : ℤ) - 13 = -449 by norm_num]
 
 /-- the selections of a run of `LOG_{8,6,43,4}`: step (3)'s scaling in two steps, `2^k = 2^{k₁}2^{k₂}` with `k₂ ≤ 0`;
-`e` the exponent of step (2)'s `U`, or `-1023` where `U < 2^{-1022}`; `e_t` that of `U_t`, in the same way; and
-`e_φ`, `e_c` above the sums of the magnitudes of the parts of `φ` and `c`, as the exponents of `U_φ` and `U_c` are -/
+`e` the exponent of step (2)'s `U`, or `-1023` where `U < 2^{-1022}`; and `e_t`, `e_φ`, `e_c` those of `U_t`, `U_φ`,
+`U_c`, in the same way, `U_v` rounded from `∑|v_i|(1 + 2^{-48})` as multidouble's `bound_expos` computes it -/
 structure Ln8Sel (S : ℝ → ℝ) (y0 x : ℕ → ℝ) (k₁ k₂ e eφ et ec : ℤ) : Prop where
   /-- step (3)'s scaling in two steps -/
   hk : k₁ + k₂ = expK p (-y0 0)
@@ -72,14 +74,20 @@ structure Ln8Sel (S : ℝ → ℝ) (y0 x : ℕ → ℝ) (k₁ k₂ e eφ et ec :
   hsel : ((2 : ℝ) ^ e ≤ expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8R p y0) ∧
       expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8R p y0) < (2 : ℝ) ^ (e + 1)) ∨
     (expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8R p y0) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023)
-  /-- `e_φ` is above the parts of `φ` -/
-  hUφ : ∑ i ∈ range 8, |ln8Phi p S k₁ k₂ x i| < (2 : ℝ) ^ (eφ + 1)
+  /-- `e_φ` is the exponent of `U_φ` -/
+  hselφ : ((2 : ℝ) ^ eφ ≤ expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8Phi p S k₁ k₂ x) ∧
+      expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8Phi p S k₁ k₂ x) < (2 : ℝ) ^ (eφ + 1)) ∨
+    (expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8Phi p S k₁ k₂ x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ eφ = -1023)
   /-- `e_t` is the exponent of `U_t` -/
   hselt : ((2 : ℝ) ^ et ≤ expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8T p S y0 e) ∧
       expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8T p S y0 e) < (2 : ℝ) ^ (et + 1)) ∨
     (expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8T p S y0 e) < (2 : ℝ) ^ (-1022 : ℤ) ∧ et = -1023)
-  /-- `e_c` is above the parts of `c` -/
-  hUc : ∑ i ∈ range 8, |ln8C p S eφ et (ln8Phi p S k₁ k₂ x) (ln8T p S y0 e) i| < (2 : ℝ) ^ (ec + 1)
+  /-- `e_c` is the exponent of `U_c` -/
+  hselc : ((2 : ℝ) ^ ec ≤ expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8C p S eφ et (ln8Phi p S k₁ k₂ x) (ln8T p S y0 e)) ∧
+      expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8C p S eφ et (ln8Phi p S k₁ k₂ x) (ln8T p S y0 e)) <
+        (2 : ℝ) ^ (ec + 1)) ∨
+    (expU p 8 ((2 : ℝ) ^ (-48 : ℤ)) (ln8C p S eφ et (ln8Phi p S k₁ k₂ x) (ln8T p S y0 e)) <
+      (2 : ℝ) ^ (-1022 : ℤ) ∧ ec = -1023)
 
 /-- Theorem 42 (`thm:log`) at `n = 8`, `s = 6`, `d = 43`, `q = 4`, `θ = 2` and `p = 53`, for `LOG_{8,6,43,4}` after
 its start, with multidouble's constants and binary64's subnormals, without overflow (the model has no largest
@@ -94,8 +102,9 @@ The hypotheses, by group.
   `E(|ln x|)` of `ln x` (`hE`), where `E(ℓ) = e₀ + e₁ℓ` is the paper's `E` with the quoted `ε_DW = 15.351u²` and
   `Φ_DW = 2^{-1071}` of Proposition 44 (`log8E`).
 * The selections (`hsel`, an `Ln8Sel`): `e` is the exponent of step (2)'s `U`, or `-1023` where `U < 2^{-1022}`;
-  `e_t` is that of `U_t`, in the same way; and `e_φ`, `e_c` bound the sums of the magnitudes of the parts of `φ`
-  and `c`, which the exponents of `U_φ` and `U_c` do. -/
+  `e_t`, `e_φ` and `e_c` are those of `U_t`, `U_φ` and `U_c`, in the same way. The parts of `t`, `φ` and `c` sum
+  to at most 1, so `e_t`, `e_φ`, `e_c ≤ 0`, and binary64's MUL on the scaled factors is within `G_MUL` up to
+  `η_M`. -/
 theorem thm42_8 (hp : p = 53) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℕ → ℝ) (hx : ∀ i < 8, F p (x i)) (hH : Htheta p 8 2 x) (hX0 : 0 < ∑ i ∈ range 8, x i)
@@ -108,7 +117,7 @@ theorem thm42_8 (hp : p = 53) (S : ℝ → ℝ)
   subst hp
   exact log8_main (fun g hg => ⟨log8_all0 g hg, log8_psi0 g hg⟩) ⟨log8_last0, log8_psi_last0⟩
     (fun g hg => ⟨log8_all1 g hg, log8_psi1 g hg⟩) ⟨log8_last1, log8_psi_last1⟩ log8_shared S hS x hx hH hX0 hX y0
-    hy0 hy1 hy2 hE k₁ k₂ hsel.hk hsel.hk2 e hsel.hsel eφ et ec hsel.hUφ hsel.hselt hsel.hUc
+    hy0 hy1 hy2 hE k₁ k₂ hsel.hk hsel.hk2 e hsel.hsel eφ et ec hsel.hselφ hsel.hselt hsel.hselc
 
 /-- Theorem 42 (`thm:log`) at `n = 8` and `p = 53` with the start derived, for the branch of step (1) without the
 halving (`x_0 < 2^{1023}` in binary64): `|y - ln x| ≤ 9.926u^8|ln x| + 2^{-509}`.
