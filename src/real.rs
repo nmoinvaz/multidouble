@@ -126,7 +126,7 @@ pub trait Real:
     fn from_f64(x: f64) -> Self;
     /// rounded to f64
     fn to_f64(self) -> f64;
-    /// a double-double, exactly (for f64 `hi + lo`, rounded to nearest)
+    /// a double-double, exactly (for f64 `DD::to_f64`: `hi + lo` rounded to nearest, a zero keeping its sign)
     fn from_dd(x: DD) -> Self;
     /// rounded to double-double (an f64 is exact)
     fn to_dd(self) -> DD;
@@ -187,9 +187,9 @@ pub trait Real:
         Self::acc_finish(acc)
     }
 
-    /// a decimal ("-1.234e-5", "3.14159...", "42") rounded to this precision, surrounding whitespace ignored; for a
-    /// double-double through quad-double (`QD::parse`, then rounded: a value within 2^-212 of a halfway point of the
-    /// double-double may round the other way)
+    /// a decimal ("-1.234e-5", "3.14159...", "42") rounded to this precision, surrounding whitespace ignored, an
+    /// infinity where it is out of range; for a double-double through quad-double (`QD::parse`, then rounded: a value
+    /// within 2^-212 of a halfway point of the double-double may round the other way)
     ///
     /// # Errors
     ///
@@ -224,7 +224,7 @@ impl Real for f64 {
     }
     #[inline(always)]
     fn from_dd(x: DD) -> f64 {
-        x.hi + x.lo
+        x.to_f64()
     }
     #[inline(always)]
     fn to_dd(self) -> DD {
@@ -357,6 +357,16 @@ macro_rules! real_multidouble {
     };
 }
 
+/// a parsed quad-double as a double-double: rounded, and a value out of range (an infinite leading part, which
+/// `QD::to_dd` would give a NaN low part) as the infinity with a zero low part
+fn dd_of_qd(q: QD) -> DD {
+    if q.x[0].is_finite() {
+        q.to_dd()
+    } else {
+        DD { hi: q.x[0], lo: 0.0 }
+    }
+}
+
 real_multidouble!(
     DD,
     "dd",
@@ -367,7 +377,7 @@ real_multidouble!(
     DdAcc,
     |x: DD| x,
     |x: DD| x,
-    |s: &str| QD::parse(s).map(QD::to_dd),
+    |s: &str| QD::parse(s).map(dd_of_qd),
     |x: DD, digits: usize| QD::from_dd(x).to_sci(digits.min(33))
 );
 real_multidouble!(

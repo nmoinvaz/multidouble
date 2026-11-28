@@ -330,7 +330,7 @@ fn delegation_f64() -> Option<String> {
         let d = DD::new(f, f * 2f64.powi(-60));
         match m {
             "from_f64" => f.bits(),
-            "from_dd" => (d.hi + d.lo).bits(),
+            "from_dd" => d.to_f64().bits(),
             "to_dd" => DD::from_f64(x).bits(),
             "to_f64" => x.bits(),
             "mul_f" => (x * f).bits(),
@@ -806,4 +806,36 @@ fn dd_parse_is_the_rounded_decimal() {
 fn control_shifted_decimals_fail_dd_parse() {
     // 10^9 units of the 40th digit are 10^-31 of the value, above the double-double's 2^-106 of it
     assert!(dd_parse_misreads(1_000_000_000) > 0);
+}
+
+// ---- the edges of the conversions ----
+
+/// whether `from_dd` of a double-double -0 reads as -0 in the type, and `parse` of a decimal out of range as the
+/// infinity, with no NaN in any part; `from_dd` and `parse` are the closures under test
+fn edges_ok<T: Bits>(from_dd: &dyn Fn(DD) -> T, parse: &dyn Fn(&str) -> Result<T, String>) -> bool {
+    let neg_zero = from_dd(DD::from_f64(-0.0)).to_f64();
+    let (up, down) = (parse("1e309"), parse("-1e309"));
+    let inf = |r: Result<T, String>, want: f64| match r {
+        Ok(x) => x.bits().iter().all(|&b| !f64::from_bits(b).is_nan()) && x.to_f64() == want,
+        Err(_) => false,
+    };
+    neg_zero == 0.0 && neg_zero.is_sign_negative() && inf(up, f64::INFINITY) && inf(down, f64::NEG_INFINITY)
+}
+
+#[test]
+fn a_negative_zero_and_an_overflow_survive_the_conversions() {
+    assert!(edges_ok::<f64>(&<f64 as Real>::from_dd, &<f64 as Real>::parse));
+    assert!(edges_ok::<DD>(&<DD as Real>::from_dd, &<DD as Real>::parse));
+    assert!(edges_ok::<QD>(&<QD as Real>::from_dd, &<QD as Real>::parse));
+    assert!(edges_ok::<OD>(&<OD as Real>::from_dd, &<OD as Real>::parse));
+}
+
+/// Control: `hi + lo` turns a -0 into +0, and `QD::parse` then `QD::to_dd` gives a NaN low part
+#[test]
+fn control_the_plain_conversions_fail_the_edges() {
+    let plain = |d: DD| d.hi + d.lo;
+    let parse_f64 = <f64 as Real>::parse;
+    assert!(!edges_ok::<f64>(&plain, &parse_f64));
+    let naive = |s: &str| QD::parse(s).map(QD::to_dd);
+    assert!(!edges_ok::<DD>(&<DD as Real>::from_dd, &naive));
 }
