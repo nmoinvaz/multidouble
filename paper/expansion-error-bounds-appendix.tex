@@ -20,16 +20,26 @@ Assumption (A2) concerns each run, not only the operands' values. For binary64 i
 every exact value that the run rounds is zero, at least $2^{-1022}$ in magnitude, or a multiple of $2^{-1074}$ (and
 then representable), and every $\TwoProd(a, b)$ has $e_a + e_b \ge -1022 + 52$, the classical condition for its
 error to be representable, with $e_x$ the exponent of $x$. A part far below the one above it can make a product of
-two small parts underflow even when the operands are far above $2^{-1022}$; the bounds here do not cover such runs.
+two small parts underflow even when the operands are far above $2^{-1022}$; the bounds here do not cover such runs,
+but for MUL and MULF, whose bounds rise under (A2u) only by the slacks of Lemma~\ref{lem:g}(d), and for the
+exponential and the logarithm, which hold under (A2u).
+
+\parhead{Binary64 with subnormals} We write (A2u) for binary64 with its subnormals and no overflow: $p = 53$, and every
+operation rounds to nearest in the format whose least exponent is $E = -1074$, so that $\eta_0 = 2^{E-1} = 2^{-1075}$.
+A sum or difference of two multiples of $2^E$ then rounds as under (A2), so every sum that the algorithms form of
+binary64 numbers does. Any other rounding returns $z(1 + \varepsilon) + \eta$ with $|\varepsilon| \le \us$, $|\eta|
+\le \eta_0$ and $\varepsilon\eta = 0$, and returns $\RN(z)$ where $|z| \ge 2^{-1022}$. $\TwoProd(a, b) = (q, e)$ has
+$|q + e - ab| \le \eta_0$, and $q + e = ab$ where $|ab| \ge 2^{E+2p}$.
 
 \begin{definition}\label{def:h}
 For $1 \le \theta \le 1/(4u)$, an $n$-part $a = (a_0, \dots, a_{n-1}) \in \F^n$ satisfies $H(\theta)$ when $|a_i| \le
 \rho^i |a_0|$ for $1 \le i \le n-1$, where $\rho = \theta u$ here and throughout, so that $\rho \le 1/4$.
 \end{definition}
 
-Since $\ulp(x) \le 2u|x|$, an ulp-nonoverlapping expansion \cite{MPT16,BJMP17} ($|a_{i+1}| \le \ulp(a_i)$, with
-$\ulp(0) = 0$) satisfies $H(2)$, and one with $|a_{i+1}| \le \frac12\ulp(a_i)$ (B-nonoverlapping in \cite{JMMP16})
-satisfies $H(1)$. If $a_0 = 0$, $H(\theta)$ forces $a = 0$; when the scale $M$ below is zero the operands are zero and
+Since $\ulp(x) \le 2u|x|$ with an unbounded exponent range, an ulp-nonoverlapping expansion \cite{MPT16,BJMP17}
+($|a_{i+1}| \le \ulp(a_i)$, with $\ulp(0) = 0$) satisfies $H(2)$, and one with $|a_{i+1}| \le \frac12\ulp(a_i)$
+(B-nonoverlapping in \cite{JMMP16}) satisfies $H(1)$; in binary64 this holds while the parts are at least
+$2^{-1022}$. If $a_0 = 0$, $H(\theta)$ forces $a = 0$; when the scale $M$ below is zero the operands are zero and
 the results are exact, so we take $M > 0$. The hypothesis allows a part far
 below the one above it, and zero parts between nonzero ones, as long as the ladder relative to $a_0$ holds. If $a$
 satisfies $H(\theta)$, then
@@ -258,6 +268,10 @@ ADDF, with $\lambda_0 \ge |a_0 + b|$, let $\epsilon_0 = u\lambda_0$, $\epsilon_m
 \item[(c)] the levels satisfy $|s_m| \le X_m$ at every moment, and their final values $c$ satisfy $|Z - \sum_m c_m| \le
   R + \Delta$; for MUL, ADD and MULF the level array has exactly $T_m$ $\TwoSum$s at level $m < n$ and $Q$ roundings at
   level $n$.
+\item[(d)] Under (A2u) instead of (A2), with $(n^2 + n)u \le \frac12$ and $(n + 1)\us(1 + u)^n \le 1$, the bounds (a)
+  and (b) of MUL rise by at most $n\eta_{\rm M}$ and $\eta_{\rm M}$, with $\eta_{\rm M} = 2^E((2 + 8n)\,n^2\,2^{n+2} +
+  n^2 + 2n)$, so $\eta_{\rm M} \le 2^{-1050}$ at $n = 8$; those of MULF by $n\eta_{\rm F}$ and $\eta_{\rm F}$, with
+  $\eta_{\rm F} = 2^E((2 + 8n)\,2^{p+n+2} + n)$.
 \end{enumerate}
 \end{lemma}
 
@@ -289,6 +303,14 @@ $|e_m| \le \epsilon_m$ and $|s_m| \le X_m$. This is (c).
 Theorem~\ref{thm:t1}(d) gives $|v_j| \le V_j$ for $j \ge 1$, and Theorem~\ref{thm:t1}(b) with $k = 0$ and $|v_0| \le |S|
 + \sum_{j \ge 1}|v_j| \le \bar Z + F + \sum_{j \ge 1}V_j$ gives (a) after adding $F$. Lemma~\ref{lem:o} with $|S| \le
 \bar Z + F$ gives (b).
+
+(d) A rounding with subnormals is $\RN(z + d)$ with $|d| \le \eta_0$, and $d = 0$ where $|z| \ge 2^{-1022}$. MUL is
+thus the program of Lemma~\ref{lem:l} on at most $2n^2$ inputs each moved by at most $2^E$, so each level's sum of
+absolute inputs $A_m$ grows by at most $\kappa_A = 2n^2\,2^E$, and the inputs' sum moves by at most $\kappa_Y = (n^2
++ 2n)\eta_0$. The bounds of Lemma~\ref{lem:l} are linear in the $A_m$, so $X_m$ grows by at most $c = \kappa_A2^{n+1}$,
+and (a) and (b) by at most $n\eta_{\rm M}$ and $\eta_{\rm M}$, with $\eta_{\rm M} = 2(c + \kappa_Y) + 8nc$. For MULF
+each pair $\TwoProd(a_m, b)$ is within its bound with $\lambda_m + K$ for $\lambda_m$, $K = 2^{E+p}$, so each $A_m$
+grows by at most $2K$, and the pairs sum to within $n\eta_0$ of $ab$; this gives $\eta_{\rm F}$ with $c = 2K\,2^{n+1}$ in the same way.
 \end{proof}
 
 We write $(\epsilon, \pi') = G_{\rm OP}(\alpha, \beta;\ \bar Z)$ for the error bound (a) and the part bounds (b) that
@@ -298,6 +320,7 @@ has part bounds $(|f|, 0, \dots, 0)$, and
 as an operand $|c|$ stands for the magnitudes of the parts of a constant expansion $c$. The bounds are homogeneous of
 degree one in the operands' part bounds, $\lambda$ and $\bar Z$ together, so an operation on operands scaled exactly by
 powers of two has the scaled bounds.
+
 
 \section{Error bounds for the operations}\label{sec:bounds}
 

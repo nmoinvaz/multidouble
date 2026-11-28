@@ -58,7 +58,7 @@ every case at $k = 0$ and four at $k \ne 0$. The emulator's operations run EXP a
 with parts at the top of the ladder, and for the logarithm within 3 ulps of the largest finite value; their results are
 within the bounds against Python's correctly rounded exp and ln at 1300 digits. The same script hooks every product,
 fused multiply-add and quotient of the steps to find which leave the normal range, and how far the closest clears it
-(Appendix, \emph{Which runs meet} (A2$'$)). & A concave function, for the convexity. Halving the Taylor degree, or
+(Appendix, \emph{Products near the threshold}). & A concave function, for the convexity. Halving the Taylor degree, or
 moving the logarithm's start by $2^{-20}$, mismatches and breaks the bounds. At full Taylor degree the hook must find
 products that leave the range. \\ \addlinespace
 inputs of Table~\ref{tab:inputs} & Checked from scratch (\texttt{table1\_inputs.py}): the emulator's results on

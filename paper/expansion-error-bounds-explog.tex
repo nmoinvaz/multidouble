@@ -14,9 +14,14 @@ rounded to a multiple of $2^{-1074}$ and moves by at most $\eta_0 = 2^{-1075}$. 
 EXP decides only $k$: if it underflows, $|x_0c_{\rm r}| < 2^{-1022}$ and $k = 0$, as with an unbounded exponent range. The
 products that form $U$ in step (2) and $U_f$, $U_t$ and $U_c$ in steps (4) and (5) of LOG decide only $e$ or a branch:
 if one underflows, every partial sum of $\sum_i|v_i|$ is below $2^{-1022}$, so exact, and $\sum_i|v_i| < 2^{-1022} \le
-2^{e+1}$. The quotient $x_l/x_h$ of the double-word logarithm's start errs by at most $u|x_l/x_h| + \eta_0$. We write
-(A2$'$) for (A2) required of every other operation of a run, the products, fused multiply-adds and quotients among them;
-a sum never leaves (A2), as one that underflows is exact. The theorems below assume (A2$'$) and no overflow.
+2^{e+1}$. The quotient $x_l/x_h$ of the double-word logarithm's start errs by at most $u|x_l/x_h| + \eta_0$. A sum
+of binary64 numbers rounds as under (A2), as one that underflows is exact, and so does MULF$(c_\ell, -k)$ of step (1),
+every value it rounds being a multiple of $2^{-1074}$. The other products and fused multiply-adds may underflow: under
+(A2u) each MUL errs by at most $n\eta_{\rm M}$ more than $G_{\rm MUL}$ allows and each of its parts by $\eta_{\rm M}$
+more (Lemma~\ref{lem:g}(d)), with $\eta_{\rm M} \le 2^{-1050}$ at $n = 8$. The statements below read $G_{\rm MUL}$ with
+this slack, zero under (A2). A product formed at a scaled factor, $2^{-e}v$ with $\sum_i|v_i| < 2^{e+1}$, has its slack
+scaled back by $2^e$, so it needs $e \le 0$; the exponents that LOG selects for $t$, $\varphi$ and $c$ are, as their
+parts sum to at most 1. No result overflows.
 
 \parhead{Constants} $c_h$ is $\ln 2$ rounded to 42 significant bits, so that for every integer $|k| < 2^{11}$, $kc_h$
 is in $\F$ and is a multiple of $2^{-42}$. $c_\ell$ is the greedy $n$-part expansion of $\ln 2 - c_h$ ($v_0 = \RN(v)$,
@@ -45,7 +50,7 @@ source~\cite{QD237}, which keeps the relative error of $t$ from doubling. At $n 
 multidouble's \texttt{OD::exp}.
 
 \begin{lemma}\label{lem:expred}
-Assume (A2$'$) and $p = 53$, and let $|x_0| \le X \le 745.3$, $|x - x_0| \le \bar x_{\rm t}$ and $|x_i| \le \alpha_i$ for $i
+Assume (A2) or (A2u), and $p = 53$, and let $|x_0| \le X \le 745.3$, $|x - x_0| \le \bar x_{\rm t}$ and $|x_i| \le \alpha_i$ for $i
 \ge 1$. Let $\bar k = 1075$, $\epsilon_{\rm k} = X(|c_{\rm r} - 1/\ln 2| + uc_{\rm r})$, $\bar r_{\max} = (\frac12 + \epsilon_{\rm k})\ln 2 + \bar x_{\rm t}$, $r_e =
 x - k\ln 2$, and assume $\alpha_0 = \bar r_{\max} + \bar x_{\rm t} + \bar k|\ln 2 - c_h| < \frac12$.
 \begin{enumerate}
@@ -76,7 +81,7 @@ $|r - r_e| \le \epsilon_2 + \epsilon_1 + \bar k\eta_\ell$.
 \end{proof}
 
 \begin{lemma}\label{lem:core}
-Assume (A2$'$), (A3) and $n \le 31$. Let $r$ be an $n$-part expansion with $a
+Assume (A2) or (A2u), (A3) and $n \le 31$. Let $r$ be an $n$-part expansion with $a
 \le |r| \le b$ and $|r_i| \le \pi_i$, and let steps (2)--(4) of EXP$_{n,s,d}$ run on it with $m$ squarings, degree $d'$
 and $U < \bar c = 2^{e+1}$. Write $[m > 0]$ for 1 if $m > 0$ and 0 otherwise. Let $b' = 2^{-m}\min(b, \bar c) +
 n\eta_0[m > 0]$ and $\pi'_i = 2^{-m}\min(\pi_i, \bar c) + \eta_0[m > 0]$, and for $j \ge 0$ let $\bar t_j = e^{2^jb'} - 1$
@@ -136,7 +141,7 @@ and $e^{-b-\delta}$ for $r \le 0$, and
 \]
 
 \begin{theorem}\label{thm:exp}
-Assume (A2$'$), (A3), $p = 53$ and $n \le 31$, let $x$ satisfy $H(\theta)$ with
+Assume (A2) or (A2u), (A3), $p = 53$ and $n \le 31$, let $x$ satisfy $H(\theta)$ with
 $|x_0| \le X$, and let $y$ be the finite result of EXP$_{n,s,d}$, with $\varepsilon$ the bound of a case defined above.
 If the cases cover every $|r|$ that can select each $e$, $|y - e^x| \le \varepsilon_{\exp}e^x + n2^{-1074}$, with
 $\varepsilon_{\exp}$ the largest $\varepsilon$; the second term arises only where the result's parts fall below
@@ -239,7 +244,7 @@ c_{L,1}|$ and $E(\ell) = \epsilon_{\rm DW}(\ell + \delta_0) + \delta_0 + \Phi_{\
 \end{itemize}
 
 \begin{theorem}\label{thm:log}
-Assume (A2$'$), (A3), $p = 53$ and $n \le 31$, let $x$ satisfy $H(\theta)$ with
+Assume (A2) or (A2u), (A3), $p = 53$ and $n \le 31$, let $x$ satisfy $H(\theta)$ with
 $x_0 > 0$ and $|\ln x| \le X - \delta_0$, let the result $y$ of LOG$_{n,s,d,q}$ be finite, and let $\mathcal E(\ell)$ be the bound
 defined above for $\ell \ge |\ln x|$.
 Then $|y - \ln x| \le \mathcal E(\ell)$ in the case of the run. With $\varepsilon_{\ln}$ and $\Phi$ defined from
@@ -368,9 +373,10 @@ case $|e| = 1$ gives $\eta_{\rm b}$.
 \end{proof}
 
 \begin{proposition}\label{prop:ddexplog}
-Assume (A2$'$) with $p = 53$. For a double-word $x$ (its parts the output of $\FastTwoSum$), let
+Assume (A2) or (A2u) with $p = 53$. For a double-word $x$ (its parts the output of $\FastTwoSum$), let
 Lemma~\ref{lem:expred}, Lemma~\ref{lem:core}, Theorem~\ref{thm:exp} and Theorem~\ref{thm:log} be read with $n = 2$, with no
-part bounds, with each $G_{\rm OP}$'s error replaced by $e_{\rm OP}\bar Z$, and with the start's error $E(\ell) =
+part bounds, with each $G_{\rm OP}$'s error replaced by $e_{\rm OP}\bar Z$, plus $\eta_{\rm P} = 2^{-1070}$ for
+DWTimesDW2 under (A2u), and with the start's error $E(\ell) =
 (\eta_{\rm b} + u(1 + \eta_{\rm b}))\ell + \eta_{\rm b}\delta_1 + u^2 + \eta_0 + u^2/(2(1-u)) + u((1 + \eta_{\rm
 b})\delta_1 + u(1+u) + \eta_0)$, $\delta_1 = u/(1-u)$, or $E(\ell) = \ell(u(1+\ell) + \ell)$ when $\ell < u(1-u)/2$.
 Then \texttt{DD::exp} errs by at most $5.465\,u^2e^x + 2^{-1073}$ and \texttt{DD::ln} by at most
@@ -380,7 +386,12 @@ $15.351\,u^2|\ln x| + 2^{-1071}$ (computed), so $\epsilon_{\rm DW} = 15.351\,u^2
 
 \begin{proof}
 The steps are those of the proofs above, each operation's error bounded relative to its exact result, with the same
-losses to the subnormals at $n = 2$. The bounds of~\cite{JMP17,MR22} ask double-word operands. A scaling that rounds
+losses to the subnormals at $n = 2$. The bounds of~\cite{JMP17,MR22} ask double-word operands. Under (A2u),
+DWTimesDW2 errs by at most $e_{\rm P}|xy| + 2^{-1070}$, and by $e_{\rm P}|xy|$ where $|xy| \ge 2^{-967}$; the other
+three algorithms round only sums of binary64 numbers or, for DWTimesFP3 at $(c_\ell, -k)$, multiples of $2^{-1074}$,
+as under (A2). The core's products are formed at $2^{-e}r$ and scaled back by $2^e \le 2b$, which bounds their slack;
+those of steps (4) and (5) of LOG at factors scaled by $2^{-e}$ with $e \le 0$, so at least the unscaled ones, which
+the checks put above $2^{-967}$. A scaling that rounds
 a part to the subnormal grid returns a double word where the leading part is at least $2^{-967}$, and the scaled values
 here ($t$, $x'$, the product of step (4) and each $c \otimes v$) are above it, by the lower ends of the bounds that
 select their exponents. With no part bounds, the $|r|$ that select $e$ are at least $2^e(1 - 2^{-46})$, as $|r| \ge
@@ -392,20 +403,19 @@ u(1-u)/2$, $x_h = 1$, $\ln_{\rm b}(1) = 0$, $y_0 = x_l$ and $|y_0 - \ln x| \le x
 two pieces, the chords of Theorem~\ref{thm:log} are taken on each. The reduction's
 error is $e_{\rm M}\bar k|c_\ell|$ for $P$, $e_{\rm F}$ times the magnitudes of the two sums, and $\bar k\eta_\ell$; the
 remaining steps follow the recursions of Lemma~\ref{lem:core} and Theorems~\ref{thm:exp} and~\ref{thm:log}, and the
-values are those of \texttt{explog\_consts.py}.
+values are those of \texttt{explog\_consts.py}, unchanged by $\eta_{\rm P}$ (\texttt{ddexp\_lean.py},
+\texttt{ddlog\_lean.py}).
 \end{proof}
 
-\parhead{Which runs meet (A2$'$)} Step (3) of EXP forms no term far below its result, and the products whose factors
-are small are formed with those factors scaled to sizes near 1, so the size of the argument does not by itself push a
-product toward the underflow threshold. That the products then clear it is checked, not proved: the Horner values $q_j$
-of a small $r'$ are expansions with gaps, their parts following the powers of $r'$, so no count from contiguous parts
-applies. \texttt{explog\_bits.py} runs EXP and LOG as stated here on the emulator's operations, with every product,
-fused multiply-add and quotient hooked, and finds none outside the normal range but $x_0c_{\rm r}$ and the products
-forming the $U$'s, on two greedy arguments per binade, from the overflow threshold down to the subnormals for EXP and
-over every binade of $x$ and of $x - 1$ for LOG, and, where the parts stay normal, as many with parts at the top of the
-ladder at $n = 8$: 23870 runs, the closest product 48 binades above the threshold of its kind ($e_a + e_b \ge -970$ for
-a $\TwoProd$, $|ab| \ge 2^{-1022}$ for a rounded product). A part far below the one above it can make a product
-underflow, as for the other operations.
+\parhead{Products near the threshold} The bounds do not need the products to clear the underflow threshold. Step (3)
+of EXP forms no term far below its result, and the products whose factors are small are formed with those factors
+scaled to sizes near 1, so the slack $\eta_{\rm M}$ is seldom used: \texttt{explog\_bits.py} runs EXP and LOG as stated
+here on the emulator's operations, with every product, fused multiply-add and quotient hooked, and finds none outside
+the normal range but $x_0c_{\rm r}$ and the products forming the $U$'s, on two greedy arguments per binade, from the
+overflow threshold down to the subnormals for EXP and over every binade of $x$ and of $x - 1$ for LOG, and, where the
+parts stay normal, as many with parts at the top of the ladder at $n = 8$: 23870 runs, the closest product 48 binades
+above the threshold of its kind ($e_a + e_b \ge -970$ for a $\TwoProd$, $|ab| \ge 2^{-1022}$ for a rounded product). A
+part far below the one above it can still make a product underflow, and $\eta_{\rm M}$ covers it.
 
 The quad-double \texttt{QD::exp} and \texttt{QD::ln} run the same steps with QD's own operations, which have no proven
 bounds, and are tested to $64u^4$.

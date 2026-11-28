@@ -135,7 +135,8 @@ written $\RN$. The \emph{unit roundoff} is $u = 2^{-p}$, so $u = 2^{-53} \approx
 single rounding changes a value $z$ by at most $u|z|$, and a format with precision $np$ has unit roundoff $u^n$. The
 unit in the last place of $x$, $\ulp(x)$, is the gap between consecutive floating-point numbers near $x$, so $\ulp(1)
 = 2u$. We assume a fused multiply-add and no underflow or overflow in any intermediate value
-(Assumption~\ref{as:fp}).
+(Assumption~\ref{as:fp}), but for the exponential and the logarithm, whose bounds hold in binary64 with its
+subnormals (Appendix, (A2u)).
 
 An $n$-part expansion is $a = (a_0, \dots, a_{n-1})$ with value $a_0 + \dots + a_{n-1}$. Our results ask only that
 the parts shrink at least geometrically, a \emph{ladder}
@@ -339,9 +340,9 @@ gives the bounds at $n = 8$ in binary64, and Table~\ref{tab:main} shows how the 
 \centering
 \caption{Error bounds at $n = 8$ parts in binary64, where $u^8 = 2^{-424}$, for expansions $a$ and $b$ on the
 ladder and a floating-point number $f$. $Z$ is the exact result. Each bound is a proved recursion whose constant a
-script evaluates in exact rational arithmetic and prints rounded up (Section~\ref{sec:comp}). Each bound assumes no underflow inside the run; for
-$e^a$ and $\ln a$ the scalings by powers of two may underflow, and their losses are in the bounds (Appendix,
-(A2$'$)). For the sine, cosine and tangent, $k$ is the multiple of $\cpi/2$ that the reduction removes, and $a$ lies at
+script evaluates in exact rational arithmetic and prints rounded up (Section~\ref{sec:comp}). Each bound assumes no underflow inside the run but
+those of $e^a$ and $\ln a$, which hold in binary64 with its subnormals, their losses in the bounds (Appendix,
+(A2u)). For the sine, cosine and tangent, $k$ is the multiple of $\cpi/2$ that the reduction removes, and $a$ lies at
 least $2^{-650}$ from every nonzero multiple of $\cpi/2$ (Theorem~\ref{thm:trig}). The inputs of the first five rows err by $u^8|Z|$ up to a factor $1 - O(u)$ (Proposition~\ref{prop:worst});
 those of the others are in Table~\ref{tab:inputs}, each with its error as a multiple of $u^8|Z|$ (computed).}
 \label{tab:summary}
@@ -540,8 +541,10 @@ Random positive terms of the same sizes err by less than $0.004\,u^8W$.
   tangent by $(6.42\,u^8 + 5|k|2^{-1217}/|\sin x\cos x|)|\tan x|$, with $5|k|2^{-1217} < 2^{-1163}$, for $|x_0| \le
   2^{52}$, $x$ at least $2^{-650}$ from every nonzero multiple of $\cpi/2$, and runs without underflow, which scaling
   the small reduced arguments gives for every one from $2^{-212}$ up (Theorem~\ref{thm:trig}, Remark~\ref{rem:a2}).
-\item \textbf{Underflow.} The hypotheses exclude underflow in any intermediate value, not only in the operands. A part
-  far below the one above it can make a product of two small parts underflow.
+\item \textbf{Underflow.} The bounds of the arithmetic, the square root and the trigonometric functions exclude
+  underflow in any intermediate value, not only in the operands: a part far below the one above it can make a product
+  of two small parts underflow. Those of the exponential and the logarithm hold in binary64 with its subnormals, each
+  MUL within $G_{\rm MUL}$ up to $\eta_{\rm M} \le 2^{-1050}$ (Lemma~\ref{lem:g}(d)).
 \item \textbf{Open questions.} The second-order constants come from triangle inequalities and are not claimed to be
   tight. Constructed inputs make the square root err by $(1 - 5u)u^8|Z|$ and the sine, cosine, tangent, exponential
   and logarithm by $0.99998$ to $1.00138$ times $u^8|Z|$ (Table~\ref{tab:inputs}), so the least leading constant of the
