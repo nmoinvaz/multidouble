@@ -31,6 +31,8 @@ theorem ddl_grps : (∀ e : ℤ, -118 ≤ e → e ≤ -2 → ∃ g ∈ ddl1Grp, 
 
 variable (p : ℤ) [Prec_gt_0 p]
 
+variable {ηP T : ℝ}
+
 /-- the start of `DD::ln`: `y_0 = RN(ln_b(x_h) + w)`, `w` the computed quotient `x_l/x_h` -/
 noncomputable def ddLnY0 (x : ℝ × ℝ) (w : ℝ) : ℝ := RN p (lnB p x.1 + w)
 
@@ -197,7 +199,7 @@ theorem ddl_y0_le {y0 L : ℝ} (hE : |y0 - L| ≤ ((ddlE0 : ℚ) : ℝ) + ((ddlE
   linarith only [h1, h2, hE, hX]
 
 /-- `ddl_k1` with both conclusions: for `k ≠ 0`, `DD::ln`'s result is a double word within `15.351u²|ln x|` -/
-theorem ddl_k1_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_k1_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (y0 : ℝ)
     (hy0 : F p y0)
@@ -245,10 +247,10 @@ theorem ddl_k1_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ
   rw [hL] at hat hE ⊢
   have ha0 : 0 ≤ a := hbin.1.1.2.2.1
   exact ddl_core_both p hp hO S hS x hx hX0 y0 hy0 hE k₁ k₂ hrun.hk hrun.hk2 hr (h33 b hab2) ha0 hab1 hab2 pos hpos e eφ
-    et ec hd hrun.hselφ hrun.hselt hrun.hselc hrun.hφex hat
+    et ec hd hrun.hsel hrun.hselφ hrun.hselt hrun.hselc hrun.hφex hat
 
 /-- `DD::ln` for `k ≠ 0`: within `15.351u²|ln x|` -/
-theorem ddl_k1 (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_k1 (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (y0 : ℝ)
     (hy0 : F p y0)
@@ -260,7 +262,7 @@ theorem ddl_k1 (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
 
 /-- `ddl_k0_small` with both conclusions: for `k = 0` on the start's second piece, `DD::ln`'s result is a double
 word within `15.351u²|ln x| + 2^{-1071}` -/
-theorem ddl_k0_small_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_k0_small_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (y0 : ℝ) (hy0 : F p y0)
     (hE : |y0 - Real.log (dwVal x)| ≤ ((ddlE0 : ℚ) : ℝ) + ((ddlE1 : ℚ) : ℝ) * |Real.log (dwVal x)|)
@@ -320,11 +322,11 @@ theorem ddl_k0_small_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ �
     linarith only [h1, hEsv]
   have ha0 : (0 : ℚ) ≤ (if last then 0 else (2 : ℚ) ^ g.2.1 * (1 - 1 / 2 ^ 46)) := hk.1.2.2.1
   exact ddl_core_both p hp hO S hS x hx hX0 y0 hy0 hEsv k₁ k₂ hrun.hk hrun.hk2 hr hδ ha0 (hRa ▸ ha) hb pos hpos e eφ
-    et ec o2 hrun.hselφ hrun.hselt hrun.hselc hrun.hφex hat
+    et ec o2 hrun.hsel hrun.hselφ hrun.hselt hrun.hselc hrun.hφex hat
 
 /-- `DD::ln` for `k = 0` on the start's second piece: for a group with `DDL0Small` that holds the exponent `e` of
 `U`, whose `|y_0|` are at least its `a` and below `2^{e+1}`, the result is within `15.351u²|ln x| + 2^{-1071}` -/
-theorem ddl_k0_small (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_k0_small (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (y0 : ℝ) (hy0 : F p y0)
     (hE : |y0 - Real.log (dwVal x)| ≤ ((ddlE0 : ℚ) : ℝ) + ((ddlE1 : ℚ) : ℝ) * |Real.log (dwVal x)|)
@@ -343,7 +345,7 @@ theorem ddl_k0_small (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → �
 
 /-- `ddl_k0` with both conclusions: for `k = 0`, `DD::ln`'s result is a double word within
 `15.351u²|ln x| + 2^{-1071}` -/
-theorem ddl_k0_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_k0_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (y0 : ℝ)
     (hy0 : F p y0)
@@ -440,7 +442,7 @@ theorem ddl_k0_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ
     rw [hL] at hat hb hE
     have ha0 : (0 : ℚ) ≤ (2 : ℚ) ^ g.2.1 * (1 - 1 / 2 ^ 46) := hk.1.2.2.1
     have hres := ddl_core_both p hp hO S hS x hx hX0 y0 hy0 hE k₁ k₂ hrun.hk hrun.hk2 hr hδ ha0 ha hb pos hpos e eφ et
-      ec o2 hrun.hselφ hrun.hselt hrun.hselc hrun.hφex hat
+      ec o2 hrun.hsel hrun.hselφ hrun.hselt hrun.hselc hrun.hφex hat
     exact ⟨hres.1, hres.2.trans (le_add_of_nonneg_right hFl0)⟩
   · -- the start's second piece
     have he60 : e ≤ -60 := by omega
@@ -467,7 +469,7 @@ theorem ddl_k0_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ
 
 /-- `DD::ln` for `k = 0`: within `15.351u²|ln x| + 2^{-1071}`. `r = -y_0`, and the exponent `e` of `U` selects a
 group: for `e ≥ -59` on the start's linear piece, otherwise on its second piece -/
-theorem ddl_k0 (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_k0 (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (y0 : ℝ)
     (hy0 : F p y0)
@@ -481,7 +483,7 @@ theorem ddl_k0 (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
 
 /-- `prop44_ln` with both conclusions: under its hypotheses, `DD::ln`'s result is a double word and
 `|y - ln x| ≤ 15.351u²|ln x| + 2^{-1071}` -/
-theorem prop44_ln_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem prop44_ln_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
     (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)
@@ -510,18 +512,18 @@ of `x` in two steps `2^{k₁}` then `2^{k₂}` with `k₂ ≤ 0` and that of ste
 
 What remains assumed: the four published bounds of the double-word operations (`DWSpec`: AccurateDWPlusDW,
 DWPlusFP, DWTimesFP3 and DWTimesDW2 return double words within `e_A`, `e_F`, `e_M` and `e_P` of their exact
-results); Lemma 41 on double words (`hφex`: `DWPlusFP(x', -1) = x' - 1` exactly, which the relative bound of
+results, DWTimesDW2 up to the slack `η_P = 2^{-1070}` and within `e_P` where `|xy| ≥ 2^{-967}`); Lemma 41 on double words (`hφex`: `DWPlusFP(x', -1) = x' - 1` exactly, which the relative bound of
 DWPlusFP does not give); the rounding rule of a scaling (`hS`: a value is kept, or it is below `2^{-1022}` and is
 rounded to a multiple of `2^{-1074}` within `2^{-1075}`); the two properties of the computed quotient `w`, that it
 is within `u|x_l/x_h| + 2^{-1075}` of `x_l/x_h` (`hw0`, the paper's statement of its rounding with the loss to the
 subnormals) and that `w = x_l` where `x_h = 1` (`hw1`: a quotient by `1` is exact in binary64, as `x_l` is a
 float); the range `|ln x| ≤ 745.2` (`hX`), which every positive finite binary64 number meets; and no overflow, the
 model having no largest finite value. The floors of the scalings back are not assumed: the kernel checks them for
-each case. multidouble's split of `k > 0`, with `k₂ > 0`, gives the value of the split `(k, 0)` (`DDLnSel`).
-For binary64 the run must also meet the paper's (A2′): every product, fused multiply-add and quotient returns what it
-would with an unbounded exponent range, as in the model, but the quotient `x_l/x_h` of the start, whose error a
-hypothesis bounds, and those that only select `k`, an exponent or a branch, which the paper exempts -/
-theorem prop44_ln (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+each case. multidouble's split of `k > 0`, with `k₂ > 0`, gives the value of the split `(k, 0)` (`DDLnSel`). The four algorithms meet `DWSpec` in the model, (A2)
+(`ddOps_spec'` in `DDSpec.lean`), and so does `ddOpsB` in binary64 with subnormals, (A2u) (`ddOpsB_spec`): its
+DWTimesDW2 is binary64's, and its DWTimesFP3 the model's, which binary64's equals at the reduction's `(c_ℓ, -k)` with
+`k` an integer (`dwTimesFP3B_int`) -/
+theorem prop44_ln (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
     (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)
@@ -532,7 +534,7 @@ theorem prop44_ln (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
 
 /-- `DD::ln`'s result is a double word, under the hypotheses of `prop44_ln`: both parts are floats and the high
 part is the rounded sum, as the octo-double logarithm asks of its start -/
-theorem prop44_ln_dw (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem prop44_ln_dw (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
     (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)

@@ -23,6 +23,8 @@ open Finset
 
 variable (p : ℤ)
 
+variable {ηP T : ℝ}
+
 /-- `η_ℓ = |ln 2 - c_h - c_ℓ|` for the double word `c_ℓ` -/
 noncomputable def ddEtaL (ch : ℝ) (cl : ℝ × ℝ) : ℝ := |Real.log 2 - ch - dwVal cl|
 
@@ -64,7 +66,7 @@ theorem dd_expred_a (hp : 14 ≤ p) (x : ℝ × ℝ) (hx0 : F p x.1) (X xt ch : 
 /-- Proposition 44's reduction, Lemma 38 (b) (`lem:expred`) read with `n = 2`: for `k ≠ 0` and `|r_e| ≤ r̄`, the
 double word `r = DWPlusFP(DWPlusFP(DWTimesFP3(c_ℓ, -k), x_l), x_h - k c_h)` satisfies
 `|r - r_e| ≤ δ = ε_1 + ε_q + ε_2 + k̄η_ℓ` -/
-theorem dd_expred_b (hp : 14 ≤ p) {O : DWOps} (hO : DWSpec p O) (x : ℝ × ℝ) (hx : DW p x) (X xt ch : ℝ)
+theorem dd_expred_b (hp : 14 ≤ p) {O : DWOps} (hO : DWSpec p O ηP T) (x : ℝ × ℝ) (hx : DW p x) (X xt ch : ℝ)
     (cl : ℝ × ℝ) (hcl : DW p cl) (hX : |x.1| ≤ X) (hX1 : X ≤ 745.3) (hxt : |x.2| ≤ xt) (hch : Mult (-p - 1) ch)
     (hA0 : expA0 p X xt ch < 1 / 2) (hk : expK p x.1 ≠ 0) (rb : ℝ)
     (hrb : |dwVal x - expK p x.1 * Real.log 2| ≤ rb) :

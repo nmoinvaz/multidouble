@@ -305,6 +305,9 @@ def lean_modules(k0lin, k0small, k1):
     wc = grp1[wi]
     ws, wa, wb = wc['at']
     assert wc['worst'] > Fr(15350, 1000) * U ** 2
+    D.ETAP, keep = Fr(1, 2 ** 100), D.ETAP     # the control of eta_P: a slack near u^2 breaks the bound
+    assert bound(LK, lin(LK), ws, wa, wb, red_delta(wb + DSTAR), wc['d'])[0] > EPS * LK
+    D.ETAP = keep
     f0 = bound(Fr(0), Fr(0), True, small_g['a'], Fr(0), Fr(0), small_g['d'])[0]
     assert f0 > PHI / 2
     cw = bound(XMAX, lin(XMAX), ws, wa, wb, red_delta(wb + DSTAR), wc['d'])[1]
@@ -324,6 +327,11 @@ def lean_modules(k0lin, k0small, k1):
            f'example : ¬ ddlBQ {sgn} {wc["d"]} (dyQ {dy(wa)}) (dyQ ddlLkS) (ddlE (dyQ ddlLkS)) (dyQ {dy(wb)})',
            f'    (ddlDelta (dyQ {dy(wb)} + dyQ ddlDStarS)) ≤ 15350 / 1000 * red8U ^ 2 * dyQ ddlLkS := by',
            '  decide +kernel', '', 'set_option maxHeartbeats 4000000 in',
+           '/-- with `η_P = 2^{-100}` the worst case\'s ratio is not within `15.351u²` -/',
+           f'example : ¬ ddLogBoundCQ red8U (1 / 2 ^ 100) dd2Eta (2 * dd2Eta) (2 * dd2Eta) dd2Eta (dyQ ddlLkS)',
+           f'    (ddlE (dyQ ddlLkS)) {sgn} (dyQ {dy(wa)}) (dyQ {dy(wb)}) (ddlDelta (dyQ {dy(wb)} + dyQ ddlDStarS))',
+           '    dd2Phi ' + str(wc['d']) + ' ddlPhi 3 118 ≤ ddlEps * dyQ ddlLkS := by decide +kernel', '',
+           'set_option maxHeartbeats 4000000 in',
            '/-- `𝓔(0)` is not within `2^{-1072}` -/',
            f'example : ¬ ddlBQ true {small_g["d"]} ((2 : ℚ) ^ ({small_g["e_lo"]} : ℤ) * (1 - 1 / 2 ^ 46)) 0 0 0 0 ≤',
            '    1 / 2 ^ 1072 := by decide +kernel', '',

@@ -30,6 +30,8 @@ open Finset
 
 variable (p : ℤ)
 
+variable {ηP T : ℝ}
+
 /-- `c ⊗ v = 2^e MUL(2^{-e} c, v)`, its scaling back rounded by `S` -/
 noncomputable def ddSmul (O : DWOps) (S : ℝ × ℝ → ℝ × ℝ) (e : ℤ) (a b : ℝ × ℝ) : ℝ × ℝ :=
   S (dwScale e (O.mul (dwScale (-e) a) b))
@@ -86,9 +88,9 @@ noncomputable def ddLogP (Dc C Ec : ℝ) (φ' : ℕ → ℝ) (q : ℕ) (B : ℤ)
 
 /-- `𝓔(ℓ) = e_F(ℓ + P) + P` read with `n = 2`, the scalings of steps (3), (4) and (5) within `η_x`, `η_p` and
 `η_c` a part and step (3) of EXP's within `η` -/
-noncomputable def ddLogBound (η ηx ηp ηc ℓ E : ℝ) (pos : Bool) (a b δ : ℝ) (φF : ℕ → ℝ) (d' : ℕ) (φ' : ℕ → ℝ)
+noncomputable def ddLogBound (ηP η ηx ηp ηc ℓ E : ℝ) (pos : Bool) (a b δ : ℝ) (φF : ℕ → ℝ) (d' : ℕ) (φ' : ℕ → ℝ)
     (q : ℕ) (B : ℤ) : ℝ :=
-  let Em := ddCoreE p (coreT pos b 0) η b φF d'
+  let Em := ddCoreE p ηP (coreT pos b 0) η b φF d'
   let Ec := ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0) Em E δ b
     (logXi (2 * ηx) pos E a b δ) B
   let P := ddLogP p (2 * ηc) (Real.exp E - 1 + Ec) Ec φ' q B
@@ -97,9 +99,9 @@ noncomputable def ddLogBound (η ηx ηp ηc ℓ E : ℝ) (pos : Bool) (a b δ :
 /-- `𝓔(ℓ)` with `t̄`, `φ̄` and `ξ` given: `ddLogBound` is the case `t̄ = e^b - 1` or `1 - e^{-b}`,
 `φ̄ = max(ξ - 1, 1 - e^{-(E+b+δ)} + 2nη_0)` and `ξ` of the theorem; the paragraph "Convexity" of Theorem 42's proof
 takes the larger `t̄ = b` for `r ≤ 0` and `φ̄ = max(ξ - 1, E + b + δ + 2nη_0)` -/
-noncomputable def ddLogBoundG (η ηx ηp ηc ℓ E tb φb ξ b δ : ℝ) (φF : ℕ → ℝ) (d' : ℕ) (φ' : ℕ → ℝ) (q : ℕ)
+noncomputable def ddLogBoundG (ηP η ηx ηp ηc ℓ E tb φb ξ b δ : ℝ) (φF : ℕ → ℝ) (d' : ℕ) (φ' : ℕ → ℝ) (q : ℕ)
     (B : ℤ) : ℝ :=
-  let Em := ddCoreE p tb η b φF d'
+  let Em := ddCoreE p ηP tb η b φF d'
   let Ec := ddLogEc p (2 * ηx) (2 * ηp) φb tb Em E δ b ξ B
   let P := ddLogP p (2 * ηc) (Real.exp E - 1 + Ec) Ec φ' q B
   eF p * (ℓ + P) + P
@@ -123,9 +125,9 @@ theorem eF_le_one (hu : 4 * u p < 1) : eF p ≤ 1 := by
 
 /-- a product formed on factors scaled by powers of two and scaled back, the scaling back rounded by `S`: for double
 words `a` and `b` with `lo(1 + u) ≤ (1 - e_P)|ab|`, it is a double word within `e_P|ab| + 2η` of `ab` -/
-theorem dd_mul_scaled {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_mul_scaled {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) {a b : ℝ × ℝ} (ha : DW p a) (hb : DW p b) (i j : ℤ)
-    (hfl : lo * (1 + u p) ≤ (1 - eP p) * |dwVal a * dwVal b|) :
+    (hfl : lo * (1 + u p) ≤ (1 - eP p) * |dwVal a * dwVal b|) (hij : i + j ≤ 0) (hTlo : T ≤ lo) :
     DW p (S (dwScale (i + j) (O.mul (dwScale (-i) a) (dwScale (-j) b)))) ∧
       |dwVal (S (dwScale (i + j) (O.mul (dwScale (-i) a) (dwScale (-j) b)))) - dwVal a * dwVal b| ≤
         eP p * |dwVal a * dwVal b| + 2 * η := by
@@ -148,8 +150,24 @@ theorem dd_mul_scaled {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : 
   rw [← hV]
   have hsc : (2 : ℝ) ^ (i + j) * ((2 : ℝ) ^ (-i) * (2 : ℝ) ^ (-j)) = 1 := by
     rw [← zpow_add₀ two_ne_zero, ← zpow_add₀ two_ne_zero, show i + j + (-i + -j) = 0 by ring, zpow_zero]
+  -- the factors scaled up are at least `|ab| ≥ lo ≥ T`, so the product has no slack
+  have hTab : T ≤ |dwVal ah * dwVal bh| := by
+    have h1 : (1 : ℝ) ≤ (2 : ℝ) ^ (-i) * (2 : ℝ) ^ (-j) := by
+      rw [← zpow_add₀ two_ne_zero]; exact one_le_zpow₀ (by norm_num) (by omega)
+    have hpos : (0 : ℝ) < (2 : ℝ) ^ (-i) * (2 : ℝ) ^ (-j) := mul_pos (zpow_pos two_pos _) (zpow_pos two_pos _)
+    have h2 : |A * Bv| ≤ |dwVal ah * dwVal bh| := by
+      have e : dwVal ah * dwVal bh = ((2 : ℝ) ^ (-i) * (2 : ℝ) ^ (-j)) * (A * Bv) := by rw [hahv, hbhv]; ring
+      rw [e, abs_mul ((2 : ℝ) ^ (-i) * (2 : ℝ) ^ (-j)) (A * Bv), abs_of_pos hpos]
+      exact le_mul_of_one_le_left (abs_nonneg _) h1
+    have heP1 := eP_le_one p hu
+    have heP0 := eP_nonneg p
+    rcases le_total 0 lo with h0 | h0
+    · have h3 : lo ≤ lo * (1 + u p) := by nlinarith only [hu0, h0]
+      have h4 : (1 - eP p) * |A * Bv| ≤ |A * Bv| := by nlinarith only [abs_nonneg (A * Bv), heP0]
+      linarith only [hTlo, h3, hfl, h4, h2]
+    · linarith only [hTlo, h0, abs_nonneg (dwVal ah * dwVal bh)]
   have hVv : |dwVal V - A * Bv| ≤ eP p * |A * Bv| := by
-    have h := abs_scale_le (by positivity : (0 : ℝ) ≤ (2 : ℝ) ^ (i + j)) (hO.mul_err ah bh hahdw hbhdw)
+    have h := abs_scale_le (by positivity : (0 : ℝ) ≤ (2 : ℝ) ^ (i + j)) (hO.mul_err_big ah bh hahdw hbhdw hTab)
     rw [← hm, hahv, hbhv] at h
     rw [hV, dwVal_dwScale]
     rwa [show (2 : ℝ) ^ (i + j) * (dwVal m - (2 : ℝ) ^ (-i) * A * ((2 : ℝ) ^ (-j) * Bv)) =
@@ -181,12 +199,13 @@ theorem dd_mul_scaled {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : 
 `φ + t + φt` within `E_x` of `c*`, `|c*| ≤ c̄*`, the computed `c` is a double word within
 `E_x + ε_{φt} + ε_{φ+t} + ε_c` of `c*`, with or without the product; where the product is formed, its floor is
 `lo(1 + u) ≤ (1 - e_P)|φt|` -/
-theorem dd_log_step4 {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_log_step4 {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) (φ t : ℝ × ℝ) (hφ : DW p φ) (ht : DW p t) {φb tb Zs Ex cs cb : ℝ}
     (hφb : |dwVal φ| ≤ φb) (htb : |dwVal t| ≤ tb) (hZs : |dwVal φ + dwVal t| ≤ Zs)
     (hEx : |dwVal φ + dwVal t + dwVal φ * dwVal t - cs| ≤ Ex) (hcs : |cs| ≤ cb) (B eφ et : ℤ)
     (hUφ : |φ.1| + |φ.2| < (2 : ℝ) ^ (eφ + 1)) (hUt : |t.1| + |t.2| < (2 : ℝ) ^ (et + 1))
-    (hfl : ¬ min eφ et < -B - 13 → lo * (1 + u p) ≤ (1 - eP p) * |dwVal φ * dwVal t|) :
+    (hfl : ¬ min eφ et < -B - 13 → lo * (1 + u p) ≤ (1 - eP p) * |dwVal φ * dwVal t|)
+    (he0 : ¬ min eφ et < -B - 13 → eφ + et ≤ 0) (hTlo : T ≤ lo) :
     DW p (ddLogC O S B eφ et φ t) ∧
       |dwVal (ddLogC O S B eφ et φ t) - cs| ≤
         Ex + (eP p * (φb * tb) + 2 * η + (2 : ℝ) ^ (-B - 12) * max φb tb) + eA p * Zs +
@@ -248,7 +267,7 @@ theorem dd_log_step4 {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : �
           exact add_le_add (add_le_add hs hEx) hsmall
       _ ≤ _ := by linarith
   · -- `c = ADD(ADD(φ, t), p)`
-    obtain ⟨p1, p2⟩ := dd_mul_scaled p hO hu hS hφ ht eφ et (by rw [← hΦ, ← hT]; exact hfl hd)
+    obtain ⟨p1, p2⟩ := dd_mul_scaled p hO hu hS hφ ht eφ et (by rw [← hΦ, ← hT]; exact hfl hd) (he0 hd) hTlo
     obtain ⟨pp, hpp⟩ : ∃ pp, pp = S (dwScale (eφ + et) (O.mul (dwScale (-eφ) φ) (dwScale (-et) t))) := ⟨_, rfl⟩
     rw [← hpp] at p1 p2 ⊢
     rw [← hΦ, ← hT] at p2
@@ -319,9 +338,10 @@ theorem dwScale_zero (x : ℝ × ℝ) : dwScale 0 x = x := by simp [dwScale]
 
 /-- `c ⊗ b` with its floor from lower bounds of the factors: for double words `c` and `b` with `0 ≤ l_c ≤ |c|`,
 `l_b ≤ |b|` and `lo(1 + u) ≤ (1 - e_P) l_c l_b`, it is a double word within `e_P|cb| + 2η` of `cb` -/
-theorem dd_smul_spec {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_smul_spec {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) {c b : ℝ × ℝ} (hc : DW p c) (hb : DW p b) (e : ℤ) {lc lb : ℝ} (hlc0 : 0 ≤ lc)
-    (hlc : lc ≤ |dwVal c|) (hlb : lb ≤ |dwVal b|) (hfl : lo * (1 + u p) ≤ (1 - eP p) * (lc * lb)) :
+    (hlc : lc ≤ |dwVal c|) (hlb : lb ≤ |dwVal b|) (hfl : lo * (1 + u p) ≤ (1 - eP p) * (lc * lb)) (he0 : e ≤ 0)
+    (hTlo : T ≤ lo) :
     DW p (ddSmul O S e c b) ∧
       |dwVal (ddSmul O S e c b) - dwVal c * dwVal b| ≤ eP p * |dwVal c * dwVal b| + 2 * η := by
   have h1eP : 0 ≤ 1 - eP p := by linarith [eP_le_one p hu]
@@ -331,27 +351,27 @@ theorem dd_smul_spec {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : �
     · exact (mul_nonpos_of_nonneg_of_nonpos hlc0 h0).trans (mul_nonneg (abs_nonneg _) (abs_nonneg _))
   have h := dd_mul_scaled p hO hu hS hc hb e 0 (by
     rw [abs_mul]
-    exact hfl.trans (mul_le_mul_of_nonneg_left h2 h1eP))
+    exact hfl.trans (mul_le_mul_of_nonneg_left h2 h1eP)) (by omega) hTlo
   rw [neg_zero, dwScale_zero, add_zero] at h
   exact h
 
 /-- step (5)'s Horner's rule read with `n = 2`: with `|c| ≤ C`, `0 ≤ l_c ≤ |c|` and each `p^e_k`, `2 ≤ k ≤ q`, at
 least `l_v + e_k` in magnitude, where `lo(1 + u) ≤ (1 - e_P) l_c l_v`, `h = p_2` is a double word within `e_2` of
 `H(c)` and at least `l_v` in magnitude -/
-theorem dd_log_horner {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_log_horner {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) (c : ℝ × ℝ) (hc : DW p c) {C : ℝ} (hSC : |dwVal c| ≤ C) (F' : ℕ → ℝ × ℝ)
     (hF' : ∀ k, DW p (F' k)) (φ' : ℕ → ℝ) (hφ' : ∀ k, |dwVal (F' k) - logFe k| ≤ φ' k) (q : ℕ) (hq : 2 ≤ q)
     (ec : ℤ) {lc lv : ℝ} (hlc0 : 0 ≤ lc) (hlc : lc ≤ |dwVal c|)
     (hlv : ∀ k, 2 ≤ k → k ≤ q → lv ≤ 1 / (k : ℝ) - C * logV C q (k + 1) -
       ddHornerB p C (2 * η) φ' (logV C q) q (q - k))
-    (hfl : lo * (1 + u p) ≤ (1 - eP p) * (lc * lv)) :
+    (hfl : lo * (1 + u p) ≤ (1 - eP p) * (lc * lv)) (he0 : ec ≤ 0) (hTlo : T ≤ lo) :
     DW p (ddHornerP O (ddSmul O S ec c) F' q (q - 2)) ∧
       |dwVal (ddHornerP O (ddSmul O S ec c) F' q (q - 2)) - hornerE logFe (dwVal c) q 2| ≤
         ddHornerB p C (2 * η) φ' (logV C q) q (q - 2) ∧
       lv ≤ |dwVal (ddHornerP O (ddSmul O S ec c) F' q (q - 2))| := by
   have hM : ∀ b, DW p b → lv ≤ |dwVal b| → DW p (ddSmul O S ec c b) ∧
       |dwVal (ddSmul O S ec c b) - dwVal c * dwVal b| ≤ eP p * |dwVal c * dwVal b| + 2 * η := fun b hb hA =>
-    dd_smul_spec p hO hu hS hc hb ec hlc0 hlc hA hfl
+    dd_smul_spec p hO hu hS hc hb ec hlc0 hlc hA hfl he0 hTlo
   have hrun : ∀ j, j ≤ q - 2 →
       (|dwVal (ddHornerP O (ddSmul O S ec c) F' q j) - hornerE logFe (dwVal c) q (q - j)| ≤
           ddHornerB p C (2 * η) φ' (logV C q) q j ∧ DW p (ddHornerP O (ddSmul O S ec c) F' q j)) ∧
@@ -380,13 +400,13 @@ theorem dd_log_horner {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : 
 /-- step (5)'s last products and sum read with `n = 2`: from `h` within `e_2` of `H`, `|H| ≤ v_2`, the double
 word `y_c = c ⊗ DWPlusFP(c ⊗ h, 1)` is within `ε^r + C(ε^g + ε^h + Ce_2)` of `c + c²H`; the floors are those of
 `c ⊗ h`, through `l_v ≤ |h|`, and of the last product, through `(1 - e_F)(1 - h̄)` -/
-theorem dd_log_series {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_log_series {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) (c hh : ℝ × ℝ) (hc : DW p c) (hhdw : DW p hh) {C H v2 e2 : ℝ} (hSC : |dwVal c| ≤ C)
     (hH : |H| ≤ v2) (hhH : |dwVal hh - H| ≤ e2) (ec : ℤ) {lc lv : ℝ} (hlc0 : 0 ≤ lc) (hlc : lc ≤ |dwVal c|)
     (hlvh : lv ≤ |dwVal hh|) (hfl : lo * (1 + u p) ≤ (1 - eP p) * (lc * lv)) {Zh εh hb εg εr : ℝ}
     (hZh : Zh = C * (v2 + e2)) (hεh : εh = eP p * Zh + 2 * η) (hhb : hb = Zh + εh) (hεg : εg = eF p * (1 + hb))
     (hεr : εr = eP p * (C * (1 + hb + εg)) + 2 * η)
-    (hflg : lo * (1 + u p) ≤ (1 - eP p) * (lc * ((1 - eF p) * (1 - hb)))) :
+    (hflg : lo * (1 + u p) ≤ (1 - eP p) * (lc * ((1 - eF p) * (1 - hb)))) (he0 : ec ≤ 0) (hTlo : T ≤ lo) :
     DW p (ddSmul O S ec c (O.addF (ddSmul O S ec c hh) 1)) ∧
       |dwVal (ddSmul O S ec c (O.addF (ddSmul O S ec c hh) 1)) - (dwVal c + dwVal c ^ 2 * H)| ≤
         εr + C * (εg + εh + C * e2) := by
@@ -400,7 +420,7 @@ theorem dd_log_series {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : 
     have := abs_sub_abs_le_abs_sub (dwVal hh) H
     linarith only [this, hH, hhH]
   -- `ĥ = c ⊗ h`
-  obtain ⟨k1, k2⟩ := dd_smul_spec p hO hu hS hc hhdw ec hlc0 hlc hlvh hfl
+  obtain ⟨k1, k2⟩ := dd_smul_spec p hO hu hS hc hhdw ec hlc0 hlc hlvh hfl he0 hTlo
   obtain ⟨hc', hc'd⟩ : ∃ hc', hc' = ddSmul O S ec c hh := ⟨_, rfl⟩
   rw [← hc'd] at k1 k2 ⊢
   rw [← hSv] at hSC k2 ⊢
@@ -441,7 +461,7 @@ theorem dd_log_series {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : 
     have h4 : (1 - eF p) * |dwVal hc' + 1| = |dwVal hc' + 1| - eF p * |dwVal hc' + 1| := by ring
     linarith only [h2, h3, h4, g0]
   -- `y_c = c ⊗ g`
-  obtain ⟨y1, y2⟩ := dd_smul_spec p hO hu hS hc hgdw ec hlc0 hlc g4 hflg
+  obtain ⟨y1, y2⟩ := dd_smul_spec p hO hu hS hc hgdw ec hlc0 hlc g4 hflg he0 hTlo
   refine ⟨y1, ?_⟩
   obtain ⟨y, hy⟩ : ∃ y, y = ddSmul O S ec c g := ⟨_, rfl⟩
   rw [← hy] at y2 ⊢
@@ -475,7 +495,7 @@ theorem dd_log_series {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : 
 `y_c` is a double word within `P` of `log(1 + c*)`. Where the series is formed, the floors of its scaled products
 are asked through `l_c ≤ |c|`, a lower bound `l_v` of Horner's iterates, `1/k - C v_{k+1} - e_k` for `2 ≤ k ≤ q`, and
 the lower bound `(1 - e_F)(1 - h̄)` of `DWPlusFP(c ⊗ h, 1)` -/
-theorem dd_log_step5 {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_log_step5 {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) (c : ℝ × ℝ) (hc : DW p c) {cs cb Ec : ℝ} (hcs : |cs| ≤ cb) (hEc : |dwVal c - cs| ≤ Ec)
     (hC : cb + Ec < 1) (F' : ℕ → ℝ × ℝ) (hF' : ∀ k, DW p (F' k)) (φ' : ℕ → ℝ)
     (hφ' : ∀ k, |dwVal (F' k) - logFe k| ≤ φ' k) (q : ℕ) (hq : 2 ≤ q) (B ec : ℤ)
@@ -484,7 +504,8 @@ theorem dd_log_step5 {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : �
       (∀ k, 2 ≤ k → k ≤ q → lv ≤ 1 / (k : ℝ) - (cb + Ec) * logV (cb + Ec) q (k + 1) -
         ddHornerB p (cb + Ec) (2 * η) φ' (logV (cb + Ec) q) q (q - k)) ∧
       lo * (1 + u p) ≤ (1 - eP p) * (lc * lv) ∧
-      lo * (1 + u p) ≤ (1 - eP p) * (lc * ((1 - eF p) * (1 - ddLogHb p (2 * η) (cb + Ec) φ' q)))) :
+      lo * (1 + u p) ≤ (1 - eP p) * (lc * ((1 - eF p) * (1 - ddLogHb p (2 * η) (cb + Ec) φ' q))))
+    (he0 : ¬ ec < -B - 13 → ec ≤ 0) (hTlo : T ≤ lo) :
     DW p (ddLogYc O S B ec c F' q) ∧
       |dwVal (ddLogYc O S B ec c F' q) - Real.log (1 + cs)| ≤ ddLogP p (2 * η) (cb + Ec) Ec φ' q B := by
   have heP := eP_nonneg p
@@ -559,13 +580,14 @@ theorem dd_log_step5 {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo : �
       _ ≤ _ := by linarith only [hrest]
   · -- the series
     obtain ⟨f1, f2, f3, f4⟩ := hfloor hd
-    obtain ⟨r2, r1, r3⟩ := dd_log_horner p hO hu hS c hc (hSv ▸ hSC) F' hF' φ' hφ' q hq ec hlc0 f1 f2 f3
+    obtain ⟨r2, r1, r3⟩ := dd_log_horner p hO hu hS c hc (hSv ▸ hSC) F' hF' φ' hφ' q hq ec hlc0 f1 f2 f3 (he0 hd)
+      hTlo
     rw [← he2] at r1
     obtain ⟨H, hH⟩ : ∃ H, H = hornerE logFe (dwVal c) q 2 := ⟨_, rfl⟩
     rw [← hH] at r1
     have hHb2 : |H| ≤ logV C q 2 := hH ▸ logV_bound (hSv ▸ hSC) q 2
     obtain ⟨y1, y2⟩ := dd_log_series p hO hu hS c _ hc r2 (hSv ▸ hSC) hHb2 r1 ec hlc0 f1 r3 f3 hZh hεh hhb hεg hεr
-      (by rw [← hHb]; exact f4)
+      (by rw [← hHb]; exact f4) (he0 hd) hTlo
     refine ⟨y1, ?_⟩
     rw [hH, ← hSv, ← logS_eq Sv q hq] at y2
     have ht := log_tail (lt_of_le_of_lt hSC hC) q
@@ -599,7 +621,7 @@ theorem mul_le_abs_mul {la lb x y : ℝ} (h0 : 0 ≤ la) (ha : la ≤ |x|) (hb :
 and the case's sign, the computed `x'` is a double word within `2η_x` of `2^k x`, and `φ = x' - 1` is a double word
 with `|φ + 1| ≤ ξ` and `|φ| ≤ φ̄`; the floor of `x'` is `lo_x ≤ 2^k|x_h|`, and `φ = x' - 1` exactly is Lemma 41, a
 hypothesis here -/
-theorem dd_log_step3 {O : DWOps} (hO : DWSpec p O) {ηx lox : ℝ} {Sx : ℝ × ℝ → ℝ × ℝ} (hSx : SclDW p ηx lox Sx)
+theorem dd_log_step3 {O : DWOps} (hO : DWSpec p O ηP T) {ηx lox : ℝ} {Sx : ℝ × ℝ → ℝ × ℝ} (hSx : SclDW p ηx lox Sx)
     (x : ℝ × ℝ) (hx : DW p x) (k : ℤ) (hlox : lox ≤ |(2 : ℝ) ^ k * x.1|)
     (hφex : dwVal (ddLogPhi O Sx k x) = dwVal (Sx (dwScale k x)) - 1) {e0 re R E a b δ : ℝ} (pos : Bool)
     (hX' : (2 : ℝ) ^ k * dwVal x = Real.exp (-e0 - re)) (hE : |e0| ≤ E) (hδ : |R - re| ≤ δ) (ha : a ≤ |R|)
@@ -661,7 +683,7 @@ bound below on the high part of a scaled-back pair, are: `hlo` for EXP's `t` (as
 `l_t ≤ |t|`; and `hfl5` for the products `c ⊗ v` of step (5), where its series is formed, through `l_c ≤ |c|`,
 `l_v ≤ 1/k - C v_{k+1} - e_k` for `2 ≤ k ≤ q` and `(1 - e_F)(1 - h̄)`. `hfl4` and `hfl5` may use that `φ`, `t` and
 `c` are double words -/
-theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo ηx lox ηp lop ηc loc : ℝ}
+theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo ηx lox ηp lop ηc loc : ℝ}
     {S Sx Sp Sc : ℝ × ℝ → ℝ × ℝ} (hS : SclDW p η lo S) (hSx : SclDW p ηx lox Sx) (hSp : SclDW p ηp lop Sp)
     (hSc : SclDW p ηc loc Sc) (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (y0 : ℝ) (hy0 : F p y0) (ℓ E : ℝ)
     (hℓ : |Real.log (dwVal x)| ≤ ℓ) (hE : |y0 - Real.log (dwVal x)| ≤ E) (r : ℝ × ℝ) (hr : DW p r) (k : ℤ)
@@ -669,7 +691,7 @@ theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo 
     (hb : |dwVal r| ≤ b) (pos : Bool) (hsgn : if pos then 0 ≤ dwVal r else dwVal r ≤ 0) (e : ℤ) (d' : ℕ)
     (hd : 1 ≤ d') (hbd : b < d' + 2) (Fk : ℕ → ℝ × ℝ) (hF : ∀ k, DW p (Fk k)) (φF : ℕ → ℝ)
     (hφF : ∀ k, |dwVal (Fk k) - invF k| ≤ φF k)
-    (hlo : d' ≠ 1 → lo * (1 + u p) ≤ a / (1 + a) - ddCoreE p (coreT pos b 0) 0 b φF d')
+    (hlo : d' ≠ 1 → lo * (1 + u p) ≤ a / (1 + a) - ddCoreE p ηP (coreT pos b 0) 0 b φF d')
     (hlox : lox ≤ |(2 : ℝ) ^ k * x.1|) (hφex : dwVal (ddLogPhi O Sx k x) = dwVal (Sx (dwScale k x)) - 1)
     (B eφ et ec : ℤ) (hUφ : |(ddLogPhi O Sx k x).1| + |(ddLogPhi O Sx k x).2| < (2 : ℝ) ^ (eφ + 1))
     (hUt : |(ddExpT O S e r Fk d').1| + |(ddExpT O S e r Fk d').2| < (2 : ℝ) ^ (et + 1))
@@ -684,31 +706,37 @@ theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo 
     (hfl5 : ¬ ec < -B - 13 → DW p (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d')) →
       lc ≤ |dwVal (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d'))| ∧
       (∀ j, 2 ≤ j → j ≤ q → lv ≤ 1 / (j : ℝ) -
-        (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p tb η b φF d') E δ b ξ B) *
-          logV (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p tb η b φF d') E δ b ξ B) q (j + 1) -
-        ddHornerB p (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p tb η b φF d') E δ b ξ B)
+        (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p ηP tb η b φF d') E δ b ξ B) *
+          logV (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p ηP tb η b φF d') E δ b ξ B) q (j + 1) -
+        ddHornerB p (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p ηP tb η b φF d') E δ b ξ B)
           (2 * ηc) φ'
-          (logV (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p tb η b φF d') E δ b ξ B) q) q
+          (logV (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p ηP tb η b φF d') E δ b ξ B) q) q
           (q - j)) ∧
       loc * (1 + u p) ≤ (1 - eP p) * (lc * lv) ∧
       loc * (1 + u p) ≤ (1 - eP p) * (lc * ((1 - eF p) * (1 - ddLogHb p (2 * ηc)
-        (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p tb η b φF d') E δ b ξ B) φ' q))))
-    (hC : Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p tb η b φF d') E δ b ξ B < 1) :
+        (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p ηP tb η b φF d') E δ b ξ B) φ' q))))
+    (hC : Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb (ddCoreE p ηP tb η b φF d') E δ b ξ B < 1)
+    (he : d' ≠ 1 → (2 : ℝ) ^ e ≤ 2 * b)
+    (heφt : ¬ min eφ et < -B - 13 → DW p (ddLogPhi O Sx k x) →
+      |dwVal (ddLogPhi O Sx k x)| ≤ Real.exp (E + b + δ) - 1 + 2 * ηx → eφ + et ≤ 0)
+    (hec : ¬ ec < -B - 13 → DW p (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d')) →
+      |dwVal (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d'))| < 1 → ec ≤ 0)
+    (hTp : T ≤ lop) (hTc : T ≤ loc) :
     |dwVal (ddLogOp O Sx Sp Sc y0 x k (ddExpT O S e r Fk d') B eφ et ec F' q) - Real.log (dwVal x)| ≤
-      ddLogBoundG p η ηx ηp ηc ℓ E tb φb ξ b δ φF d' φ' q B := by
+      ddLogBoundG p ηP η ηx ηp ηc ℓ E tb φb ξ b δ φF d' φ' q B := by
   have heF := eF_nonneg p
   have h1eP : 0 ≤ 1 - eP p := by linarith only [eP_le_one p hu]
   -- Lemma 39
-  obtain ⟨c1', c2, c3'⟩ := dd_core p hO hu hS r hr a b ha0 ha hb e d' hd hbd Fk hF φF hφF pos hsgn hlo
+  obtain ⟨c1', c2, c3'⟩ := dd_core p hO hu hS r hr a b ha0 ha hb e d' hd hbd Fk hF φF hφF pos hsgn hlo he
   have c1 := c1'.trans (ddCoreE_mono p hu htbT η b φF d')
   have c3 := c3'.trans htbT
   obtain ⟨R, hR⟩ : ∃ R, R = dwVal r := ⟨_, rfl⟩
   rw [← hR] at hδ ha hb hsgn c1 c3
   obtain ⟨t, htd⟩ : ∃ t, t = ddExpT O S e r Fk d' := ⟨_, rfl⟩
-  rw [← htd] at c1 c2 hUt hUc hfl4 hfl5 ⊢
-  obtain ⟨Em, hEm⟩ : ∃ Em, Em = ddCoreE p tb η b φF d' := ⟨_, rfl⟩
+  rw [← htd] at c1 c2 hUt hUc hfl4 hfl5 hec ⊢
+  obtain ⟨Em, hEm⟩ : ∃ Em, Em = ddCoreE p ηP tb η b φF d' := ⟨_, rfl⟩
   rw [← hEm] at c1 hfl5 hC
-  have hB : ddLogBoundG p η ηx ηp ηc ℓ E tb φb ξ b δ φF d' φ' q B =
+  have hB : ddLogBoundG p ηP η ηx ηp ηc ℓ E tb φb ξ b δ φF d' φ' q B =
       eF p * (ℓ + ddLogP p (2 * ηc) (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb Em E δ b ξ B)
         (ddLogEc p (2 * ηx) (2 * ηp) φb tb Em E δ b ξ B) φ' q B) +
       ddLogP p (2 * ηc) (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) φb tb Em E δ b ξ B)
@@ -731,7 +759,21 @@ theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo 
   have s3 := s3'.trans hξX
   have s4 := s4'.trans hφbP
   obtain ⟨φ, hφd⟩ : ∃ φ, φ = ddLogPhi O Sx k x := ⟨_, rfl⟩
-  rw [← hφd] at s1 s2 s3 s4 hUφ hUc hfl4 hfl5
+  rw [← hφd] at s1 s2 s3 s4 hUφ hUc hfl4 hfl5 heφt hec
+  -- `|φ| ≤ e^{E+b+δ} - 1 + 2η_x`, as `|e_0 + r_e| ≤ E + b + δ`
+  have hφ1 : |dwVal φ| ≤ Real.exp (E + b + δ) - 1 + 2 * ηx := by
+    have hz : |-e0 - re| ≤ E + b + δ := by
+      have := abs_sub_abs_le_abs_sub re R
+      rw [abs_sub_comm re R] at this
+      have h3 : |-e0 - re| ≤ |e0| + |re| := by
+        rw [show -e0 - re = -(e0 + re) by ring, abs_neg]
+        exact abs_add_le e0 re
+      linarith only [this, h3, hE, hδ, hb]
+    have h1 : |Real.exp (-e0 - re) - 1| ≤ Real.exp (E + b + δ) - 1 :=
+      (abs_exp_sub_one_le (-e0 - re)).trans (by linarith only [Real.exp_le_exp.mpr hz])
+    have h2 := abs_sub_abs_le_abs_sub (dwVal φ) (Real.exp (-e0 - re) - 1)
+    rw [show dwVal φ - (Real.exp (-e0 - re) - 1) = dwVal φ + 1 - Real.exp (-e0 - re) by ring] at h2
+    linarith only [h1, h2, s2]
   -- step (4)
   obtain ⟨x1, x2, x3⟩ := log_c_exact hδ hE hb s2 s3 c1 c3
   have htbT' : |dwVal t| ≤ tb + Em := by
@@ -739,9 +781,9 @@ theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo 
     linarith only [this, c1, c3]
   obtain ⟨d1, d2⟩ := dd_log_step4 p hO hu hSp φ t s1 c2 s4 htbT' x3 x2 x1 B eφ et hUφ hUt (fun h => by
     obtain ⟨f1, f2, f3⟩ := hfl4 h s1 c2
-    exact f3.trans (mul_le_mul_of_nonneg_left (mul_le_abs_mul hlφ0 f1 f2) h1eP))
+    exact f3.trans (mul_le_mul_of_nonneg_left (mul_le_abs_mul hlφ0 f1 f2) h1eP)) (fun h => heφt h s1 hφ1) hTp
   obtain ⟨c, hcd⟩ : ∃ c, c = ddLogC O Sp B eφ et φ t := ⟨_, rfl⟩
-  rw [← hcd] at d1 d2 hUc hfl5
+  rw [← hcd] at d1 d2 hUc hfl5 hec
   obtain ⟨Ec, hEcd⟩ : ∃ Ec, Ec = ddLogEc p (2 * ηx) (2 * ηp) φb tb Em E δ b ξ B := ⟨_, rfl⟩
   rw [← hEcd] at hfl5 hC ⊢
   have hEc : |dwVal c - (Real.exp (-e0) - 1)| ≤ Ec := by
@@ -749,9 +791,15 @@ theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo 
     rw [hEcd]
     unfold ddLogEc
     ring
+  -- `|c| < 1`, as `|e^{-e_0} - 1| ≤ e^E - 1`
+  have hc1 : |dwVal c| < 1 := by
+    have h1 : |Real.exp (-e0) - 1| ≤ Real.exp E - 1 :=
+      (abs_exp_sub_one_le (-e0)).trans (by rw [abs_neg]; linarith only [Real.exp_le_exp.mpr hE])
+    have h2 := abs_sub_abs_le_abs_sub (dwVal c) (Real.exp (-e0) - 1)
+    linarith only [h1, h2, hEc, hC]
   -- step (5)
   obtain ⟨g1, g2⟩ := dd_log_step5 p hO hu hSc c d1 x1 hEc hC F' hF' φ' hφ' q hq B ec hUc hlc0
-    (fun h => hfl5 h d1)
+    (fun h => hfl5 h d1) (fun h => hec h d1 hc1) hTc
   rw [show 1 + (Real.exp (-e0) - 1) = Real.exp (-e0) by ring, Real.log_exp] at g2
   obtain ⟨yc, hycd⟩ : ∃ yc, yc = ddLogYc O Sc B ec c F' q := ⟨_, rfl⟩
   rw [← hycd] at g1 g2
@@ -777,7 +825,7 @@ theorem dd_thm42_case_g {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo 
 
 /-- Theorem 42 (`thm:log`) read with `n = 2`, for a case, with the theorem's `t̄`, `φ̄` and `ξ`: `|y - ln x| ≤ 𝓔(ℓ)`;
 the hypotheses are those of `dd_thm42_case_g` -/
-theorem dd_thm42_case {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo ηx lox ηp lop ηc loc : ℝ}
+theorem dd_thm42_case {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo ηx lox ηp lop ηc loc : ℝ}
     {S Sx Sp Sc : ℝ × ℝ → ℝ × ℝ} (hS : SclDW p η lo S) (hSx : SclDW p ηx lox Sx) (hSp : SclDW p ηp lop Sp)
     (hSc : SclDW p ηc loc Sc) (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (y0 : ℝ) (hy0 : F p y0) (ℓ E : ℝ)
     (hℓ : |Real.log (dwVal x)| ≤ ℓ) (hE : |y0 - Real.log (dwVal x)| ≤ E) (r : ℝ × ℝ) (hr : DW p r) (k : ℤ)
@@ -785,7 +833,7 @@ theorem dd_thm42_case {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo η
     (hb : |dwVal r| ≤ b) (pos : Bool) (hsgn : if pos then 0 ≤ dwVal r else dwVal r ≤ 0) (e : ℤ) (d' : ℕ)
     (hd : 1 ≤ d') (hbd : b < d' + 2) (Fk : ℕ → ℝ × ℝ) (hF : ∀ k, DW p (Fk k)) (φF : ℕ → ℝ)
     (hφF : ∀ k, |dwVal (Fk k) - invF k| ≤ φF k)
-    (hlo : d' ≠ 1 → lo * (1 + u p) ≤ a / (1 + a) - ddCoreE p (coreT pos b 0) 0 b φF d')
+    (hlo : d' ≠ 1 → lo * (1 + u p) ≤ a / (1 + a) - ddCoreE p ηP (coreT pos b 0) 0 b φF d')
     (hlox : lox ≤ |(2 : ℝ) ^ k * x.1|) (hφex : dwVal (ddLogPhi O Sx k x) = dwVal (Sx (dwScale k x)) - 1)
     (B eφ et ec : ℤ) (hUφ : |(ddLogPhi O Sx k x).1| + |(ddLogPhi O Sx k x).2| < (2 : ℝ) ^ (eφ + 1))
     (hUt : |(ddExpT O S e r Fk d').1| + |(ddExpT O S e r Fk d').2| < (2 : ℝ) ^ (et + 1))
@@ -800,22 +848,27 @@ theorem dd_thm42_case {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo η
       lc ≤ |dwVal (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d'))| ∧
       (∀ j, 2 ≤ j → j ≤ q → lv ≤ 1 / (j : ℝ) -
         (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0)
-          (ddCoreE p (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) *
+          (ddCoreE p ηP (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) *
           logV (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0)
-            (ddCoreE p (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) q (j + 1) -
+            (ddCoreE p ηP (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) q (j + 1) -
         ddHornerB p (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0)
-            (ddCoreE p (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) (2 * ηc) φ'
+            (ddCoreE p ηP (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) (2 * ηc) φ'
           (logV (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0)
-            (ddCoreE p (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) q) q (q - j)) ∧
+            (ddCoreE p ηP (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) q) q (q - j)) ∧
       loc * (1 + u p) ≤ (1 - eP p) * (lc * lv) ∧
       loc * (1 + u p) ≤ (1 - eP p) * (lc * ((1 - eF p) * (1 - ddLogHb p (2 * ηc)
         (Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0)
-          (ddCoreE p (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) φ' q))))
+          (ddCoreE p ηP (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B) φ' q))))
     (hC : Real.exp E - 1 + ddLogEc p (2 * ηx) (2 * ηp) (logPhiB (2 * ηx) pos E a b δ) (coreT pos b 0)
-      (ddCoreE p (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B < 1) :
+      (ddCoreE p ηP (coreT pos b 0) η b φF d') E δ b (logXi (2 * ηx) pos E a b δ) B < 1)
+    (he : d' ≠ 1 → (2 : ℝ) ^ e ≤ 2 * b) (heφt : ¬ min eφ et < -B - 13 → DW p (ddLogPhi O Sx k x) →
+      |dwVal (ddLogPhi O Sx k x)| ≤ Real.exp (E + b + δ) - 1 + 2 * ηx → eφ + et ≤ 0)
+    (hec : ¬ ec < -B - 13 → DW p (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d')) →
+      |dwVal (ddLogC O Sp B eφ et (ddLogPhi O Sx k x) (ddExpT O S e r Fk d'))| < 1 → ec ≤ 0) (hTp : T ≤ lop) (hTc : T ≤ loc) :
     |dwVal (ddLogOp O Sx Sp Sc y0 x k (ddExpT O S e r Fk d') B eφ et ec F' q) - Real.log (dwVal x)| ≤
-      ddLogBound p η ηx ηp ηc ℓ E pos a b δ φF d' φ' q B :=
+      ddLogBound p ηP η ηx ηp ηc ℓ E pos a b δ φF d' φ' q B :=
   dd_thm42_case_g p hO hu hS hSx hSp hSc x hx hX0 y0 hy0 ℓ E hℓ hE r hr k δ hδ a b ha0 ha hb pos hsgn e d' hd hbd
     Fk hF φF hφF hlo hlox hφex B eφ et ec hUφ hUt hUc F' hF' φ' hφ' q hq le_rfl le_rfl le_rfl hlφ0 hlc0 hfl4 hfl5 hC
+    he heφt hec hTp hTc
 
 end ExpansionBounds

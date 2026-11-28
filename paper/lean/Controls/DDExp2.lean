@@ -12,8 +12,13 @@ namespace ExpansionBounds
 
 set_option maxHeartbeats 4000000 in
 /-- the worst case's bound is not within `5.464u²` -/
-example : ¬ ddExpEpsQ red8U dd2Eta false (dyQ (2310824987954753, 53)) (dyQ (12786308645209148243, 65))
+example : ¬ ddExpEpsQ red8U dd2EtaP dd2Eta false (dyQ (2310824987954753, 53)) (dyQ (12786308645209148243, 65))
     (dyQ dd2DeltaS) dd2Phi 27 ≤ 5464 / 1000 * red8U ^ 2 := by decide +kernel
+
+set_option maxHeartbeats 4000000 in
+/-- with `η_P = 2^{-100}` the worst case is not within `5.465u²` -/
+example : ¬ ddExpEpsQ red8U (1 / 2 ^ 100) dd2Eta false (dyQ (2310824987954753, 53)) (dyQ (12786308645209148243, 65))
+    (dyQ dd2DeltaS) dd2Phi 27 ≤ 5465 / 1000 * red8U ^ 2 := by decide +kernel
 
 set_option maxHeartbeats 4000000 in
 /-- a group with the wrong degree is not accepted -/
@@ -33,7 +38,7 @@ example : ¬ dyQ dd2TopS < (2 : ℚ) ^ (-2 : ℤ) * (1 - 1 / 2 ^ 46) := by decid
 
 /-- the floor `2^{-100}` of the scaling back is not met at the least `|r|` of degree 2 -/
 example : ¬ (1 / 2 ^ 100 : ℚ) * (1 + red8U) ≤ dyQ (70368744177663, 164) / (1 + dyQ (70368744177663, 164)) -
-    ddCoreEQ red8U (ddT0Q true (dyQ (1, 59))) 0 (dyQ (1, 59)) dd2Phi 2 := by
+    ddCoreEQ red8U dd2EtaP (ddT0Q true (dyQ (1, 59))) 0 (dyQ (1, 59)) dd2Phi 2 := by
   decide +kernel
 
 set_option maxHeartbeats 4000000 in

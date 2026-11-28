@@ -2,6 +2,7 @@ import ExpansionBounds.DWTimesFP3
 import ExpansionBounds.DWTimesDW2
 import ExpansionBounds.DDExp2
 import ExpansionBounds.DDLn
+import ExpansionBounds.DWB
 
 /-!
 # Proposition 44 on the four double-word algorithms
@@ -12,6 +13,12 @@ Rideau (2022), each with its result a double word. `prop44_exp_dd` and `prop44_l
 `prop44_ln` on these operations, with no hypothesis on them; `prop44_ln_dd_dw` adds that `DD::ln`'s result is a
 double word (`prop44_ln_dd_F`, `prop44_ln_dd_rn`: its parts are floats and the high part is their rounded sum).
 
+`ddOpsB` is the same four in binary64 with subnormals, (A2u): DWTimesDW2 rounds its products and fused
+multiply-adds with subnormals (`dwTimesDW2B`), and `ddOpsB_spec` is `DWSpec` with the slack `η_P = 2^{-1070}` and
+the floor `2^{-967}` (`dwTimesDW2B_good`). AccurateDWPlusDW and DWPlusFP form only sums of binary64 numbers, which
+round as in the model (`RNb_add`), and DWTimesFP3 is used only at `(c_ℓ, -k)` with `k` an integer, where it is the
+model's (`dwTimesFP3B_int`). `prop44_exp_ddB`, `prop44_ln_ddB` and `prop44_ln_ddB_dw` are Proposition 44 on them.
+
 For the logarithm, Lemma 41 on double words (`φ = x' - 1` exactly, the `hφex` of `DDLnSel`) is proved for
 DWPlusFP: `x' = 2^k x`, rounded, is a double word with `x'_h ∈ [1/2, 2]` (`ddl_xprime`), where
 `dwPlusFP_sub_one` applies. The range is from `|y_0 - ln x| ≤ 1/10` and `|-y_0 - k ln 2| ≤ 51/100`
@@ -21,6 +28,8 @@ DWPlusFP: `x' = 2^k x`, rounded, is a double word with `x'_h ∈ [1/2, 2]` (`ddl
 namespace ExpansionBounds
 
 variable (p : ℤ)
+
+variable {ηP T : ℝ}
 
 /-- the four double-word operations of `DD::exp` and `DD::ln`: AccurateDWPlusDW, DWPlusFP, DWTimesFP3 and
 DWTimesDW2 -/
@@ -34,7 +43,7 @@ variable [Prec_gt_0 p]
 
 /-- the published bounds of the four operations, for `p ≥ 5`: each returns a double word within `e_A`, `e_F`,
 `e_M`, `e_P` of its exact result, relatively -/
-theorem ddOps_spec (hp : 5 ≤ p) : DWSpec p (ddOps p) where
+theorem ddOps_spec (hp : 5 ≤ p) : DWSpec p (ddOps p) 0 0 where
   add_dw := fun _ _ hx hy => accDWPlusDW_dw p (by omega) hx hy
   add_err := fun _ _ hx hy => accDWPlusDW_err p (by omega) hx hy
   addF_dw := fun _ _ hx hy => dwPlusFP_dw p (by omega) hx hy
@@ -42,16 +51,85 @@ theorem ddOps_spec (hp : 5 ≤ p) : DWSpec p (ddOps p) where
   mulF_dw := fun _ _ hx hy => dwTimesFP3_dw p (by omega) hx hy
   mulF_err := fun _ _ hx hy => dwTimesFP3_err p (by omega) hx hy
   mul_dw := fun _ _ hx hy => dwTimesDW2_dw p hp hx hy
-  mul_err := fun _ _ hx hy => dwTimesDW2_err p hp hx hy
+  mul_err := fun _ _ hx hy => (dwTimesDW2_err p hp hx hy).trans_eq (add_zero _).symm
+  mul_err_big := fun _ _ hx hy _ => dwTimesDW2_err p hp hx hy
+  ηP_nonneg := le_rfl
+
+omit [Prec_gt_0 p] in
+/-- `DWSpec` holds with a larger slack and a larger floor -/
+theorem DWSpec.mono {O : DWOps} {ηP T ηP' T' : ℝ} (h : DWSpec p O ηP T) (hη : ηP ≤ ηP') (hT : T ≤ T') :
+    DWSpec p O ηP' T' where
+  add_dw := h.add_dw
+  add_err := h.add_err
+  addF_dw := h.addF_dw
+  addF_err := h.addF_err
+  mulF_dw := h.mulF_dw
+  mulF_err := h.mulF_err
+  mul_dw := h.mul_dw
+  mul_err := fun x y hx hy => (h.mul_err x y hx hy).trans (by linarith only [hη])
+  mul_err_big := fun x y hx hy hxy => h.mul_err_big x y hx hy (hT.trans hxy)
+  ηP_nonneg := h.ηP_nonneg.trans hη
+
+/-- `η_P = 2^{-1070} = 2^{E+4}` -/
+theorem dd2EtaP_cast : ((dd2EtaP : ℚ) : ℝ) = (2 : ℝ) ^ ((-1074 : ℤ) + 4) := by
+  unfold dd2EtaP
+  rw [show (-1074 : ℤ) + 4 = -((1070 : ℕ) : ℤ) by norm_num, zpow_neg, zpow_natCast, ← one_div]
+  simp only [Rat.cast_div, Rat.cast_one, Rat.cast_pow, Rat.cast_ofNat]
+
+omit [Prec_gt_0 p] in
+/-- the floor `2^{-967} = 2^{E+2p+1}` at `p = 53` -/
+theorem dd2Floor_cast (hp : p = 53) : ((dd2Floor : ℚ) : ℝ) = (2 : ℝ) ^ ((-1074 : ℤ) + 2 * p + 1) := by
+  subst hp
+  unfold dd2Floor
+  rw [show (-1074 : ℤ) + 2 * 53 + 1 = -((967 : ℕ) : ℤ) by norm_num, zpow_neg, zpow_natCast, ← one_div]
+  simp only [Rat.cast_div, Rat.cast_one, Rat.cast_pow, Rat.cast_ofNat]
+
+/-- the floor is nonnegative -/
+theorem dd2Floor_nonneg : (0 : ℝ) ≤ ((dd2Floor : ℚ) : ℝ) := by
+  have : (0 : ℚ) ≤ dd2Floor := by unfold dd2Floor; positivity
+  exact_mod_cast this
+
+/-- the model's operations within the slack and floor of binary64's -/
+theorem ddOps_spec' (hp : 5 ≤ p) : DWSpec p (ddOps p) ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ) :=
+  (ddOps_spec p hp).mono p dd2EtaP_nonneg dd2Floor_nonneg
+
+/-- the four double-word operations in binary64 with subnormals: DWTimesDW2 with its products and fused
+multiply-adds rounded with subnormals; AccurateDWPlusDW and DWPlusFP, which form only sums of binary64 numbers, and
+DWTimesFP3, used only by an integer, are the model's -/
+noncomputable def ddOpsB : DWOps where
+  add := accDWPlusDW p
+  addF := dwPlusFP p
+  mulF := dwTimesFP3 p
+  mul := dwTimesDW2B p (-1074)
+
+/-- the bounds of the four operations in binary64 with subnormals, at `p = 53`: DWTimesDW2 within
+`e_P|xy| + 2^{-1070}`, and within `e_P|xy|` where `|xy| ≥ 2^{-967}` (`dwTimesDW2B_good`) -/
+theorem ddOpsB_spec (hp : p = 53) : DWSpec p (ddOpsB p) ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ) := by
+  have hp5 : 5 ≤ p := by omega
+  have hη := dd2EtaP_cast
+  have hT := dd2Floor_cast p hp
+  exact {
+    add_dw := fun _ _ hx hy => accDWPlusDW_dw p (by omega) hx hy
+    add_err := fun _ _ hx hy => accDWPlusDW_err p (by omega) hx hy
+    addF_dw := fun _ _ hx hy => dwPlusFP_dw p (by omega) hx hy
+    addF_err := fun _ _ hx hy => dwPlusFP_err p (by omega) hx hy
+    mulF_dw := fun _ _ hx hy => dwTimesFP3_dw p (by omega) hx hy
+    mulF_err := fun _ _ hx hy => dwTimesFP3_err p (by omega) hx hy
+    mul_dw := fun _ _ hx hy => (dwTimesDW2B_good p (-1074) hp5 hx hy).1
+    mul_err := fun _ _ hx hy => by
+      rw [hη]
+      exact (dwTimesDW2B_good p (-1074) hp5 hx hy).2.1
+    mul_err_big := fun _ _ hx hy hxy => by
+      rw [hT] at hxy
+      exact (dwTimesDW2B_good p (-1074) hp5 hx hy).2.2 (by omega) hxy
+    ηP_nonneg := dd2EtaP_nonneg }
 
 /-- Proposition 44 (`prop:ddexplog`) for `DD::exp` on the four algorithms, at `p = 53`: `prop44_exp` with no
 hypothesis on the operations. What remains assumed: the rounding rule of a scaling (`hS`), `|x_h| ≤ 745.2`, the
 exponents that the run selects, the scaling by `2^k` in two steps with `k₂ ≤ 0`, and no overflow. multidouble takes
 `k₁ = k/2`, rounded toward zero, so `k₂ > 0` where `k > 0`; both steps then scale up, which binary64 does exactly,
 and the value is that of the split `(k, 0)`.
-For binary64 the run must also meet the paper's (A2′): every product, fused multiply-add and quotient returns what it
-would with an unbounded exponent range, as in the model, but those that only select `k` or an exponent, which the paper
-exempts -/
+`prop44_exp_ddB` is the same in binary64 with subnormals -/
 theorem prop44_exp_dd (hp : p = 53) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hx0 : |x.1| ≤ 7452 / 10) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p x.1) (hk2 : k₂ ≤ 0)
@@ -64,7 +142,25 @@ theorem prop44_exp_dd (hp : p = 53) (S : ℝ → ℝ)
           ((ddOps p).addF (ddExpT (ddOps p) (fun v => (S v.1, S v.2)) e (dd2R p (ddOps p) x) dd2F (ddDeg e)) 1).2)) -
         Real.exp (dwVal x)| ≤
       5465 / 1000 * u p ^ 2 * Real.exp (dwVal x) + (2 : ℝ) ^ (-1073 : ℤ) :=
-  prop44_exp p hp (ddOps_spec p (by omega)) S hS x hx hx0 k₁ k₂ hk hk2 e hsel
+  prop44_exp p hp ((ddOps_spec p (by omega)).mono p dd2EtaP_nonneg le_rfl) S hS x hx hx0 k₁ k₂ hk hk2 e hsel
+
+/-- Proposition 44 (`prop:ddexplog`) for `DD::exp` in binary64 with subnormals, (A2u), at `p = 53`: `prop44_exp` on
+`ddOpsB`, with what `prop44_exp_dd` assumes -/
+theorem prop44_exp_ddB (hp : p = 53) (S : ℝ → ℝ)
+    (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
+    (x : ℝ × ℝ) (hx : DW p x) (hx0 : |x.1| ≤ 7452 / 10) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p x.1) (hk2 : k₂ ≤ 0)
+    (e : ℤ)
+    (hsel : ((2 : ℝ) ^ e ≤ dd2U p (dd2R p (ddOpsB p) x) ∧ dd2U p (dd2R p (ddOpsB p) x) < (2 : ℝ) ^ (e + 1)) ∨
+      (dd2U p (dd2R p (ddOpsB p) x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023)) :
+    |S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
+          ((ddOpsB p).addF (ddExpT (ddOpsB p) (fun v => (S v.1, S v.2)) e (dd2R p (ddOpsB p) x) dd2F (ddDeg e))
+            1).1)) +
+        S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
+          ((ddOpsB p).addF (ddExpT (ddOpsB p) (fun v => (S v.1, S v.2)) e (dd2R p (ddOpsB p) x) dd2F (ddDeg e))
+            1).2)) -
+        Real.exp (dwVal x)| ≤
+      5465 / 1000 * u p ^ 2 * Real.exp (dwVal x) + (2 : ℝ) ^ (-1073 : ℤ) :=
+  prop44_exp p hp (ddOpsB_spec p hp) S hS x hx hx0 k₁ k₂ hk hk2 e hsel
 
 /-! ### Lemma 41 for DWPlusFP, and the logarithm -/
 
@@ -73,7 +169,7 @@ theorem ddl_delta_top : ddlDelta (dyQ ddlTop1S + dyQ ddlDStarS) ≤ 1 / 2 ^ 106 
 
 /-- `|-y_0 - k ln 2| ≤ 51/100` for the `k` of EXP's reduction of `-y_0`, `|y_0| ≤ ȳ`: for `k = 0` it is
 `|y_0| < 1/(2c_r) < 1/2`, and otherwise `|r| < 1/2` with `r` within `2^{-106}` of `-y_0 - k ln 2` -/
-theorem ddl_re_le (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (y0 : ℝ) (hy0 : F p y0)
+theorem ddl_re_le (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) (y0 : ℝ) (hy0 : F p y0)
     (hyb : |y0| ≤ ((ddlYB : ℚ) : ℝ)) : |-y0 - ((expK p (-y0) : ℤ) : ℝ) * Real.log 2| ≤ 51 / 100 := by
   obtain ⟨-, -, -, -, cT0, cT0', cT1', -⟩ := ddl_consts
   obtain ⟨-, -, -, -, -, -, ccr, -, -⟩ := dd2_consts
@@ -124,7 +220,7 @@ theorem exp_61_le : Real.exp (61 / 100) ≤ 191 / 100 := by
 
 /-- `2^k x ∈ [100/191, 191/100]` for the `k` of `DD::ln`: `|y_0 - ln x| ≤ 1/10` from `ȳ ≤ 745.3`, and
 `|-y_0 - k ln 2| ≤ 51/100` -/
-theorem ddl_scaled_range (hp : p = 53) {O : DWOps} (hO : DWSpec p O) {X : ℝ} (hX0 : 0 < X)
+theorem ddl_scaled_range (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) {X : ℝ} (hX0 : 0 < X)
     (hX : |Real.log X| ≤ 7452 / 10) (y0 : ℝ) (hy0 : F p y0)
     (hE : |y0 - Real.log X| ≤ ((ddlE0 : ℚ) : ℝ) + ((ddlE1 : ℚ) : ℝ) * |Real.log X|) (k : ℤ)
     (hk : k = expK p (-y0)) : 100 / 191 ≤ (2 : ℝ) ^ k * X ∧ (2 : ℝ) ^ k * X ≤ 191 / 100 := by
@@ -159,7 +255,7 @@ theorem ddl_scaled_range (hp : p = 53) {O : DWOps} (hO : DWSpec p O) {X : ℝ} (
 
 /-- the scaled operand of `DD::ln`: `x' = 2^k x`, each part rounded by `S` in two steps, is a double word with
 `x'_h ∈ [1/2, 2]` -/
-theorem ddl_xprime (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_xprime (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (y0 : ℝ) (hy0 : F p y0)
     (hE : |y0 - Real.log (dwVal x)| ≤ ((ddlE0 : ℚ) : ℝ) + ((ddlE1 : ℚ) : ℝ) * |Real.log (dwVal x)|)
@@ -236,19 +332,20 @@ structure DDLnRun (O : DWOps) (S : ℝ → ℝ) (x : ℝ × ℝ) (y0 : ℝ) (k�
         (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O (-y0, 0)) dd2F (ddDeg e))) < (2 : ℝ) ^ (-1022 : ℤ) ∧
       ec = -1023)
 
-/-- the selection `DDLnSel` of a run on the four algorithms, from `DDLnRun`: Lemma 41 holds for DWPlusFP at
+/-- the selection `DDLnSel` of a run whose ADDF is DWPlusFP, from `DDLnRun`: Lemma 41 holds for DWPlusFP at
 `x'`, a double word with `x'_h ∈ [1/2, 2]` (`ddl_xprime`, `dwPlusFP_sub_one`) -/
-theorem ddLnRun_sel (hp : p = 53) (S : ℝ → ℝ)
+theorem ddLnRun_sel {O : DWOps} (hp : p = 53) (hO : DWSpec p O ηP T) (hadd : O.addF = dwPlusFP p) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
     (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)
-    (k₁ k₂ e eφ et ec : ℤ) (hrun : DDLnRun p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :
-    DDLnSel p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec := by
-  have hO := ddOps_spec p (by omega)
+    (k₁ k₂ e eφ et ec : ℤ) (hrun : DDLnRun p O S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :
+    DDLnSel p O S x (ddLnY0 p x w) k₁ k₂ e eφ et ec := by
   obtain ⟨hy0, hE, -⟩ := ddl_start p hp x hx hX0 w hw0 hw1
   obtain ⟨hdw, h1, h2⟩ := ddl_xprime p hp hO S hS x hx hX0 hX _ hy0 hE k₁ k₂ hrun.hk hrun.hk2
-  have hφ : dwVal (ddLogPhi (ddOps p) (ddS2 S k₂) (k₁ + k₂) x) =
-      dwVal (ddS2 S k₂ (dwScale (k₁ + k₂) x)) - 1 := (dwPlusFP_sub_one p (by omega) hdw h1 h2).1
+  have hφ : dwVal (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) = dwVal (ddS2 S k₂ (dwScale (k₁ + k₂) x)) - 1 := by
+    unfold ddLogPhi
+    rw [hadd]
+    exact (dwPlusFP_sub_one p (by omega) hdw h1 h2).1
   exact ⟨hrun.hk, hrun.hk2, hrun.hsel, hrun.hselφ, hrun.hselt, hrun.hselc, hφ⟩
 
 /-- Proposition 44 (`prop:ddexplog`) for `DD::ln` on the four algorithms, at `p = 53`: `prop44_ln` with no
@@ -263,9 +360,7 @@ is within `u|x_l/x_h| + 2^{-1075}` of `x_l/x_h` (`hw0`) and that `w = x_l` where
 overflow, the model having no largest finite value. multidouble takes `k₁ = k/2`, rounded toward zero, so `k₂ > 0`
 where `k > 0`; both steps then scale `x` up, which binary64 does exactly, and the value is that of the split
 `(k, 0)`.
-For binary64 the run must also meet the paper's (A2′): every product, fused multiply-add and quotient returns what it
-would with an unbounded exponent range, as in the model, but the quotient `x_l/x_h` of the start, whose error a
-hypothesis bounds, and those that only select `k`, an exponent or a branch, which the paper exempts -/
+`prop44_ln_ddB` is the same in binary64 with subnormals -/
 theorem prop44_ln_dd (hp : p = 53) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
@@ -273,8 +368,8 @@ theorem prop44_ln_dd (hp : p = 53) (S : ℝ → ℝ)
     (k₁ k₂ e eφ et ec : ℤ) (hrun : DDLnRun p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :
     |dwVal (ddLn p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) - Real.log (dwVal x)| ≤
       15351 / 1000 * u p ^ 2 * |Real.log (dwVal x)| + (2 : ℝ) ^ (-1071 : ℤ) :=
-  prop44_ln p hp (ddOps_spec p (by omega)) S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec
-    (ddLnRun_sel p hp S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun)
+  prop44_ln p hp (ddOps_spec' p (by omega)) S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec
+    (ddLnRun_sel p hp (ddOps_spec p (by omega)) rfl S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun)
 
 /-- `DD::ln`'s result on the four algorithms is a double word, under exactly the hypotheses of `prop44_ln_dd`:
 `y = DWPlusFP(y_c, y_0)` with `y_c` a double word (step (5)) and `y_0` a float. The octo-double logarithm asks it
@@ -285,8 +380,8 @@ theorem prop44_ln_dd_dw (hp : p = 53) (S : ℝ → ℝ)
     (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)
     (k₁ k₂ e eφ et ec : ℤ) (hrun : DDLnRun p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :
     DW p (ddLn p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :=
-  prop44_ln_dw p hp (ddOps_spec p (by omega)) S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec
-    (ddLnRun_sel p hp S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun)
+  prop44_ln_dw p hp (ddOps_spec' p (by omega)) S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec
+    (ddLnRun_sel p hp (ddOps_spec p (by omega)) rfl S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun)
 
 /-- both parts of `DD::ln`'s result on the four algorithms are floats, under the hypotheses of `prop44_ln_dd` -/
 theorem prop44_ln_dd_F (hp : p = 53) (S : ℝ → ℝ)
@@ -310,5 +405,27 @@ theorem prop44_ln_dd_rn (hp : p = 53) (S : ℝ → ℝ)
         (ddLn p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec).2) =
       (ddLn p (ddOps p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec).1 :=
   (prop44_ln_dd_dw p hp S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun).2.2
+
+/-- Proposition 44 (`prop:ddexplog`) for `DD::ln` in binary64 with subnormals, (A2u), at `p = 53`: `prop44_ln` on
+`ddOpsB`, with what `prop44_ln_dd` assumes: `|y - ln x| ≤ 15.351u²|ln x| + 2^{-1071}` -/
+theorem prop44_ln_ddB (hp : p = 53) (S : ℝ → ℝ)
+    (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
+    (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
+    (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)
+    (k₁ k₂ e eφ et ec : ℤ) (hrun : DDLnRun p (ddOpsB p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :
+    |dwVal (ddLn p (ddOpsB p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) - Real.log (dwVal x)| ≤
+      15351 / 1000 * u p ^ 2 * |Real.log (dwVal x)| + (2 : ℝ) ^ (-1071 : ℤ) :=
+  prop44_ln p hp (ddOpsB_spec p hp) S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec
+    (ddLnRun_sel p hp (ddOpsB_spec p hp) rfl S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun)
+
+/-- `DD::ln`'s result in binary64 with subnormals is a double word, under the hypotheses of `prop44_ln_ddB` -/
+theorem prop44_ln_ddB_dw (hp : p = 53) (S : ℝ → ℝ)
+    (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
+    (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (hX : |Real.log (dwVal x)| ≤ 7452 / 10) (w : ℝ)
+    (hw0 : |w - x.2 / x.1| ≤ u p * |x.2 / x.1| + (2 : ℝ) ^ (-1075 : ℤ)) (hw1 : x.1 = 1 → w = x.2)
+    (k₁ k₂ e eφ et ec : ℤ) (hrun : DDLnRun p (ddOpsB p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :
+    DW p (ddLn p (ddOpsB p) S x (ddLnY0 p x w) k₁ k₂ e eφ et ec) :=
+  prop44_ln_dw p hp (ddOpsB_spec p hp) S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec
+    (ddLnRun_sel p hp (ddOpsB_spec p hp) rfl S hS x hx hX0 hX w hw0 hw1 k₁ k₂ e eφ et ec hrun)
 
 end ExpansionBounds

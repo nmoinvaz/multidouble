@@ -68,6 +68,7 @@ import ExpansionBounds.DWTimesFP3
 import ExpansionBounds.AccDWPlusDW
 import ExpansionBounds.DWTimesDW2
 import ExpansionBounds.DWTimesDW3
+import ExpansionBounds.DWB
 import ExpansionBounds.DDExpRed
 import ExpansionBounds.DDExpCore
 import ExpansionBounds.DDExp

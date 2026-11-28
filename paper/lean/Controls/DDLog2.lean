@@ -17,6 +17,12 @@ example : ¬ ddlBQ false 27 (dyQ (1710601602911521, 53)) (dyQ ddlLkS) (ddlE (dyQ
   decide +kernel
 
 set_option maxHeartbeats 4000000 in
+/-- with `η_P = 2^{-100}` the worst case's ratio is not within `15.351u²` -/
+example : ¬ ddLogBoundCQ red8U (1 / 2 ^ 100) dd2Eta (2 * dd2Eta) (2 * dd2Eta) dd2Eta (dyQ ddlLkS)
+    (ddlE (dyQ ddlLkS)) false (dyQ (1710601602911521, 53)) (dyQ (399572145162690497, 60)) (ddlDelta (dyQ (399572145162690497, 60) + dyQ ddlDStarS))
+    dd2Phi 27 ddlPhi 3 118 ≤ ddlEps * dyQ ddlLkS := by decide +kernel
+
+set_option maxHeartbeats 4000000 in
 /-- `𝓔(0)` is not within `2^{-1072}` -/
 example : ¬ ddlBQ true 2 ((2 : ℚ) ^ (-118 : ℤ) * (1 - 1 / 2 ^ 46)) 0 0 0 0 ≤
     1 / 2 ^ 1072 := by decide +kernel
