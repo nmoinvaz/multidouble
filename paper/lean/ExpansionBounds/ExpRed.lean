@@ -7,7 +7,7 @@ import Mathlib.Analysis.Complex.ExponentialBounds
 Step (1) of EXP takes `k = RN(x_0 c_r)` to the nearest integer, half away from zero, with `c_r = RN(1/ln 2)`, and for
 `k ≠ 0` forms `r = ADD(x', MULF(c_ℓ, -k))` with `x' = (x_0 - k c_h, x_1, …)`. The paper takes `p = 53`, a 42-bit
 `c_h` and binary64's exponent range. Here `p ≥ 14`, `c_h` is any multiple of `2^{-p-1}`, `c_ℓ` any expansion in `F`,
-and the exponent range is unbounded, so `η_0 = 0` and (A2') holds. Part (b) assumes (A3), `(n² + n)u < 1`.
+and the exponent range is unbounded, so `η_0 = 0` and (A2) holds. Part (b) assumes (A3), `(n² + n)u < 1`.
 -/
 
 namespace ExpansionBounds

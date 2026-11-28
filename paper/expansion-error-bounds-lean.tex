@@ -34,7 +34,12 @@ enters by its bound $u|x_l/x_h| + \eta_0$, exact for $x_h = 1$.
 \item The theorems at $n = 8$ on the exponential and the logarithm, and Proposition~\ref{prop:ddexplog}, take as
 hypotheses binary64's rounding of each scaling and the exponents that the algorithm selects, and no value overflows,
 the model having no largest number. The second step of their scaling by $2^k$ does not scale up; multidouble's does
-for $k > 0$, exactly in binary64. A binary64 run must also meet (A2$'$). The
+for $k > 0$, exactly in binary64. Every MUL of the runs at $n = 8$ is binary64's, its products and fused
+multiply-adds rounded with subnormals, within $G_{\rm MUL}$ up to $\eta_{\rm M} = 2^{-1050}$, and so is every
+DWTimesDW2 of Proposition~\ref{prop:ddexplog}, within $e_{\rm P}|xy| + 2^{-1070}$, the proposition also proved on the
+model's operations;
+the reduction's MULF and the products that select $k$ and the exponents are taken as the model rounds them, which
+binary64 does (Section~\ref{sec:explog}, \emph{Underflow}). The
 logarithm's constant is proved on the convex variant of its bound, at the two ends of each case, from the start that
 Proposition~\ref{prop:ddexplog} computes.
 \item Proposition~\ref{prop:mullow} takes the inverse transform's rounded weights as exact (\texttt{FftExact}), and
@@ -61,6 +66,9 @@ Lemma~\ref{lem:g} & \texttt{OpBounds.lean}, \texttt{Ops.lean}, \texttt{MulOps.le
   \texttt{GMono.lean} & \texttt{ren\_of\_levels}, \texttt{lemma13\_add}, \texttt{lemma13\_mulf},
   \texttt{lemma13\_addf}, \texttt{lemma13\_mul}, \texttt{Gmul\_smul}, \texttt{Gadd\_smul}, \texttt{Gmul\_mono},
   \texttt{Gadd\_mono} \\
+Lemma~\ref{lem:g}(d) & \texttt{Underflow.lean}, \texttt{MulOpsB.lean}, \texttt{MulWithinB.lean}, \texttt{MulfB.lean} &
+  \texttt{RNb\_model}, \texttt{RNb\_add}, \texttt{twoProdB\_spec}, \texttt{mul\_GB}, \texttt{mulOpB\_within},
+  \texttt{etaM\_8}, \texttt{mulfB\_within} \\
 Theorems~\ref{thm:t2} and~\ref{thm:t3} & \texttt{Closed.lean} & \texttt{thm14\_mul}, \texttt{thm14\_add},
   \texttt{thm14\_mulf}, \texttt{thm14\_addf}, \texttt{thm15\_mul}, \texttt{thm15\_add}, \texttt{thm15\_mulf},
   \texttt{thm15\_addf} \\
@@ -125,22 +133,23 @@ Theorem~\ref{thm:trig}, \texttt{DD::sin}, \texttt{cos}, \texttt{tan} & \texttt{D
   \texttt{thm35\_sincos\_dd}, \texttt{thm35\_tan\_dd} \\
 Lemma~\ref{lem:expred} & \texttt{ExpRed.lean}, \texttt{ExpRed8.lean} & \texttt{lemma\_expred\_a},
   \texttt{lemma\_expred\_b}, \texttt{lemma38\_8} \\
-Lemma~\ref{lem:core} & \texttt{ExpCore.lean} & \texttt{lemma\_core} \\
-Theorem~\ref{thm:exp} & \texttt{ExpThm.lean}, \texttt{ExpEval.lean}, \texttt{Exp8.lean} & \texttt{thm40\_case},
-  \texttt{thm40\_case\_sub}, \texttt{expEps\_cert}, \texttt{thm40\_8} \\
+Lemma~\ref{lem:core} & \texttt{ExpCore.lean} & \texttt{lemma\_coreM}, \texttt{lemma\_core} \\
+Theorem~\ref{thm:exp} & \texttt{ExpThm.lean}, \texttt{ExpEval.lean}, \texttt{Exp8.lean} & \texttt{thm40\_caseM},
+  \texttt{thm40\_case\_subM}, \texttt{thm40\_case}, \texttt{expEpsM\_cert}, \texttt{thm40\_8} \\
 Lemma~\ref{lem:fexact} & \texttt{FExact.lean}, \texttt{LogRange.lean} & \texttt{lemma\_fexact},
   \texttt{log\_range\_half\_two} \\
 Theorem~\ref{thm:log} & \texttt{LogThm.lean}, \texttt{LogRange.lean}, \texttt{LogConvex.lean},
   \texttt{LogConvexCore.lean}, \texttt{LogConvexBound.lean}, \texttt{LogArgs.lean}, \texttt{LogChord.lean},
   \texttt{LogEval.lean}, \texttt{LogEvalSteps.lean}, \texttt{LogEvalLeaf.lean}, \texttt{LogEvalCert.lean},
-  \texttt{Log8.lean}, \texttt{Log8DD.lean} & \texttt{thm42\_case}, \texttt{thm42\_case\_ladder},
-  \texttt{logBound\_sand}, \texttt{logBoundC\_cvx}, \texttt{thm42\_chord}, \texttt{logBoundC\_cert},
+  \texttt{Log8.lean}, \texttt{Log8DD.lean} & \texttt{thm42\_caseM}, \texttt{thm42\_case}, \texttt{thm42\_case\_ladderM},
+  \texttt{logBoundM\_sand}, \texttt{logBoundCM\_cvx}, \texttt{thm42\_chordM}, \texttt{logBoundCM\_cert},
   \texttt{thm42\_8}, \texttt{thm42\_8\_both}, \texttt{thm42\_8\_dd} \\
 Lemma~\ref{lem:lnb} & \texttt{LnB.lean} & \texttt{lemma43} \\
 Proposition~\ref{prop:ddexplog}, its operations & \texttt{DDOps.lean}, \texttt{DDHorner.lean},
-  \texttt{DWPlusFP.lean}, \texttt{DWTimesFP3.lean}, \texttt{AccDWPlusDW.lean}, \texttt{DWTimesDW2.lean} &
-  \texttt{dd\_horner\_step}, \texttt{dwPlusFP\_good}, \texttt{dwPlusFP\_sub\_one}, \texttt{dwTimesFP3\_good},
-  \texttt{accDWPlusDW\_good}, \texttt{dwTimesDW2\_good} \\
+  \texttt{DWPlusFP.lean}, \texttt{DWTimesFP3.lean}, \texttt{AccDWPlusDW.lean}, \texttt{DWTimesDW2.lean},
+  \texttt{DWB.lean} & \texttt{dd\_horner\_step}, \texttt{dwPlusFP\_good}, \texttt{dwPlusFP\_sub\_one},
+  \texttt{dwTimesFP3\_good}, \texttt{accDWPlusDW\_good}, \texttt{dwTimesDW2\_good}, \texttt{dwTimesFP3B\_int},
+  \texttt{dwTimesDW2B\_good} \\
 Proposition~\ref{prop:ddexplog}, \texttt{DD::exp} & \texttt{DDExpRed.lean}, \texttt{DDExpCore.lean},
   \texttt{DDExp.lean}, \texttt{DDExpEval.lean}, \texttt{DDExp2.lean} & \texttt{dd\_expred\_b}, \texttt{dd\_core},
   \texttt{dd\_thm40\_case\_sub}, \texttt{ddExpEps\_le}, \texttt{prop44\_exp} \\
@@ -150,7 +159,8 @@ Proposition~\ref{prop:ddexplog}, \texttt{DD::ln} & \texttt{DDLog.lean}, \texttt{
   \texttt{DDLog2.lean}, \texttt{DDLn.lean}, \texttt{DDSpec.lean} & \texttt{prop44\_start},
   \texttt{prop44\_start\_exact}, \texttt{prop44\_start\_small}, \texttt{dd\_thm42\_case\_sub}, \texttt{chord\_le\_mul},
   \texttt{cvx\_ddLogBoundC}, \texttt{dd\_log\_chord\_cert}, \texttt{ddl\_core}, \texttt{prop44\_ln},
-  \texttt{ddOps\_spec}, \texttt{prop44\_exp\_dd}, \texttt{prop44\_ln\_dd}, \texttt{prop44\_ln\_dd\_dw} \\
+  \texttt{ddOps\_spec}, \texttt{prop44\_exp\_dd}, \texttt{prop44\_ln\_dd}, \texttt{prop44\_ln\_dd\_dw},
+  \texttt{ddOpsB\_spec}, \texttt{prop44\_exp\_ddB}, \texttt{prop44\_ln\_ddB}, \texttt{prop44\_ln\_ddB\_dw} \\
 Lemma~\ref{lem:greedy} & \texttt{Recip.lean} & \texttt{gRem\_sum}, \texttt{gPart\_succ\_le}, \texttt{gPart\_H},
   \texttt{greedy\_err}, \texttt{exists\_next}, \texttt{greedy\_dw\_nearest}, \texttt{twoSum\_dw}, \texttt{greedy\_dd} \\
 Proposition~\ref{prop:ratio} & \texttt{RatioParts.lean}, \texttt{RatioBounds.lean} & \texttt{rn\_rpRound},
