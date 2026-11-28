@@ -74,6 +74,8 @@ pub fn join(hi: &[f64], lo: &[f64]) -> Vec<DD> {
 impl DD {
     pub const ZERO: DD = DD { hi: 0.0, lo: 0.0 };
     pub const ONE: DD = DD { hi: 1.0, lo: 0.0 };
+    /// DD's epsilon, 2^-104, as `QD::EPS` is QD's 2^-209 and `OD::EPS` OD's 2^-418 (`real::Real::EPSILON`)
+    pub const EPS: f64 = f64::from_bits((1023 - 104) << 52);
     /// 2 pi
     pub const TWO_PI: DD = DD {
         hi: std::f64::consts::TAU,
@@ -306,5 +308,53 @@ impl Div for DD {
         let q3 = r.hi / b.hi;
         let (q1, q2) = quick_two_sum(q1, q2);
         DD { hi: q1, lo: q2 } + DD::from_f64(q3)
+    }
+}
+
+/// Scalar sum-of-products accumulator, the twin of `dv::DDotAcc` (same algorithm, bitwise the same per lane): the sum
+/// of the products' leading parts is kept as (s, e) by two-sums, and every error term goes into e.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DdAcc {
+    pub s: f64,
+    pub e: f64,
+}
+
+impl DdAcc {
+    /// the empty sum
+    pub fn zero() -> DdAcc {
+        DdAcc::default()
+    }
+    /// self + a b
+    #[inline(always)]
+    pub fn add_prod(self, a: DD, b: DD) -> DdAcc {
+        let (p, pe) = two_prod(a.hi, b.hi);
+        let pe = a.hi.mul_add(b.lo, pe);
+        let pe = a.lo.mul_add(b.hi, pe);
+        // the control leaves out the products' error terms
+        let pe = if crate::real::mutate::on(crate::real::mutate::DD_ACC_NO_ERRORS) {
+            0.0
+        } else {
+            pe
+        };
+        let (s, t) = two_sum(self.s, p);
+        DdAcc {
+            s,
+            e: self.e + (t + pe),
+        }
+    }
+    /// self + a
+    #[inline(always)]
+    pub fn add(self, a: DD) -> DdAcc {
+        let (s, t) = two_sum(self.s, a.hi);
+        DdAcc {
+            s,
+            e: self.e + (t + a.lo),
+        }
+    }
+    /// the sum as a double-double: a full two-sum, as s and e may be of comparable size after cancellation
+    #[inline(always)]
+    pub fn finish(self) -> DD {
+        let (hi, lo) = two_sum(self.s, self.e);
+        DD { hi, lo }
     }
 }
