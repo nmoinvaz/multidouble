@@ -27,18 +27,15 @@
 //!
 //! Error bounds (u = 2^-53): `OD::exp` errs by at most 3.661 u^8 e^x + 8 2^-1074 for a finite result, e^x below
 //! f64::MAX + ulp/2 (an overflowing one is +inf, outside the bounds), and `OD::ln` by 9.926 u^8 |ln x| + 2^-509, for
-//! inputs on the ladder |x_i| <= (2u)^i |x_0| whose run leaves no product, fused multiply-add or quotient below the
-//! normal range (the paper's (A2), apart from the scalings above, whose losses the bounds include, and the products
-//! that only choose k, m, the degree or a branch of ln), proved in the paper (paper/expansion-error-bounds.pdf,
-//! Theorems 40 and 42) from Lemma 13 at every operation; `DD::exp` errs by at most 5.465 u^2 e^x + 2 2^-1074 for a
-//! finite result, and `DD::ln` by 15.351 u^2 |ln x| + 2^-1071, for double-words under the same condition, from the
-//! published bounds of the double-word operations they use and the proven bound of `ln_f64` (Proposition 44 and Lemma
-//! 43). An emulator of these steps with every product hooked finds none below the normal range at any binade of the
-//! argument, the closest 48 binades above it (`paper/explog_bits.py scan`), so the argument's size does not break the
-//! condition there; a part far below the one above it can make a product underflow, as for the other operations. The
-//! constants come from `paper/explog_consts.py`. The quad-double functions use QD's own operations, which have no
-//! proven bounds, and are tested to: exp within 64 u^4 e^x + 4 2^-1074 for a finite result (the absolute term, as
-//! above, from the parts that fall below 2^-1022), ln to 64 u^4 |ln x|.
+//! inputs on the ladder |x_i| <= (2u)^i |x_0|, in binary64 with its subnormals (the paper's (A2u): the scalings' losses
+//! are in the bounds, and each MUL errs by at most 8 eta_M more than Lemma 13 allows, eta_M <= 2^-1050), proved in the
+//! paper (paper/expansion-error-bounds.pdf, Theorems 40 and 42) from Lemma 13 at every operation; `DD::exp` errs by at
+//! most 5.465 u^2 e^x + 2 2^-1074 for a finite result, and `DD::ln` by 15.351 u^2 |ln x| + 2^-1071, for double-words,
+//! also with subnormals, from the published bounds of the double-word operations they use, DWTimesDW2's up to 2^-1070,
+//! and the proven bound of `ln_f64` (Proposition 44 and Lemma 43). The constants come from `paper/explog_consts.py`.
+//! The quad-double functions use QD's own operations, which have no proven bounds, and are tested to: exp within
+//! 64 u^4 e^x + 4 2^-1074 for a finite result (the absolute term, as above, from the parts that fall below 2^-1022),
+//! ln to 64 u^4 |ln x|.
 //!
 //! Range: exp gives +inf for x_0 > 709.79 and +0 for x_0 < -745.2, and computes in between, where an overflowing
 //! result is +inf and an underflowing one loses its lower parts to the subnormals as the other operations do. ln
