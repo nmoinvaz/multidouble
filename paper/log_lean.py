@@ -22,6 +22,7 @@ import explog_consts as XC  # noqa: E402
 N, U, up, pair, wrap = TL.N, TL.U, TL.up, TL.pair, TL.wrap
 US = U / (1 + U)
 ETA0, B, Q, S, DEG = XL.ETA0, XL.B, 4, XL.S, XL.DEG
+ETAM = XL.ETAM                       # eta_M: what binary64's subnormals add to MUL (exp8EtaM)
 BOUND, FLOOR = Fr(9926, 1000), Fr(1, 2 ** 509)
 STEP = 2
 DROP = False                         # the control: no error of the last ADD
@@ -74,14 +75,16 @@ def horner_step_c(pz, zb, eta, Fk, phik, vk, vk1, st):
 
 
 def exp_w(pq, bp, st):
+    """expWLCM"""
     Zw = bp * (XL.core_v(bp, 2) + st[0])
     e1, w1 = g_mul_c(pq, st[1], Zw)
-    return ((up(Zw + e1), up(e1 + bp * st[0])), [up(x) for x in w1])
+    e1 += N * ETAM
+    return ((up(Zw + e1), up(e1 + bp * st[0])), [up(x + ETAM) for x in w1])
 
 
 def exp_y(pq, bp, D, d, st):
     e2, w = g_mul_c(pq, st[1], bp * st[0][0])
-    return (up(e2 + bp * st[0][1] + XL.etr(bp, d) + D), [up(x) for x in w])
+    return (up(e2 + N * ETAM + bp * st[0][1] + XL.etr(bp, d) + D), [up(x + ETAM) for x in w])
 
 
 def exp_t(pq, T0, eta, st):
@@ -92,6 +95,8 @@ def exp_t(pq, T0, eta, st):
 def exp_sq(T, T2, g, st):
     E, ps = st
     em, nu = g_mul_c(ps, ps, (T + E) ** 2)
+    em += N * ETAM
+    nu = [x + ETAM for x in nu]
     ea, pa = g_add_c([2 * x for x in ps], nu, T2 + 2 * E * (1 + T) + E ** 2 + em)
     return (up(2 * g * E + E ** 2 + em + ea), [up(x) for x in pa])
 
@@ -204,7 +209,7 @@ def head(pq, bp, d, m):
             hs = [st]
             for j in range(1, d - 1):
                 k = d - j
-                st = horner_step_c(pq, bp, Fr(0), XL.FK[k], XL.PHI[k], XL.core_v(bp, k), XL.core_v(bp, k + 1), st)
+                st = horner_step_c(pq, bp, ETAM, XL.FK[k], XL.PHI[k], XL.core_v(bp, k), XL.core_v(bp, k + 1), st)
                 hs.append(st)
             h['hs'] = hs
             h['w'] = exp_w(pq, bp, st)
@@ -231,11 +236,12 @@ def evaluate(k0, pos, m, a, b, l, dl, pr, h, shared=None):
     phib = max(xi - 1, Eq + b + dl + D4)
     pxq = [(2 * U) ** i * (xi * (1 - 2 * U) / (1 - 4 * U)) + 2 * ETA0 for i in range(N)]
     pphi = [up(x) for x in g_addf_c(pxq, phib + sum(pxq[1:]), phib)[1]]
+    assert sum(pphi) <= 1, 'the part bounds of phi sum above 1'
     tb = core_tc(pos, bpB, m)
     xs = up(2 * (XL.exp_up(b + dl) - 1 - (b + dl)) + XL.exp_up(b + dl) * (XL.exp_up(Eq + dl) - 1))
     cs = up(XL.exp_up(Eq) - 1)
     xd = up(XL.exp_up(Eq) * (XL.exp_up(dl) - 1))
-    sa = c4a(D4, 2 * ETA0, pphi, phib, tb, xs, st)
+    sa = c4a(D4, 2 * ETA0 + ETAM, pphi, phib, tb, xs, st)
     c4 = c4b(D4, pphi, tb, cs, xd, xi, st, sa)
     r = dict(k0=k0, pos=pos, m=m, a=a, b=b, l=l, dl=dl, h=h, sq=sq, xi=xi, xs=xs, cs=cs, xd=xd, pphi=pphi, sa=sa,
              c4=c4, C=cs + c4[0])
@@ -244,10 +250,10 @@ def evaluate(k0, pos, m, a, b, l, dl, pr, h, shared=None):
         if not (all(x <= y for x, y in zip(c4[1], chiM)) and r['C'] <= CM < 1):
             r['v'] = None                    # not below the shared state: rejected, as a case past the bound is
             return r
-        pp = log_p(ETA0, c4[1], r['C'], c4[0], sH[0], hh[0][0], hh[0][1], Q, gg)
+        pp = log_p(ETA0 + ETAM, c4[1], r['C'], c4[0], sH[0], hh[0][0], hh[0][1], Q, gg)
     else:
         sH, hh, gg = series(c4[1], r['C'])
-        pp = log_p(ETA0, c4[1], r['C'], c4[0], sH[0], hh[0][0], hh[0][1], Q, gg)
+        pp = log_p(ETA0 + ETAM, c4[1], r['C'], c4[0], sH[0], hh[0][0], hh[0][1], Q, gg)
     r['v'] = log_end(py, l, pp)
     return r
 
@@ -255,8 +261,8 @@ def evaluate(k0, pos, m, a, b, l, dl, pr, h, shared=None):
 def series(chiM, CM):
     sH = (SPHI[Q], [abs(x) for x in SER[Q]])
     for k in range(Q - 1, 1, -1):
-        sH = horner_step_c(chiM, CM, ETA0, SER[k], SPHI[k], log_v(CM, Q, k), log_v(CM, Q, k + 1), sH)
-    hh = log_h(ETA0, chiM, CM, Q, sH)
+        sH = horner_step_c(chiM, CM, ETA0 + ETAM, SER[k], SPHI[k], log_v(CM, Q, k), log_v(CM, Q, k + 1), sH)
+    hh = log_h(ETA0 + ETAM, chiM, CM, Q, sH)
     return sH, hh, log_g(hh)
 
 
@@ -571,12 +577,10 @@ def eval_all(e, ei, r):
     o = []
     sq = 'rfl'
     if m:
-        term = t0
-        for i in range(m):
-            term = f'(log8Sq {BL[pos]} {m} {va} {vb} {i}\n      {term})'
         pieces = ', '.join(f'{tag}_q{j}_{min(j + STEP, m)}' for j in range(0, m, STEP))
+        steps = ', '.join(['log8SqRun_succ'] * m + ['log8SqRun_zero'])
         o.append(f'\ntheorem {tag}_sq :\n    log8SqRun {BL[pos]} {m} {va} {vb} {m} {t0} =\n      dySt {tag}_s{m} := by\n'
-                 f'  show {term[1:-1]} = _\n  rw [{pieces}]\n')
+                 f'  rw [{steps}]\n  rw [{pieces}]\n')
         sq = f'{tag}_sq'
     zero = BL[e['ends'][0]['l'] == 0]
     o.append(f'\ntheorem {tag}_ev :\n    Log8Eval {BL[e["k0"]]} {BL[pos]} {m} {h["d"]} {va} {vl} {zero} {vb} {vd} :=\n'
@@ -818,6 +822,7 @@ if __name__ == '__main__':
     first = layout()
     chiM = [max(r['c4'][1][i] for e in first for r in e['res']) for i in range(N)]
     CM = up(max(r['C'] for e in first for r in e['res']))
+    assert sum(chiM) <= 1, 'the part bounds of c sum above 1'
     shared = (chiM, CM) + series(chiM, CM)
     HEADS.clear()
     ents = layout(shared)
@@ -843,12 +848,20 @@ if __name__ == '__main__':
     DROP = False
     caught = ctl < last * u8
     print(f'control, no error of the last ADD, falls below it: {caught}')
-    ok = ok and tight and caught
+    ETAM, keep = Fr(1, 2 ** 430), ETAM
+    big = max(evaluate(r['k0'], r['pos'], r['m'], r['a'], r['b'], r['l'], r['dl'], [Fr(0)] * N, r['h'])['v']
+              for e in ents for r in e['res'][:1] if r['l'] == 0)
+    ETAM = keep
+    slack = big > FLOOR
+    print(f'control, eta_M = 2^-430 puts E(0) above 2^-509: {slack}')
+    ok = ok and tight and caught and slack
     mods = modules(ents)
     print('modules, estimated seconds:', ', '.join(f'{sum(g["cost"] for g in b):.0f}' for b in mods))
     tabs = tables(ents)
     psi, npsi, big = psi_text(mods, tabs)
     print(f'checks of the parts of t: {npsi}, the largest sum {float(big):.9f}')
+    sphi = max(sum(r['pphi']) for e in ents for r in e['res'])
+    print(f'the part bounds of phi sum to at most {float(sphi):.9f}, those of c (chi^M) to {float(sum(chiM)):.3e}')
     if len(sys.argv) > 1 and ok:
         os.makedirs(os.path.join(sys.argv[1], 'Log8'), exist_ok=True)
         files = {'Log8/Data.lean': data_text(shared)}

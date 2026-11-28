@@ -315,6 +315,159 @@ theorem core0C_cert_one {π' : ℕ → ℝ} (pq : List ℚ) (hπ : ∀ i < n, π
   push_cast
   linarith
 
+include hρ in
+/-- Step (3) for `d' = 1`, where `t = r'`, for a product within `G_MUL` up to `η_M`: the state `(E^tr_1 + D, π')` on
+rational bounds is above `core0CM`'s. -/
+theorem core0CM_cert_one {ηM : ℝ} {π' : ℕ → ℝ} (pq : List ℚ) (hπ : ∀ i < n, π' i ≤ ((pq.getD i 0 : ℚ) : ℝ)) {b' : ℝ}
+    {bp : ℚ} (hb0 : 0 ≤ b') (hb : b' ≤ ((bp : ℚ) : ℝ)) (hbp : bp < 1) {D : ℝ} {Dq : ℚ} (hD : D ≤ ((Dq : ℚ) : ℝ))
+    (T0 η : ℝ) (Fk : ℕ → ℕ → ℝ) (φ : ℕ → ℝ) :
+    Dom n (core0CM p n ηM T0 D η π' b' Fk φ 1).1 (core0CM p n ηM T0 D η π' b' Fk φ 1).2 (ρ (eTrQ bp 1 + Dq), pq) := by
+  have hbp' : ((bp : ℚ) : ℝ) < ((1 : ℕ) : ℝ) + 2 := by
+    have : ((bp : ℚ) : ℝ) < 1 := by exact_mod_cast hbp
+    push_cast
+    linarith
+  have he := eTr_le hb0 hb 1 hbp'
+  simp only [core0CM, ↓reduceIte]
+  refine ⟨le_trans ?_ (Rat.cast_le.mpr (hρ _)), hπ⟩
+  push_cast
+  linarith
+
+include h hρ in
+/-- The convex `𝓔` of a case from stored states, for a product within `G_MUL` up to `η_M`: from a state `sts 0` above
+`(E_0, ψ_0)`, the squarings `sts j`, step (4)'s two pieces `sa` and `c4`, step (5)'s Horner's rule, `c ⊗ h` and
+`ADDF(c ⊗ h, 1)` on a shared `(χ^M, C^M)` above `c4`'s `(χ, C)`, its last product `pp`, and the last ADD, with rational
+bounds of `ξ`, `φ̄`, `π^x`, `π^φ`, `π^y`, `ℓ` and of the exponentials of step (4): the last ADD's mirror is at least
+`logBoundCM`, `cs + c4.1` at least the convex `C = e^E - 1 + E_c`, and the stored `π^φ` and `χ^M` at least the convex
+part bounds of `φ` and `c` -/
+theorem logBoundCM_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (ηMq : ℚ) (hηM0 : 0 ≤ ηMq)
+    {η₁ η₂ ηx ηp ηc : ℚ} (hη₁ : 0 ≤ η₁)
+    (hη₂ : 0 ≤ η₂) (hηx : 0 ≤ ηx) (hηp : 0 ≤ ηp) (hηc : 0 ≤ ηc) {l E : ℝ} {lq : ℚ} (hl : l ≤ ((lq : ℚ) : ℝ))
+    (hE0 : 0 ≤ E) {πy : ℕ → ℝ} {πyq : ℕ → ℚ} (hπy : ∀ i < n, πy i ≤ ((πyq i : ℚ) : ℝ)) (pos : Bool) (m : ℕ)
+    {a b δ : ℝ} {ap bpB : ℚ} (hb0 : 0 ≤ b) (hδ0 : 0 ≤ δ) (hap0 : 0 ≤ ap)
+    (hap : ((ap : ℚ) : ℝ) ≤ (2 : ℝ) ^ (-(m : ℤ)) * a) (hbp : coreBpC n m b (η₁ : ℝ) ≤ ((bpB : ℚ) : ℝ))
+    (hbpl : bpB < 1) (hbp1 : 2 ^ m * bpB ≤ 1) (hap1 : 2 ^ m * ap ≤ 1) {π : ℕ → ℝ} (hπ0 : ∀ i, 0 ≤ π i)
+    (Fk : ℕ → ℕ → ℚ) (φF : ℕ → ℚ) (hφF : ∀ k, 0 ≤ φF k) (d' : ℕ) (sts : ℕ → ℚ × List ℚ)
+    (hst0 : Dom n
+      (core0CM p n ((ηMq : ℚ) : ℝ) (coreTC pos (coreBpC n m b (η₁ : ℝ)) 0) (2 * n * (η₁ : ℝ)) (η₂ : ℝ) (corePiC m π (η₁ : ℝ))
+        (coreBpC n m b (η₁ : ℝ)) (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ)) d').1
+      (core0CM p n ((ηMq : ℚ) : ℝ) (coreTC pos (coreBpC n m b (η₁ : ℝ)) 0) (2 * n * (η₁ : ℝ)) (η₂ : ℝ) (corePiC m π (η₁ : ℝ))
+        (coreBpC n m b (η₁ : ℝ)) (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ)) d').2 (sts 0))
+    (hstep : ∀ j < m, expSqLCM uq n ρ (coreTCQ ρ pos bpB j) (coreTCQ ρ pos bpB (j + 1)) (coreGQ ρ pos ap bpB j) ηMq
+      (sts j) = sts (j + 1))
+    {πx : ℕ → ℝ} {πxq πφq : ℕ → ℚ} (hπx0 : ∀ i, 0 ≤ πx i) (hπx : ∀ i < n, πx i ≤ ((πxq i : ℚ) : ℝ))
+    {φbq xs cs xd ξq : ℚ} (hφb : logPhiBC (n * (ηx : ℝ)) pos E a b δ ≤ ((φbq : ℚ) : ℝ))
+    (hπφq : ∀ i < n, ρ (GaddfPCQ uq n πxq (φbq + ∑ i ∈ Ico 1 n, πxq i) φbq i) ≤ πφq i)
+    (hxs : 2 * (Real.exp (b + δ) - 1 - (b + δ)) + Real.exp (b + δ) * (Real.exp (E + δ) - 1) ≤ ((xs : ℚ) : ℝ))
+    (hcs : Real.exp E - 1 ≤ ((cs : ℚ) : ℝ)) (hxd : Real.exp E * (Real.exp δ - 1) ≤ ((xd : ℚ) : ℝ))
+    (hξ : logXi (n * (ηx : ℝ)) pos E a b δ ≤ ((ξq : ℚ) : ℝ)) (B : ℤ)
+    (sa : (ℚ × ℚ) × (List ℚ × List ℚ))
+    (hsa : logC4aL uq n ρ (n * ηx) ηp πφq φbq (coreTCQ ρ pos bpB m) xs B (sts m) = sa) (c4 : ℚ × List ℚ)
+    (hc4 : logC4bL uq n ρ (n * ηx) πφq (coreTCQ ρ pos bpB m) cs xd ξq (sts m) sa = c4)
+    (F' : ℕ → ℕ → ℚ) (hF'0 : ∀ k i, n ≤ i → F' k i = 0) (φ' : ℕ → ℚ) (hφ' : ∀ k, 0 ≤ φ' k) (q : ℕ)
+    {χM : ℕ → ℚ} {CM : ℚ} (hχM0 : ∀ i, 0 ≤ χM i) (hχM : ∀ i < n, c4.2.getD i 0 ≤ χM i) (hCM : cs + c4.1 ≤ CM)
+    (hCM1 : CM < 1) (sH : ℚ × List ℚ)
+    (hsH : hornerRunLC uq n ρ χM CM 0 ηc F' φ' (logVQ CM q) q 0 (q - 2) (hornerInitL n F' φ' q) = sH)
+    (hh : (ℚ × ℚ) × List ℚ) (hhh : logHL uq n ρ ηc χM CM q sH = hh) (gg : ℚ × List ℚ)
+    (hgg : logGL uq n ρ hh = gg) (pp : ℚ × List ℚ)
+    (hpp : logPL uq n ρ ηc (fun i => c4.2.getD i 0) (cs + c4.1) c4.1 sH.1 hh.1.1 hh.1.2 q B gg = pp) :
+    logBoundCM p n ((ηMq : ℚ) : ℝ) (η₁ : ℝ) (η₂ : ℝ) (ηx : ℝ) (ηp : ℝ) (ηc : ℝ) l E πy pos m a b δ π
+        (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ)) d' πx (fun k i => ((F' k i : ℚ) : ℝ))
+        (fun k => ((φ' k : ℚ) : ℝ)) q B ≤ ((logEndL uq n πyq lq pp : ℚ) : ℝ) ∧
+      Real.exp E - 1 + (logCase4CM p n ((ηMq : ℚ) : ℝ) (η₁ : ℝ) (η₂ : ℝ) (ηx : ℝ) (ηp : ℝ) E pos m a b δ π
+        (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ)) d' πx B).1 ≤ ((cs + c4.1 : ℚ) : ℝ) ∧
+      (∀ i < n, GaddfPC p n πx (logPhiBC (n * (ηx : ℝ)) pos E a b δ + ∑ i ∈ Ico 1 n, πx i)
+        (logPhiBC (n * (ηx : ℝ)) pos E a b δ) i ≤ ((πφq i : ℚ) : ℝ)) ∧
+      ∀ i < n, (logCase4CM p n ((ηMq : ℚ) : ℝ) (η₁ : ℝ) (η₂ : ℝ) (ηx : ℝ) (ηp : ℝ) E pos m a b δ π
+        (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ)) d' πx B).2 i ≤ ((χM i : ℚ) : ℝ) := by
+  have hη₁' : (0 : ℝ) ≤ ((η₁ : ℚ) : ℝ) := by exact_mod_cast hη₁
+  have hηM0' : (0 : ℝ) ≤ ((ηMq : ℚ) : ℝ) := by exact_mod_cast hηM0
+  have hη₂' : (0 : ℝ) ≤ ((η₂ : ℚ) : ℝ) := by exact_mod_cast hη₂
+  have hηx' : (0 : ℝ) ≤ ((ηx : ℚ) : ℝ) := by exact_mod_cast hηx
+  have hηp' : (0 : ℝ) ≤ ((ηp : ℚ) : ℝ) := by exact_mod_cast hηp
+  have hφFr : ∀ k, (0 : ℝ) ≤ ((φF k : ℚ) : ℝ) := fun k => by exact_mod_cast hφF k
+  have hD0 : (0 : ℝ) ≤ n * ((ηx : ℚ) : ℝ) := mul_nonneg (Nat.cast_nonneg n) hηx'
+  have h2m : (0 : ℝ) < (2 : ℝ) ^ (-(m : ℤ)) := by positivity
+  -- `b'`, `t̄_j` and `g_j`
+  set b' := coreBpC n m b (η₁ : ℝ) with hb'
+  have hb'0 : 0 ≤ b' := add_nonneg (mul_nonneg h2m.le hb0) (mul_nonneg (Nat.cast_nonneg n) hη₁')
+  have hbpB0 : (0 : ℚ) ≤ bpB := by exact_mod_cast hb'0.trans hbp
+  have hb'1 : b' < 1 := lt_of_le_of_lt hbp (by exact_mod_cast hbpl)
+  have h2j : ∀ j ≤ m, (2 : ℚ) ^ j * bpB ≤ 1 := fun j hj =>
+    (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) hj) hbpB0).trans hbp1
+  have h2a : ∀ j ≤ m, (2 : ℚ) ^ j * ap ≤ 1 := fun j hj =>
+    (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) hj) hap0).trans hap1
+  have hT0 : ∀ j, 0 ≤ coreTC pos b' j := fun j => by
+    have h2 : (0 : ℝ) ≤ 2 ^ j * b' := mul_nonneg (by positivity) hb'0
+    unfold coreTC
+    split_ifs
+    · linarith [Real.one_le_exp h2]
+    · exact h2
+  have hT : ∀ j ≤ m, coreTC pos b' j ≤ ((coreTCQ ρ pos bpB j : ℚ) : ℝ) := fun j hj =>
+    (coreTC_le hρ hb'0 hbp j (h2j j hj)).2
+  have hg : ∀ j, 0 ≤ coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) b' j ∧ (j < m →
+      coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) b' j ≤ ((coreGQ ρ pos ap bpB j : ℚ) : ℝ)) := fun j =>
+    ⟨by unfold coreG; split_ifs <;> exact (Real.exp_pos _).le,
+      fun hj => (coreG_le hρ hap0 hap hb'0 hbp j (h2a j hj.le) (h2j j hj.le)).2⟩
+  -- Lemma 39's convex bounds on the stored states
+  obtain ⟨hc00, hc02⟩ := core0CM_nonneg p n hA3 (π' := corePiC m π (η₁ : ℝ))
+    (fun i => add_nonneg (mul_nonneg h2m.le (hπ0 i)) hη₁') hηM0' hb'0 hb'1 (hT0 0)
+    (mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg n)) hη₁') hη₂' (fun k i => ((Fk k i : ℚ) : ℝ))
+    (fun k => ((φF k : ℚ) : ℝ)) hφFr d'
+  obtain ⟨dm, hcm1, hcm2⟩ := coreECM_cert p n h hρ hn hA3 (T := coreTC pos b') (ηMq := ηMq) hηM0
+    (g := coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) b') (coreTCQ ρ pos bpB) (coreGQ ρ pos ap bpB) m hT0 hT
+    (fun j => (hg j).1) (fun j hj => (hg j).2 hj) hc00 hc02 sts hst0 hstep m le_rfl
+  set cm := coreBoundCM p n ((ηMq : ℚ) : ℝ) (η₁ : ℝ) (η₂ : ℝ) pos m a b π (fun k i => ((Fk k i : ℚ) : ℝ))
+    (fun k => ((φF k : ℚ) : ℝ)) d' with hcm
+  have dm' : Dom n cm.1 cm.2 (sts m) := dm
+  have hcm1' : 0 ≤ cm.1 := hcm1
+  have hcm2' : ∀ i, 0 ≤ cm.2 i := hcm2
+  have dψ : Dom n cm.1 (fun i => max (cm.2 i) 0) (sts m) :=
+    ⟨dm'.1, fun i hi => (max_eq_left (hcm2' i)).le.trans (dm'.2 i hi)⟩
+  -- `φ̄`, `ξ` and `π^φ`
+  set φb := logPhiBC (n * (ηx : ℝ)) pos E a b δ with hφbd
+  set ξ := logXi (n * (ηx : ℝ)) pos E a b δ with hξd
+  have hφb0 : 0 ≤ φb := le_max_of_le_right (by positivity)
+  have hξ0 : 0 ≤ ξ := logXi_nonneg hD0 pos E a b δ
+  have hsum0 : 0 ≤ ∑ i ∈ Ico 1 n, πx i := sum_nonneg fun i _ => hπx0 i
+  have hsumq : ∑ i ∈ Ico 1 n, πx i ≤ ∑ i ∈ Ico 1 n, ((πxq i : ℚ) : ℝ) :=
+    sum_le_sum fun i hi => hπx i (mem_Ico.mp hi).2
+  have hlq : φb + ∑ i ∈ Ico 1 n, πx i ≤ ((φbq + ∑ i ∈ Ico 1 n, πxq i : ℚ) : ℝ) := by
+    push_cast
+    linarith
+  obtain ⟨-, f2⟩ := GaddfC_le_mirror p n h hn (fun i _ => hπx0 i) hπx (add_nonneg hφb0 hsum0) hlq hφb0 hφb
+  obtain ⟨-, f0⟩ := GaddfC_sand p n (α := πx) (α' := πx) (fun i => Sand.refl (hπx0 i))
+    (Sand.refl (add_nonneg hφb0 hsum0)) (Sand.refl hφb0)
+  set πφ := GaddfPC p n πx (φb + ∑ i ∈ Ico 1 n, πx i) φb with hπφd
+  have hπφ : ∀ i < n, πφ i ≤ ((πφq i : ℚ) : ℝ) := fun i hi =>
+    ((f2 i).trans (Rat.cast_le.mpr (hρ _))).trans (Rat.cast_le.mpr (hπφq i hi))
+  -- step (4)
+  have hDq : (n : ℝ) * ((ηx : ℚ) : ℝ) ≤ (((n : ℚ) * ηx : ℚ) : ℝ) := by
+    push_cast
+    exact le_rfl
+  have d4 := logC4C_le p n h hρ hn hA3 hD0 hDq (le_refl ((ηp : ℚ) : ℝ)) (fun i => (f0 i).nonneg) hπφ
+    (fun i => le_max_right (cm.2 i) 0) hφb0 hφb (hT0 m) (hT m le_rfl) hcm1' hxs hcs hxd hξ0 hξ B (sts m) dψ
+  rw [hsa, hc4] at d4
+  obtain ⟨s4a, s4b⟩ := logC4_sand p n hA3 hD0 hηp' (fun i => Sand.refl ((f0 i).nonneg))
+    (fun i => Sand.refl (le_max_right (cm.2 i) 0)) (Sand.refl hφb0) (Sand.refl (hT0 m)) (Sand.refl hcm1') hE0 hδ0
+    b hξ0 B
+  set c4r := logCase4CM p n ((ηMq : ℚ) : ℝ) (η₁ : ℝ) (η₂ : ℝ) (ηx : ℝ) (ηp : ℝ)
+    E pos m a b δ π (fun k i => ((Fk k i : ℚ) : ℝ))
+    (fun k => ((φF k : ℚ) : ℝ)) d' πx B with hc4r
+  have d4' : Dom n c4r.1 c4r.2 c4 := d4
+  have hEc0 : 0 ≤ c4r.1 := s4a.nonneg'
+  have hχ0 : ∀ i, 0 ≤ c4r.2 i := fun i => (s4b i).nonneg'
+  have hC0 : 0 ≤ Real.exp E - 1 + c4r.1 := by
+    have := Real.one_le_exp hE0
+    linarith
+  have hCq : Real.exp E - 1 + c4r.1 ≤ ((cs + c4.1 : ℚ) : ℝ) := by
+    push_cast
+    linarith [d4'.1]
+  -- step (5) and the last ADD
+  have d5 := logPC_le p n h hρ hn hA3 hηc hχ0 d4'.2 hχM hχM0 hC0 hCq hCM hCM1 hEc0 d4'.1 F' hF'0 φ' hφ' q B
+  rw [hsH, hhh, hgg, hpp] at d5
+  exact ⟨logEnd_le p n h hn hA3 hπy hl pp d5, hCq, hπφ, fun i hi =>
+    (d4'.2 i hi).trans (Rat.cast_le.mpr (hχM i hi))⟩
+
 include h hρ in
 /-- The convex `𝓔` of a case from stored states: from a state `sts 0` above `(E_0, ψ_0)`, the squarings `sts j`, step
 (4)'s two pieces `sa` and `c4`, step (5)'s Horner's rule, `c ⊗ h` and `ADDF(c ⊗ h, 1)` on a shared `(χ^M, C^M)` above
@@ -356,91 +509,17 @@ theorem logBoundC_cert (hn : 1 ≤ n) (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η�
         (fun k => ((φ' k : ℚ) : ℝ)) q B ≤ ((logEndL uq n πyq lq pp : ℚ) : ℝ) ∧
       Real.exp E - 1 + (logCase4C p n (η₁ : ℝ) (η₂ : ℝ) (ηx : ℝ) (ηp : ℝ) E pos m a b δ π
         (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ)) d' πx B).1 ≤ ((cs + c4.1 : ℚ) : ℝ) := by
-  have hη₁' : (0 : ℝ) ≤ ((η₁ : ℚ) : ℝ) := by exact_mod_cast hη₁
-  have hη₂' : (0 : ℝ) ≤ ((η₂ : ℚ) : ℝ) := by exact_mod_cast hη₂
-  have hηx' : (0 : ℝ) ≤ ((ηx : ℚ) : ℝ) := by exact_mod_cast hηx
-  have hηp' : (0 : ℝ) ≤ ((ηp : ℚ) : ℝ) := by exact_mod_cast hηp
-  have hφFr : ∀ k, (0 : ℝ) ≤ ((φF k : ℚ) : ℝ) := fun k => by exact_mod_cast hφF k
-  have hD0 : (0 : ℝ) ≤ n * ((ηx : ℚ) : ℝ) := mul_nonneg (Nat.cast_nonneg n) hηx'
-  have h2m : (0 : ℝ) < (2 : ℝ) ^ (-(m : ℤ)) := by positivity
-  -- `b'`, `t̄_j` and `g_j`
-  set b' := coreBpC n m b (η₁ : ℝ) with hb'
-  have hb'0 : 0 ≤ b' := add_nonneg (mul_nonneg h2m.le hb0) (mul_nonneg (Nat.cast_nonneg n) hη₁')
-  have hbpB0 : (0 : ℚ) ≤ bpB := by exact_mod_cast hb'0.trans hbp
-  have hb'1 : b' < 1 := lt_of_le_of_lt hbp (by exact_mod_cast hbpl)
-  have h2j : ∀ j ≤ m, (2 : ℚ) ^ j * bpB ≤ 1 := fun j hj =>
-    (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) hj) hbpB0).trans hbp1
-  have h2a : ∀ j ≤ m, (2 : ℚ) ^ j * ap ≤ 1 := fun j hj =>
-    (mul_le_mul_of_nonneg_right (pow_le_pow_right₀ (by norm_num) hj) hap0).trans hap1
-  have hT0 : ∀ j, 0 ≤ coreTC pos b' j := fun j => by
-    have h2 : (0 : ℝ) ≤ 2 ^ j * b' := mul_nonneg (by positivity) hb'0
-    unfold coreTC
-    split_ifs
-    · linarith [Real.one_le_exp h2]
-    · exact h2
-  have hT : ∀ j ≤ m, coreTC pos b' j ≤ ((coreTCQ ρ pos bpB j : ℚ) : ℝ) := fun j hj =>
-    (coreTC_le hρ hb'0 hbp j (h2j j hj)).2
-  have hg : ∀ j, 0 ≤ coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) b' j ∧ (j < m →
-      coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) b' j ≤ ((coreGQ ρ pos ap bpB j : ℚ) : ℝ)) := fun j =>
-    ⟨by unfold coreG; split_ifs <;> exact (Real.exp_pos _).le,
-      fun hj => (coreG_le hρ hap0 hap hb'0 hbp j (h2a j hj.le) (h2j j hj.le)).2⟩
-  -- Lemma 39's convex bounds on the stored states
-  obtain ⟨hc00, hc02⟩ := core0C_nonneg p n hA3 (π' := corePiC m π (η₁ : ℝ))
-    (fun i => add_nonneg (mul_nonneg h2m.le (hπ0 i)) hη₁') hb'0 hb'1 (hT0 0)
-    (mul_nonneg (mul_nonneg zero_le_two (Nat.cast_nonneg n)) hη₁') hη₂' (fun k i => ((Fk k i : ℚ) : ℝ))
-    (fun k => ((φF k : ℚ) : ℝ)) hφFr d'
-  obtain ⟨dm, hcm1, hcm2⟩ := coreEC_cert p n h hρ hn hA3 (T := coreTC pos b')
-    (g := coreG pos ((2 : ℝ) ^ (-(m : ℤ)) * a) b') (coreTCQ ρ pos bpB) (coreGQ ρ pos ap bpB) m hT0 hT
-    (fun j => (hg j).1) (fun j hj => (hg j).2 hj) hc00 hc02 sts hst0 hstep m le_rfl
-  set cm := coreBoundC p n (η₁ : ℝ) (η₂ : ℝ) pos m a b π (fun k i => ((Fk k i : ℚ) : ℝ))
-    (fun k => ((φF k : ℚ) : ℝ)) d' with hcm
-  have dm' : Dom n cm.1 cm.2 (sts m) := dm
-  have hcm1' : 0 ≤ cm.1 := hcm1
-  have hcm2' : ∀ i, 0 ≤ cm.2 i := hcm2
-  have dψ : Dom n cm.1 (fun i => max (cm.2 i) 0) (sts m) :=
-    ⟨dm'.1, fun i hi => (max_eq_left (hcm2' i)).le.trans (dm'.2 i hi)⟩
-  -- `φ̄`, `ξ` and `π^φ`
-  set φb := logPhiBC (n * (ηx : ℝ)) pos E a b δ with hφbd
-  set ξ := logXi (n * (ηx : ℝ)) pos E a b δ with hξd
-  have hφb0 : 0 ≤ φb := le_max_of_le_right (by positivity)
-  have hξ0 : 0 ≤ ξ := logXi_nonneg hD0 pos E a b δ
-  have hsum0 : 0 ≤ ∑ i ∈ Ico 1 n, πx i := sum_nonneg fun i _ => hπx0 i
-  have hsumq : ∑ i ∈ Ico 1 n, πx i ≤ ∑ i ∈ Ico 1 n, ((πxq i : ℚ) : ℝ) :=
-    sum_le_sum fun i hi => hπx i (mem_Ico.mp hi).2
-  have hlq : φb + ∑ i ∈ Ico 1 n, πx i ≤ ((φbq + ∑ i ∈ Ico 1 n, πxq i : ℚ) : ℝ) := by
-    push_cast
-    linarith
-  obtain ⟨-, f2⟩ := GaddfC_le_mirror p n h hn (fun i _ => hπx0 i) hπx (add_nonneg hφb0 hsum0) hlq hφb0 hφb
-  obtain ⟨-, f0⟩ := GaddfC_sand p n (α := πx) (α' := πx) (fun i => Sand.refl (hπx0 i))
-    (Sand.refl (add_nonneg hφb0 hsum0)) (Sand.refl hφb0)
-  set πφ := GaddfPC p n πx (φb + ∑ i ∈ Ico 1 n, πx i) φb with hπφd
-  have hπφ : ∀ i < n, πφ i ≤ ((πφq i : ℚ) : ℝ) := fun i hi =>
-    ((f2 i).trans (Rat.cast_le.mpr (hρ _))).trans (Rat.cast_le.mpr (hπφq i hi))
-  -- step (4)
-  have hDq : (n : ℝ) * ((ηx : ℚ) : ℝ) ≤ (((n : ℚ) * ηx : ℚ) : ℝ) := by
-    push_cast
-    exact le_rfl
-  have d4 := logC4C_le p n h hρ hn hA3 hD0 hDq (le_refl ((ηp : ℚ) : ℝ)) (fun i => (f0 i).nonneg) hπφ
-    (fun i => le_max_right (cm.2 i) 0) hφb0 hφb (hT0 m) (hT m le_rfl) hcm1' hxs hcs hxd hξ0 hξ B (sts m) dψ
-  rw [hsa, hc4] at d4
-  obtain ⟨s4a, s4b⟩ := logC4_sand p n hA3 hD0 hηp' (fun i => Sand.refl ((f0 i).nonneg))
-    (fun i => Sand.refl (le_max_right (cm.2 i) 0)) (Sand.refl hφb0) (Sand.refl (hT0 m)) (Sand.refl hcm1') hE0 hδ0
-    b hξ0 B
-  set c4r := logCase4C p n (η₁ : ℝ) (η₂ : ℝ) (ηx : ℝ) (ηp : ℝ) E pos m a b δ π (fun k i => ((Fk k i : ℚ) : ℝ))
-    (fun k => ((φF k : ℚ) : ℝ)) d' πx B with hc4r
-  have d4' : Dom n c4r.1 c4r.2 c4 := d4
-  have hEc0 : 0 ≤ c4r.1 := s4a.nonneg'
-  have hχ0 : ∀ i, 0 ≤ c4r.2 i := fun i => (s4b i).nonneg'
-  have hC0 : 0 ≤ Real.exp E - 1 + c4r.1 := by
-    have := Real.one_le_exp hE0
-    linarith
-  have hCq : Real.exp E - 1 + c4r.1 ≤ ((cs + c4.1 : ℚ) : ℝ) := by
-    push_cast
-    linarith [d4'.1]
-  -- step (5) and the last ADD
-  have d5 := logPC_le p n h hρ hn hA3 hηc hχ0 d4'.2 hχM hχM0 hC0 hCq hCM hCM1 hEc0 d4'.1 F' hF'0 φ' hφ' q B
-  rw [hsH, hhh, hgg, hpp] at d5
-  exact ⟨logEnd_le p n h hn hA3 hπy hl pp d5, hCq⟩
+  have h0' : Dom n (core0CM p n ((0 : ℚ) : ℝ) (coreTC pos (coreBpC n m b (η₁ : ℝ)) 0) (2 * n * (η₁ : ℝ)) (η₂ : ℝ)
+      (corePiC m π (η₁ : ℝ)) (coreBpC n m b (η₁ : ℝ)) (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ))
+      d').1 (core0CM p n ((0 : ℚ) : ℝ) (coreTC pos (coreBpC n m b (η₁ : ℝ)) 0) (2 * n * (η₁ : ℝ)) (η₂ : ℝ)
+      (corePiC m π (η₁ : ℝ)) (coreBpC n m b (η₁ : ℝ)) (fun k i => ((Fk k i : ℚ) : ℝ)) (fun k => ((φF k : ℚ) : ℝ))
+      d').2 (sts 0) := by
+    rw [Rat.cast_zero, core0CM_zero]; exact hst0
+  have hM := logBoundCM_cert p n h hρ hn hA3 0 le_rfl hη₁ hη₂ hηx hηp hηc hl hE0 hπy pos m hb0 hδ0 hap0 hap hbp hbpl
+    hbp1 hap1 hπ0 Fk φF hφF d' sts h0' (fun j hj => by rw [expSqLCM_zero]; exact hstep j hj) hπx0 hπx hφb hπφq hxs hcs
+    hxd hξ B sa hsa c4 hc4 F' hF'0 φ' hφ' q hχM0 hχM hCM hCM1 sH hsH hh hhh gg hgg pp hpp
+  simp only [Rat.cast_zero, logBoundCM_zero, logCase4CM_zero] at hM
+  exact ⟨hM.1, hM.2.1⟩
 
 end Bounds
 

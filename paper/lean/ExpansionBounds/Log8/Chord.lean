@@ -1,14 +1,15 @@
 import ExpansionBounds.Log8.Args
 import ExpansionBounds.LogChord
+import ExpansionBounds.MulWithinB
 
 /-!
 # Theorem 42 at `n = 8` and `p = 53`: a case on its interval of `ℓ`
 
 `log8_chord`: for a run of `LOG_{8,6,43,4}` in a case whose `|ln x|` lies in `[ℓ₁, ℓ₂]`, the kernel's checks at
 the two ends give `|y - ln x| ≤ 9.926u^8|ln x|`, plus `2^{-509}` where the checks are those of an interval from
-`ℓ = 0`. It is `thm42_chord` with the start's bound `log8E`, `π^y` and `π^x` of the paper, the case's `b`, `δ` and
-`π` any functions of `ℓ` in the class `Cvx` that are within the rational bounds of `Log8Leaf` at the ends, and
-`log8_eval` at each end.
+`ℓ = 0`. It is `thm42_chordM` with binary64's MUL (`mulB8`, within `G_MUL` up to `η_M = 2^{-1050}`), the start's
+bound `log8E`, `π^y` and `π^x` of the paper, the case's `b`, `δ` and `π` any functions of `ℓ` in the class `Cvx`
+that are within the rational bounds of `Log8Leaf` at the ends, and `log8_eval` at each end.
 -/
 
 namespace ExpansionBounds
@@ -17,11 +18,25 @@ open Finset Set
 
 variable [Prec_gt_0 (53 : ℤ)]
 
+/-- binary64's MUL at `n = 8`: its products and fused multiply-adds rounded with subnormals -/
+noncomputable abbrev mulB8 : (ℕ → ℝ) → (ℕ → ℝ) → List ℝ := mulOpB 53 (-1074) 8
+
+/-- binary64's MUL at `n = 8` is within `G_MUL` up to `η_M = 2^{-1050}` -/
+theorem mulB8_within : MulWithin 53 8 mulB8 ((exp8EtaM : ℚ) : ℝ) := by
+  have hu : ((red8U : ℚ) : ℝ) = u (53 : ℤ) := by unfold red8U; exact u_53_rat 53 rfl
+  have hu53 : u (53 : ℤ) = 1 / 9007199254740992 := by rw [← hu]; unfold red8U; norm_num
+  have hηMc : ((exp8EtaM : ℚ) : ℝ) = 1 / 2 ^ 1050 := by unfold exp8EtaM; push_cast; rfl
+  refine (mulOpB_within 53 (-1074) 8 (by norm_num) (by norm_num) (by rw [hu53]; norm_num) ?_
+    (by rw [hu53]; norm_num)).mono 53 8 (by rw [hηMc]; exact etaM_8)
+  simp only [us, hu53]
+  norm_num
+
 /-- Theorem 42 (`thm:log`) at `n = 8` for a case on an interval `[ℓ₁, ℓ₂]` of `|ln x|`, from the kernel's checks at
 its ends: the start within `E(|ln x|)` of `ln x`, the case's `b`, `δ` and `π` nonnegative, nondecreasing, convex
 functions of `ℓ` that bound the run's `|r|`, `|r - r_e|` and `|r_i|` at `ℓ = |ln x|` and lie below the checks'
 rational bounds at the ends, and a state above step (3)'s at each end: `|y - ln x| ≤ 9.926u^8|ln x|`, plus
-`2^{-509}` for the checks of an interval from zero -/
+`2^{-509}` for the checks of an interval from zero. Every MUL is binary64's, and the exponents of the scaled
+products are at most zero: `e_t ≤ 0`, and `e_φ`, `e_c ≤ 0` where the parts of `φ`, `c` sum to at most 1 -/
 theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 ((exp8Eta1 m : ℚ) : ℝ) S₁)
     (hS₂ : Scl 53 ((exp8Eta : ℚ) : ℝ) S₂) (hSx : Scl 53 ((2 * exp8Eta : ℚ) : ℝ) Sx)
     (hSp : Scl 53 ((2 * exp8Eta : ℚ) : ℝ) Sp) (hSc : Scl 53 ((exp8Eta : ℚ) : ℝ) Sc) (x : ℕ → ℝ)
@@ -40,18 +55,20 @@ theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 
     (hb : |∑ i ∈ range 8, r i| ≤ b |Real.log (∑ i ∈ range 8, x i)|)
     (hπ : ∀ i < 8, |r i| ≤ π |Real.log (∑ i ∈ range 8, x i)| i) (pos : Bool)
     (hsgn : if pos then 0 ≤ ∑ i ∈ range 8, r i else ∑ i ∈ range 8, r i ≤ 0) (e : ℤ)
-    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (d' : ℕ) (hd : 1 ≤ d')
+    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (hem : e ≤ m) (d' : ℕ) (hd : 1 ≤ d')
     (hF : ∀ k, ∀ i < 8, F 53 ((exp8F k i : ℚ) : ℝ))
     (hφF : ∀ k, |∑ i ∈ range 8, ((exp8F k i : ℚ) : ℝ) - invF k| ≤ ((exp8Phi k : ℚ) : ℝ))
     (hπx : ∀ i < 8, |Sx ((2 : ℝ) ^ k * x i)| ≤ logPiX 8 (2 * u 53) ((2 * exp8Eta : ℚ) : ℝ)
       (logXi ((8 : ℕ) * ((2 * exp8Eta : ℚ) : ℝ)) pos (log8E |Real.log (∑ i ∈ range 8, x i)|) ((a : ℚ) : ℝ)
         (b |Real.log (∑ i ∈ range 8, x i)|) (δ |Real.log (∑ i ∈ range 8, x i)|)) i)
     (hSx0 : 1 / 2 ≤ (2 : ℝ) ^ k * x 0 → (2 : ℝ) ^ k * x 0 ≤ 2 → Sx ((2 : ℝ) ^ k * x 0) = (2 : ℝ) ^ k * x 0)
-    (eφ et ec : ℤ)
+    (eφ et ec : ℤ) (heφ : ∑ i ∈ range 8, |logPhi 53 8 Sx k x i| ≤ 1 → eφ ≤ 0) (het : et ≤ 0)
+    (hec : ∑ i ∈ range 8, |logCG 53 8 (smulOpM mulB8 id eφ) Sp 436 eφ et (logPhi 53 8 Sx k x)
+      (expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') i| ≤ 1 → ec ≤ 0)
     (hUφ : ∑ i ∈ range 8, |logPhi 53 8 Sx k x i| < (2 : ℝ) ^ (eφ + 1))
-    (hUt : ∑ i ∈ range 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| < (2 : ℝ) ^ (et + 1))
-    (hUc : ∑ i ∈ range 8, |logC 53 8 Sp 436 eφ et (logPhi 53 8 Sx k x)
-      (expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') i| < (2 : ℝ) ^ (ec + 1))
+    (hUt : ∑ i ∈ range 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| < (2 : ℝ) ^ (et + 1))
+    (hUc : ∑ i ∈ range 8, |logCG 53 8 (smulOpM mulB8 id eφ) Sp 436 eφ et (logPhi 53 8 Sx k x)
+      (expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') i| < (2 : ℝ) ^ (ec + 1))
     (hF' : ∀ k, ∀ i < 8, F 53 ((log8F k i : ℚ) : ℝ))
     (hφ' : ∀ k, |∑ i ∈ range 8, ((log8F k i : ℚ) : ℝ) - logFe k| ≤ ((log8Phi k : ℚ) : ℝ))
     (hsh : Log8Shared) {k0 zero : Bool}
@@ -60,11 +77,11 @@ theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 
     (leaf₁ : Log8Leaf k0 pos m a b₁ δ₁ l₁ bT₁ pq₁ xi₁ xs₁ cs₁ xd₁ ph₁) (hb₁ : b ((l₁ : ℚ) : ℝ) ≤ ((b₁ : ℚ) : ℝ))
     (hδ₁ : δ ((l₁ : ℚ) : ℝ) ≤ ((δ₁ : ℚ) : ℝ)) (t₁ : ℚ × List ℚ)
     (ht₁ : Dom 8
-      (core0C 53 8 (coreTC pos (coreBpC 8 m (b ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
+      (core0CM 53 8 ((exp8EtaM : ℚ) : ℝ) (coreTC pos (coreBpC 8 m (b ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
         (2 * (8 : ℕ) * ((exp8Eta1 m : ℚ) : ℝ)) ((exp8Eta : ℚ) : ℝ)
         (corePiC m (π ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) (coreBpC 8 m (b ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ))
         (fun k i => ((exp8F k i : ℚ) : ℝ)) (fun k => ((exp8Phi k : ℚ) : ℝ)) d').1
-      (core0C 53 8 (coreTC pos (coreBpC 8 m (b ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
+      (core0CM 53 8 ((exp8EtaM : ℚ) : ℝ) (coreTC pos (coreBpC 8 m (b ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
         (2 * (8 : ℕ) * ((exp8Eta1 m : ℚ) : ℝ)) ((exp8Eta : ℚ) : ℝ)
         (corePiC m (π ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) (coreBpC 8 m (b ((l₁ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ))
         (fun k i => ((exp8F k i : ℚ) : ℝ)) (fun k => ((exp8Phi k : ℚ) : ℝ)) d').2 t₁)
@@ -76,11 +93,11 @@ theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 
     (leaf₂ : Log8Leaf k0 pos m a b₂ δ₂ l₂ bT₂ pq₂ xi₂ xs₂ cs₂ xd₂ ph₂) (hb₂ : b ((l₂ : ℚ) : ℝ) ≤ ((b₂ : ℚ) : ℝ))
     (hδ₂ : δ ((l₂ : ℚ) : ℝ) ≤ ((δ₂ : ℚ) : ℝ)) (t₂ : ℚ × List ℚ)
     (ht₂ : Dom 8
-      (core0C 53 8 (coreTC pos (coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
+      (core0CM 53 8 ((exp8EtaM : ℚ) : ℝ) (coreTC pos (coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
         (2 * (8 : ℕ) * ((exp8Eta1 m : ℚ) : ℝ)) ((exp8Eta : ℚ) : ℝ)
         (corePiC m (π ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) (coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ))
         (fun k i => ((exp8F k i : ℚ) : ℝ)) (fun k => ((exp8Phi k : ℚ) : ℝ)) d').1
-      (core0C 53 8 (coreTC pos (coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
+      (core0CM 53 8 ((exp8EtaM : ℚ) : ℝ) (coreTC pos (coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) 0)
         (2 * (8 : ℕ) * ((exp8Eta1 m : ℚ) : ℝ)) ((exp8Eta : ℚ) : ℝ)
         (corePiC m (π ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ)) (coreBpC 8 m (b ((l₂ : ℚ) : ℝ)) ((exp8Eta1 m : ℚ) : ℝ))
         (fun k i => ((exp8F k i : ℚ) : ℝ)) (fun k => ((exp8Phi k : ℚ) : ℝ)) d').2 t₂)
@@ -88,7 +105,7 @@ theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 
     (hA₂ : log8C4a pos m b₂ δ₂ l₂ xi₂ xs₂ ph₂ sm₂ = sa₂) {c4₂ : ℚ × List ℚ}
     (hB₂ : log8C4b pos m b₂ xi₂ cs₂ xd₂ ph₂ sm₂ sa₂ = c4₂) (hend₂ : Log8End zero l₂ cs₂ c4₂)
     (hc : b₂ + log8Eq l₂ + δ₂ ≤ 3 / 5) :
-    |(logOp 53 8 Sx Sp Sc y0 x k (expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') 436 eφ et ec
+    |(logOpM 53 8 mulB8 Sx Sp Sc y0 x k (expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') 436 eφ et ec
         (fun k i => ((log8F k i : ℚ) : ℝ)) 4).sum - Real.log (∑ i ∈ range 8, x i)| ≤
       (if zero then (1 : ℝ) / 2 ^ 509 else 0) + 9926 / 1000 * u 53 ^ 8 * |Real.log (∑ i ∈ range 8, x i)| := by
   have hu : ((red8U : ℚ) : ℝ) = u (53 : ℤ) := by unfold red8U; exact u_53_rat 53 rfl
@@ -113,10 +130,10 @@ theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 
   have hπxc := fun i => logPiX_cvx 8 hs (by rw [hu53]; norm_num : (0 : ℝ) ≤ 2 * u 53)
     (by rw [hu53]; norm_num : 2 * (2 * u 53) < 1) hη2 hξc i
   -- the two ends
-  obtain ⟨e₁, -⟩ := log8_eval k0 pos m d' leaf₁ hsh (le_refl ((a : ℚ) : ℝ)) (hbc.nonneg _ m₁) hb₁
+  obtain ⟨e₁, -, -, -⟩ := log8_eval k0 pos m d' leaf₁ hsh (le_refl ((a : ℚ) : ℝ)) (hbc.nonneg _ m₁) hb₁
     (hδc.nonneg _ m₁) hδ₁ (log8E_nonneg hl₁) (log8E_le l₁) (fun i => (hπc i).nonneg _ m₁)
     (fun i _ => log8PiY_le l₁ i) t₁ ht₁ hsq₁ hA₁ hB₁ hend₁
-  obtain ⟨e₂, hC⟩ := log8_eval k0 pos m d' leaf₂ hsh (le_refl ((a : ℚ) : ℝ)) (hbc.nonneg _ m₂) hb₂
+  obtain ⟨e₂, hC, hφs₂, hχs₂⟩ := log8_eval k0 pos m d' leaf₂ hsh (le_refl ((a : ℚ) : ℝ)) (hbc.nonneg _ m₂) hb₂
     (hδc.nonneg _ m₂) hδ₂ (log8E_nonneg (hl₁.trans h12)) (log8E_le l₂) (fun i => (hπc i).nonneg _ m₂)
     (fun i _ => log8PiY_le l₂ i) t₂ ht₂ hsq₂ hA₂ hB₂ hend₂
   have hcast : ∀ l : ℚ, ((((if zero then 1 / 2 ^ 509 else 0) + 9926 / 1000 * red8U ^ 8 * l : ℚ)) : ℝ) =
@@ -170,10 +187,15 @@ theorem log8_chord {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 
     have h2 := (Rat.cast_le (K := ℝ)).mpr hc
     push_cast at h2
     linarith
-  exact thm42_chord 53 8 (by norm_num) (by norm_num) hA3 hS₁ hS₂ hSx hSp hSc x hx hX0 2 (by norm_num)
-    (by rw [hu53]; norm_num) hH y0 hy0 hl₁ hl hEc hbc hδc hπyc hπc hπxc hπy hE r hr k hδ ((a : ℚ) : ℝ) ha hb hc' hπ
-    pos hsgn e hU m d' hd hbd hb2 (fun k i => ((exp8F k i : ℚ) : ℝ)) hF (fun k => ((exp8Phi k : ℚ) : ℝ)) hφF hπx
-    hSx0 436 eφ et ec hUφ hUt hUc (fun k i => ((log8F k i : ℚ) : ℝ)) hF' (fun k => ((log8Phi k : ℚ) : ℝ)) hφ' 4
+  have hηM0 : (0 : ℝ) ≤ ((exp8EtaM : ℚ) : ℝ) := by
+    have : (0 : ℚ) ≤ exp8EtaM := by unfold exp8EtaM; positivity
+    exact_mod_cast this
+  exact thm42_chordM 53 8 (by norm_num) (by norm_num) hA3 mulB8_within hηM0 hS₁ hS₂ hSx hSp hSc x hx hX0 2
+    (by norm_num) (by rw [hu53]; norm_num) hH y0 hy0 hl₁ hl hEc hbc hδc hπyc hπc hπxc hπy hE r hr k hδ ((a : ℚ) : ℝ)
+    ha hb hc' hπ pos hsgn e hU m d' (fun _ => hem) hd hbd hb2 (fun k i => ((exp8F k i : ℚ) : ℝ)) hF
+    (fun k => ((exp8Phi k : ℚ) : ℝ)) hφF hπx hSx0 436 eφ et ec (fun _ => heφ) (fun _ => het) (fun _ => hec)
+    (fun _ => hφs₂)
+    (fun _ => hχs₂) hUφ hUt hUc (fun k i => ((log8F k i : ℚ) : ℝ)) hF' (fun k => ((log8Phi k : ℚ) : ℝ)) hφ' 4
     (by norm_num) hC e₁ e₂
 
 end ExpansionBounds

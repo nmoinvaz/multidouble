@@ -73,7 +73,7 @@ theorem log8_k0 {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 ((e
     (ha : ((a : ℚ) : ℝ) ≤ |∑ i ∈ range 8, r i|)
     (hb : |∑ i ∈ range 8, r i| ≤ b |Real.log (∑ i ∈ range 8, x i)|) (pos : Bool)
     (hsgn : if pos then 0 ≤ ∑ i ∈ range 8, r i else ∑ i ∈ range 8, r i ≤ 0) (e : ℤ)
-    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (d' : ℕ) (hd : 1 ≤ d')
+    (hU : ∑ i ∈ range 8, |r i| < (2 : ℝ) ^ (e + 1)) (hem : e ≤ m) (d' : ℕ) (hd : 1 ≤ d')
     (hF : ∀ k, ∀ i < 8, F 53 ((exp8F k i : ℚ) : ℝ))
     (hφF : ∀ k, |∑ i ∈ range 8, ((exp8F k i : ℚ) : ℝ) - invF k| ≤ ((exp8Phi k : ℚ) : ℝ))
     (hπx : ∀ i < 8, |Sx ((2 : ℝ) ^ (0 : ℤ) * x i)| ≤ logPiX 8 (2 * u 53) ((2 * exp8Eta : ℚ) : ℝ)
@@ -81,16 +81,19 @@ theorem log8_k0 {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 ((e
         (b |Real.log (∑ i ∈ range 8, x i)|) 0) i)
     (hSx0 : 1 / 2 ≤ (2 : ℝ) ^ (0 : ℤ) * x 0 → (2 : ℝ) ^ (0 : ℤ) * x 0 ≤ 2 →
       Sx ((2 : ℝ) ^ (0 : ℤ) * x 0) = (2 : ℝ) ^ (0 : ℤ) * x 0) (eφ et ec : ℤ)
+    (heφ : ∑ i ∈ range 8, |logPhi 53 8 Sx 0 x i| ≤ 1 → eφ ≤ 0) (het : et ≤ 0)
+    (hec : ∑ i ∈ range 8, |logCG 53 8 (smulOpM mulB8 id eφ) Sp 436 eφ et (logPhi 53 8 Sx 0 x)
+      (expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') i| ≤ 1 → ec ≤ 0)
     (hUφ : ∑ i ∈ range 8, |logPhi 53 8 Sx 0 x i| < (2 : ℝ) ^ (eφ + 1))
-    (hUt : ∑ i ∈ range 8, |expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| < (2 : ℝ) ^ (et + 1))
-    (hUc : ∑ i ∈ range 8, |logC 53 8 Sp 436 eφ et (logPhi 53 8 Sx 0 x)
-      (expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') i| < (2 : ℝ) ^ (ec + 1))
+    (hUt : ∑ i ∈ range 8, |expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d' i| < (2 : ℝ) ^ (et + 1))
+    (hUc : ∑ i ∈ range 8, |logCG 53 8 (smulOpM mulB8 id eφ) Sp 436 eφ et (logPhi 53 8 Sx 0 x)
+      (expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') i| < (2 : ℝ) ^ (ec + 1))
     (hF' : ∀ k, ∀ i < 8, F 53 ((log8F k i : ℚ) : ℝ))
     (hφ' : ∀ k, |∑ i ∈ range 8, ((log8F k i : ℚ) : ℝ) - logFe k| ≤ ((log8Phi k : ℚ) : ℝ))
     (hsh : Log8Shared) {zero : Bool} {b₁ b₂ : ℚ} (ev₁ : Log8Eval true pos m d' a l₁ zero b₁ 0)
     (ev₂ : Log8Eval true pos m d' a l₂ zero b₂ 0) (hb₁ : b ((l₁ : ℚ) : ℝ) ≤ ((b₁ : ℚ) : ℝ))
     (hb₂ : b ((l₂ : ℚ) : ℝ) ≤ ((b₂ : ℚ) : ℝ)) (hc : b₂ + log8Eq l₂ ≤ 3 / 5) :
-    |(logOp 53 8 Sx Sp Sc y0 x 0 (expCore 53 8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') 436 eφ et ec
+    |(logOpM 53 8 mulB8 Sx Sp Sc y0 x 0 (expCoreM 53 8 mulB8 S₁ S₂ e m r (fun k i => ((exp8F k i : ℚ) : ℝ)) d') 436 eφ et ec
         (fun k i => ((log8F k i : ℚ) : ℝ)) 4).sum - Real.log (∑ i ∈ range 8, x i)| ≤
       (if zero then (1 : ℝ) / 2 ^ 509 else 0) + 9926 / 1000 * u 53 ^ 8 * |Real.log (∑ i ∈ range 8, x i)| := by
   have hu : ((red8U : ℚ) : ℝ) = u (53 : ℤ) := by unfold red8U; exact u_53_rat 53 rfl
@@ -111,7 +114,7 @@ theorem log8_k0 {m : ℕ} {S₁ S₂ Sx Sp Sc : ℝ → ℝ} (hS₁ : Scl 53 ((e
     exact hπy i hi
   exact log8_chord_case hS₁ hS₂ hSx hSp hSc x hx hX0 hH y0 hy0 h0 hl hbc (Cvx.const hs (le_refl (0 : ℝ)))
     (fun i => logPiY_cvx 53 hs hpos (by rw [hu53]; norm_num) he0' he1' i) hπy hE r hr 0 hδ a ha hb hπ pos hsgn e
-    hU d' hd hF hφF hπx hSx0 eφ et ec hUφ hUt hUc hF' hφ' hsh ev₁ ev₂ hb₁ (by simp)
+    hU hem d' hd hF hφF hπx hSx0 eφ et ec heφ het hec hUφ hUt hUc hF' hφ' hsh ev₁ ev₂ hb₁ (by simp)
     (fun i _ => by simpa using log8PiY_le l₁ i) hb₂ (by simp) (fun i _ => by simpa using log8PiY_le l₂ i)
     (by simpa using hc)
 

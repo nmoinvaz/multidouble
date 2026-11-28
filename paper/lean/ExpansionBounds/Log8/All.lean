@@ -56,12 +56,7 @@ theorem log8_h0_hm : Log8Head false 5 43 log8_h0_pq log8_h0_bp (dySt log8_h0_tm)
 theorem log8_g0zp0e0_sq :
     log8SqRun true 5 log8_g0zp0e0_v.1 log8_g0zp0e0_v.2.1 5 (dySt log8_h0_tp) =
       dySt log8_g0zp0e0_s5 := by
-  show log8Sq true 5 log8_g0zp0e0_v.1 log8_g0zp0e0_v.2.1 4
-      (log8Sq true 5 log8_g0zp0e0_v.1 log8_g0zp0e0_v.2.1 3
-      (log8Sq true 5 log8_g0zp0e0_v.1 log8_g0zp0e0_v.2.1 2
-      (log8Sq true 5 log8_g0zp0e0_v.1 log8_g0zp0e0_v.2.1 1
-      (log8Sq true 5 log8_g0zp0e0_v.1 log8_g0zp0e0_v.2.1 0
-      (dySt log8_h0_tp))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0zp0e0_q0_2, log8_g0zp0e0_q2_4, log8_g0zp0e0_q4_5]
 
 theorem log8_g0zp0e0_ev :
@@ -71,12 +66,7 @@ theorem log8_g0zp0e0_ev :
 theorem log8_g0zp0e1_sq :
     log8SqRun true 5 log8_g0zp0e1_v.1 log8_g0zp0e1_v.2.1 5 (dySt log8_h0_tp) =
       dySt log8_g0zp0e1_s5 := by
-  show log8Sq true 5 log8_g0zp0e1_v.1 log8_g0zp0e1_v.2.1 4
-      (log8Sq true 5 log8_g0zp0e1_v.1 log8_g0zp0e1_v.2.1 3
-      (log8Sq true 5 log8_g0zp0e1_v.1 log8_g0zp0e1_v.2.1 2
-      (log8Sq true 5 log8_g0zp0e1_v.1 log8_g0zp0e1_v.2.1 1
-      (log8Sq true 5 log8_g0zp0e1_v.1 log8_g0zp0e1_v.2.1 0
-      (dySt log8_h0_tp))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0zp0e1_q0_2, log8_g0zp0e1_q2_4, log8_g0zp0e1_q4_5]
 
 theorem log8_g0zp0e1_ev :
@@ -86,12 +76,7 @@ theorem log8_g0zp0e1_ev :
 theorem log8_g0np0e0_sq :
     log8SqRun true 5 log8_g0np0e0_v.1 log8_g0np0e0_v.2.1 5 (dySt log8_h0_tp) =
       dySt log8_g0np0e0_s5 := by
-  show log8Sq true 5 log8_g0np0e0_v.1 log8_g0np0e0_v.2.1 4
-      (log8Sq true 5 log8_g0np0e0_v.1 log8_g0np0e0_v.2.1 3
-      (log8Sq true 5 log8_g0np0e0_v.1 log8_g0np0e0_v.2.1 2
-      (log8Sq true 5 log8_g0np0e0_v.1 log8_g0np0e0_v.2.1 1
-      (log8Sq true 5 log8_g0np0e0_v.1 log8_g0np0e0_v.2.1 0
-      (dySt log8_h0_tp))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0np0e0_q0_2, log8_g0np0e0_q2_4, log8_g0np0e0_q4_5]
 
 theorem log8_g0np0e0_ev :
@@ -101,12 +86,7 @@ theorem log8_g0np0e0_ev :
 theorem log8_g0np0e1_sq :
     log8SqRun true 5 log8_g0np0e1_v.1 log8_g0np0e1_v.2.1 5 (dySt log8_h0_tp) =
       dySt log8_g0np0e1_s5 := by
-  show log8Sq true 5 log8_g0np0e1_v.1 log8_g0np0e1_v.2.1 4
-      (log8Sq true 5 log8_g0np0e1_v.1 log8_g0np0e1_v.2.1 3
-      (log8Sq true 5 log8_g0np0e1_v.1 log8_g0np0e1_v.2.1 2
-      (log8Sq true 5 log8_g0np0e1_v.1 log8_g0np0e1_v.2.1 1
-      (log8Sq true 5 log8_g0np0e1_v.1 log8_g0np0e1_v.2.1 0
-      (dySt log8_h0_tp))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0np0e1_q0_2, log8_g0np0e1_q2_4, log8_g0np0e1_q4_5]
 
 theorem log8_g0np0e1_ev :
@@ -116,12 +96,7 @@ theorem log8_g0np0e1_ev :
 theorem log8_g0zm0e0_sq :
     log8SqRun false 5 log8_g0zm0e0_v.1 log8_g0zm0e0_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0zm0e0_s5 := by
-  show log8Sq false 5 log8_g0zm0e0_v.1 log8_g0zm0e0_v.2.1 4
-      (log8Sq false 5 log8_g0zm0e0_v.1 log8_g0zm0e0_v.2.1 3
-      (log8Sq false 5 log8_g0zm0e0_v.1 log8_g0zm0e0_v.2.1 2
-      (log8Sq false 5 log8_g0zm0e0_v.1 log8_g0zm0e0_v.2.1 1
-      (log8Sq false 5 log8_g0zm0e0_v.1 log8_g0zm0e0_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0zm0e0_q0_2, log8_g0zm0e0_q2_4, log8_g0zm0e0_q4_5]
 
 theorem log8_g0zm0e0_ev :
@@ -131,12 +106,7 @@ theorem log8_g0zm0e0_ev :
 theorem log8_g0zm0e1_sq :
     log8SqRun false 5 log8_g0zm0e1_v.1 log8_g0zm0e1_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0zm0e1_s5 := by
-  show log8Sq false 5 log8_g0zm0e1_v.1 log8_g0zm0e1_v.2.1 4
-      (log8Sq false 5 log8_g0zm0e1_v.1 log8_g0zm0e1_v.2.1 3
-      (log8Sq false 5 log8_g0zm0e1_v.1 log8_g0zm0e1_v.2.1 2
-      (log8Sq false 5 log8_g0zm0e1_v.1 log8_g0zm0e1_v.2.1 1
-      (log8Sq false 5 log8_g0zm0e1_v.1 log8_g0zm0e1_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0zm0e1_q0_2, log8_g0zm0e1_q2_4, log8_g0zm0e1_q4_5]
 
 theorem log8_g0zm0e1_ev :
@@ -146,12 +116,7 @@ theorem log8_g0zm0e1_ev :
 theorem log8_g0nm0e0_sq :
     log8SqRun false 5 log8_g0nm0e0_v.1 log8_g0nm0e0_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm0e0_s5 := by
-  show log8Sq false 5 log8_g0nm0e0_v.1 log8_g0nm0e0_v.2.1 4
-      (log8Sq false 5 log8_g0nm0e0_v.1 log8_g0nm0e0_v.2.1 3
-      (log8Sq false 5 log8_g0nm0e0_v.1 log8_g0nm0e0_v.2.1 2
-      (log8Sq false 5 log8_g0nm0e0_v.1 log8_g0nm0e0_v.2.1 1
-      (log8Sq false 5 log8_g0nm0e0_v.1 log8_g0nm0e0_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm0e0_q0_2, log8_g0nm0e0_q2_4, log8_g0nm0e0_q4_5]
 
 theorem log8_g0nm0e0_ev :
@@ -161,12 +126,7 @@ theorem log8_g0nm0e0_ev :
 theorem log8_g0nm0e1_sq :
     log8SqRun false 5 log8_g0nm0e1_v.1 log8_g0nm0e1_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm0e1_s5 := by
-  show log8Sq false 5 log8_g0nm0e1_v.1 log8_g0nm0e1_v.2.1 4
-      (log8Sq false 5 log8_g0nm0e1_v.1 log8_g0nm0e1_v.2.1 3
-      (log8Sq false 5 log8_g0nm0e1_v.1 log8_g0nm0e1_v.2.1 2
-      (log8Sq false 5 log8_g0nm0e1_v.1 log8_g0nm0e1_v.2.1 1
-      (log8Sq false 5 log8_g0nm0e1_v.1 log8_g0nm0e1_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm0e1_q0_2, log8_g0nm0e1_q2_4, log8_g0nm0e1_q4_5]
 
 theorem log8_g0nm0e1_ev :
@@ -176,12 +136,7 @@ theorem log8_g0nm0e1_ev :
 theorem log8_g0nm1e0_sq :
     log8SqRun false 5 log8_g0nm1e0_v.1 log8_g0nm1e0_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm1e0_s5 := by
-  show log8Sq false 5 log8_g0nm1e0_v.1 log8_g0nm1e0_v.2.1 4
-      (log8Sq false 5 log8_g0nm1e0_v.1 log8_g0nm1e0_v.2.1 3
-      (log8Sq false 5 log8_g0nm1e0_v.1 log8_g0nm1e0_v.2.1 2
-      (log8Sq false 5 log8_g0nm1e0_v.1 log8_g0nm1e0_v.2.1 1
-      (log8Sq false 5 log8_g0nm1e0_v.1 log8_g0nm1e0_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm1e0_q0_2, log8_g0nm1e0_q2_4, log8_g0nm1e0_q4_5]
 
 theorem log8_g0nm1e0_ev :
@@ -191,12 +146,7 @@ theorem log8_g0nm1e0_ev :
 theorem log8_g0nm1e1_sq :
     log8SqRun false 5 log8_g0nm1e1_v.1 log8_g0nm1e1_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm1e1_s5 := by
-  show log8Sq false 5 log8_g0nm1e1_v.1 log8_g0nm1e1_v.2.1 4
-      (log8Sq false 5 log8_g0nm1e1_v.1 log8_g0nm1e1_v.2.1 3
-      (log8Sq false 5 log8_g0nm1e1_v.1 log8_g0nm1e1_v.2.1 2
-      (log8Sq false 5 log8_g0nm1e1_v.1 log8_g0nm1e1_v.2.1 1
-      (log8Sq false 5 log8_g0nm1e1_v.1 log8_g0nm1e1_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm1e1_q0_2, log8_g0nm1e1_q2_4, log8_g0nm1e1_q4_5]
 
 theorem log8_g0nm1e1_ev :
@@ -206,12 +156,7 @@ theorem log8_g0nm1e1_ev :
 theorem log8_g0nm2e0_sq :
     log8SqRun false 5 log8_g0nm2e0_v.1 log8_g0nm2e0_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm2e0_s5 := by
-  show log8Sq false 5 log8_g0nm2e0_v.1 log8_g0nm2e0_v.2.1 4
-      (log8Sq false 5 log8_g0nm2e0_v.1 log8_g0nm2e0_v.2.1 3
-      (log8Sq false 5 log8_g0nm2e0_v.1 log8_g0nm2e0_v.2.1 2
-      (log8Sq false 5 log8_g0nm2e0_v.1 log8_g0nm2e0_v.2.1 1
-      (log8Sq false 5 log8_g0nm2e0_v.1 log8_g0nm2e0_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm2e0_q0_2, log8_g0nm2e0_q2_4, log8_g0nm2e0_q4_5]
 
 theorem log8_g0nm2e0_ev :
@@ -221,12 +166,7 @@ theorem log8_g0nm2e0_ev :
 theorem log8_g0nm2e1_sq :
     log8SqRun false 5 log8_g0nm2e1_v.1 log8_g0nm2e1_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm2e1_s5 := by
-  show log8Sq false 5 log8_g0nm2e1_v.1 log8_g0nm2e1_v.2.1 4
-      (log8Sq false 5 log8_g0nm2e1_v.1 log8_g0nm2e1_v.2.1 3
-      (log8Sq false 5 log8_g0nm2e1_v.1 log8_g0nm2e1_v.2.1 2
-      (log8Sq false 5 log8_g0nm2e1_v.1 log8_g0nm2e1_v.2.1 1
-      (log8Sq false 5 log8_g0nm2e1_v.1 log8_g0nm2e1_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm2e1_q0_2, log8_g0nm2e1_q2_4, log8_g0nm2e1_q4_5]
 
 theorem log8_g0nm2e1_ev :
@@ -236,12 +176,7 @@ theorem log8_g0nm2e1_ev :
 theorem log8_g0nm3e0_sq :
     log8SqRun false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm3e0_s5 := by
-  show log8Sq false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 4
-      (log8Sq false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 3
-      (log8Sq false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 2
-      (log8Sq false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 1
-      (log8Sq false 5 log8_g0nm3e0_v.1 log8_g0nm3e0_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm3e0_q0_2, log8_g0nm3e0_q2_4, log8_g0nm3e0_q4_5]
 
 theorem log8_g0nm3e0_ev :
@@ -251,12 +186,7 @@ theorem log8_g0nm3e0_ev :
 theorem log8_g0nm3e1_sq :
     log8SqRun false 5 log8_g0nm3e1_v.1 log8_g0nm3e1_v.2.1 5 (dySt log8_h0_tm) =
       dySt log8_g0nm3e1_s5 := by
-  show log8Sq false 5 log8_g0nm3e1_v.1 log8_g0nm3e1_v.2.1 4
-      (log8Sq false 5 log8_g0nm3e1_v.1 log8_g0nm3e1_v.2.1 3
-      (log8Sq false 5 log8_g0nm3e1_v.1 log8_g0nm3e1_v.2.1 2
-      (log8Sq false 5 log8_g0nm3e1_v.1 log8_g0nm3e1_v.2.1 1
-      (log8Sq false 5 log8_g0nm3e1_v.1 log8_g0nm3e1_v.2.1 0
-      (dySt log8_h0_tm))))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g0nm3e1_q0_2, log8_g0nm3e1_q2_4, log8_g0nm3e1_q4_5]
 
 theorem log8_g0nm3e1_ev :
@@ -533,11 +463,7 @@ theorem log8_h1_hm : Log8Head false 4 43 log8_h1_pq log8_h1_bp (dySt log8_h1_tm)
 theorem log8_g1zp0e0_sq :
     log8SqRun true 4 log8_g1zp0e0_v.1 log8_g1zp0e0_v.2.1 4 (dySt log8_h1_tp) =
       dySt log8_g1zp0e0_s4 := by
-  show log8Sq true 4 log8_g1zp0e0_v.1 log8_g1zp0e0_v.2.1 3
-      (log8Sq true 4 log8_g1zp0e0_v.1 log8_g1zp0e0_v.2.1 2
-      (log8Sq true 4 log8_g1zp0e0_v.1 log8_g1zp0e0_v.2.1 1
-      (log8Sq true 4 log8_g1zp0e0_v.1 log8_g1zp0e0_v.2.1 0
-      (dySt log8_h1_tp)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1zp0e0_q0_2, log8_g1zp0e0_q2_4]
 
 theorem log8_g1zp0e0_ev :
@@ -547,11 +473,7 @@ theorem log8_g1zp0e0_ev :
 theorem log8_g1zp0e1_sq :
     log8SqRun true 4 log8_g1zp0e1_v.1 log8_g1zp0e1_v.2.1 4 (dySt log8_h1_tp) =
       dySt log8_g1zp0e1_s4 := by
-  show log8Sq true 4 log8_g1zp0e1_v.1 log8_g1zp0e1_v.2.1 3
-      (log8Sq true 4 log8_g1zp0e1_v.1 log8_g1zp0e1_v.2.1 2
-      (log8Sq true 4 log8_g1zp0e1_v.1 log8_g1zp0e1_v.2.1 1
-      (log8Sq true 4 log8_g1zp0e1_v.1 log8_g1zp0e1_v.2.1 0
-      (dySt log8_h1_tp)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1zp0e1_q0_2, log8_g1zp0e1_q2_4]
 
 theorem log8_g1zp0e1_ev :
@@ -561,11 +483,7 @@ theorem log8_g1zp0e1_ev :
 theorem log8_g1np0e0_sq :
     log8SqRun true 4 log8_g1np0e0_v.1 log8_g1np0e0_v.2.1 4 (dySt log8_h1_tp) =
       dySt log8_g1np0e0_s4 := by
-  show log8Sq true 4 log8_g1np0e0_v.1 log8_g1np0e0_v.2.1 3
-      (log8Sq true 4 log8_g1np0e0_v.1 log8_g1np0e0_v.2.1 2
-      (log8Sq true 4 log8_g1np0e0_v.1 log8_g1np0e0_v.2.1 1
-      (log8Sq true 4 log8_g1np0e0_v.1 log8_g1np0e0_v.2.1 0
-      (dySt log8_h1_tp)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1np0e0_q0_2, log8_g1np0e0_q2_4]
 
 theorem log8_g1np0e0_ev :
@@ -575,11 +493,7 @@ theorem log8_g1np0e0_ev :
 theorem log8_g1np0e1_sq :
     log8SqRun true 4 log8_g1np0e1_v.1 log8_g1np0e1_v.2.1 4 (dySt log8_h1_tp) =
       dySt log8_g1np0e1_s4 := by
-  show log8Sq true 4 log8_g1np0e1_v.1 log8_g1np0e1_v.2.1 3
-      (log8Sq true 4 log8_g1np0e1_v.1 log8_g1np0e1_v.2.1 2
-      (log8Sq true 4 log8_g1np0e1_v.1 log8_g1np0e1_v.2.1 1
-      (log8Sq true 4 log8_g1np0e1_v.1 log8_g1np0e1_v.2.1 0
-      (dySt log8_h1_tp)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1np0e1_q0_2, log8_g1np0e1_q2_4]
 
 theorem log8_g1np0e1_ev :
@@ -589,11 +503,7 @@ theorem log8_g1np0e1_ev :
 theorem log8_g1zm0e0_sq :
     log8SqRun false 4 log8_g1zm0e0_v.1 log8_g1zm0e0_v.2.1 4 (dySt log8_h1_tm) =
       dySt log8_g1zm0e0_s4 := by
-  show log8Sq false 4 log8_g1zm0e0_v.1 log8_g1zm0e0_v.2.1 3
-      (log8Sq false 4 log8_g1zm0e0_v.1 log8_g1zm0e0_v.2.1 2
-      (log8Sq false 4 log8_g1zm0e0_v.1 log8_g1zm0e0_v.2.1 1
-      (log8Sq false 4 log8_g1zm0e0_v.1 log8_g1zm0e0_v.2.1 0
-      (dySt log8_h1_tm)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1zm0e0_q0_2, log8_g1zm0e0_q2_4]
 
 theorem log8_g1zm0e0_ev :
@@ -603,11 +513,7 @@ theorem log8_g1zm0e0_ev :
 theorem log8_g1zm0e1_sq :
     log8SqRun false 4 log8_g1zm0e1_v.1 log8_g1zm0e1_v.2.1 4 (dySt log8_h1_tm) =
       dySt log8_g1zm0e1_s4 := by
-  show log8Sq false 4 log8_g1zm0e1_v.1 log8_g1zm0e1_v.2.1 3
-      (log8Sq false 4 log8_g1zm0e1_v.1 log8_g1zm0e1_v.2.1 2
-      (log8Sq false 4 log8_g1zm0e1_v.1 log8_g1zm0e1_v.2.1 1
-      (log8Sq false 4 log8_g1zm0e1_v.1 log8_g1zm0e1_v.2.1 0
-      (dySt log8_h1_tm)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1zm0e1_q0_2, log8_g1zm0e1_q2_4]
 
 theorem log8_g1zm0e1_ev :
@@ -617,11 +523,7 @@ theorem log8_g1zm0e1_ev :
 theorem log8_g1nm0e0_sq :
     log8SqRun false 4 log8_g1nm0e0_v.1 log8_g1nm0e0_v.2.1 4 (dySt log8_h1_tm) =
       dySt log8_g1nm0e0_s4 := by
-  show log8Sq false 4 log8_g1nm0e0_v.1 log8_g1nm0e0_v.2.1 3
-      (log8Sq false 4 log8_g1nm0e0_v.1 log8_g1nm0e0_v.2.1 2
-      (log8Sq false 4 log8_g1nm0e0_v.1 log8_g1nm0e0_v.2.1 1
-      (log8Sq false 4 log8_g1nm0e0_v.1 log8_g1nm0e0_v.2.1 0
-      (dySt log8_h1_tm)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1nm0e0_q0_2, log8_g1nm0e0_q2_4]
 
 theorem log8_g1nm0e0_ev :
@@ -631,11 +533,7 @@ theorem log8_g1nm0e0_ev :
 theorem log8_g1nm0e1_sq :
     log8SqRun false 4 log8_g1nm0e1_v.1 log8_g1nm0e1_v.2.1 4 (dySt log8_h1_tm) =
       dySt log8_g1nm0e1_s4 := by
-  show log8Sq false 4 log8_g1nm0e1_v.1 log8_g1nm0e1_v.2.1 3
-      (log8Sq false 4 log8_g1nm0e1_v.1 log8_g1nm0e1_v.2.1 2
-      (log8Sq false 4 log8_g1nm0e1_v.1 log8_g1nm0e1_v.2.1 1
-      (log8Sq false 4 log8_g1nm0e1_v.1 log8_g1nm0e1_v.2.1 0
-      (dySt log8_h1_tm)))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g1nm0e1_q0_2, log8_g1nm0e1_q2_4]
 
 theorem log8_g1nm0e1_ev :
@@ -837,10 +735,7 @@ theorem log8_h2_hm : Log8Head false 3 43 log8_h2_pq log8_h2_bp (dySt log8_h2_tm)
 theorem log8_g2zp0e0_sq :
     log8SqRun true 3 log8_g2zp0e0_v.1 log8_g2zp0e0_v.2.1 3 (dySt log8_h2_tp) =
       dySt log8_g2zp0e0_s3 := by
-  show log8Sq true 3 log8_g2zp0e0_v.1 log8_g2zp0e0_v.2.1 2
-      (log8Sq true 3 log8_g2zp0e0_v.1 log8_g2zp0e0_v.2.1 1
-      (log8Sq true 3 log8_g2zp0e0_v.1 log8_g2zp0e0_v.2.1 0
-      (dySt log8_h2_tp))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2zp0e0_q0_2, log8_g2zp0e0_q2_3]
 
 theorem log8_g2zp0e0_ev :
@@ -850,10 +745,7 @@ theorem log8_g2zp0e0_ev :
 theorem log8_g2zp0e1_sq :
     log8SqRun true 3 log8_g2zp0e1_v.1 log8_g2zp0e1_v.2.1 3 (dySt log8_h2_tp) =
       dySt log8_g2zp0e1_s3 := by
-  show log8Sq true 3 log8_g2zp0e1_v.1 log8_g2zp0e1_v.2.1 2
-      (log8Sq true 3 log8_g2zp0e1_v.1 log8_g2zp0e1_v.2.1 1
-      (log8Sq true 3 log8_g2zp0e1_v.1 log8_g2zp0e1_v.2.1 0
-      (dySt log8_h2_tp))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2zp0e1_q0_2, log8_g2zp0e1_q2_3]
 
 theorem log8_g2zp0e1_ev :
@@ -863,10 +755,7 @@ theorem log8_g2zp0e1_ev :
 theorem log8_g2np0e0_sq :
     log8SqRun true 3 log8_g2np0e0_v.1 log8_g2np0e0_v.2.1 3 (dySt log8_h2_tp) =
       dySt log8_g2np0e0_s3 := by
-  show log8Sq true 3 log8_g2np0e0_v.1 log8_g2np0e0_v.2.1 2
-      (log8Sq true 3 log8_g2np0e0_v.1 log8_g2np0e0_v.2.1 1
-      (log8Sq true 3 log8_g2np0e0_v.1 log8_g2np0e0_v.2.1 0
-      (dySt log8_h2_tp))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2np0e0_q0_2, log8_g2np0e0_q2_3]
 
 theorem log8_g2np0e0_ev :
@@ -876,10 +765,7 @@ theorem log8_g2np0e0_ev :
 theorem log8_g2np0e1_sq :
     log8SqRun true 3 log8_g2np0e1_v.1 log8_g2np0e1_v.2.1 3 (dySt log8_h2_tp) =
       dySt log8_g2np0e1_s3 := by
-  show log8Sq true 3 log8_g2np0e1_v.1 log8_g2np0e1_v.2.1 2
-      (log8Sq true 3 log8_g2np0e1_v.1 log8_g2np0e1_v.2.1 1
-      (log8Sq true 3 log8_g2np0e1_v.1 log8_g2np0e1_v.2.1 0
-      (dySt log8_h2_tp))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2np0e1_q0_2, log8_g2np0e1_q2_3]
 
 theorem log8_g2np0e1_ev :
@@ -889,10 +775,7 @@ theorem log8_g2np0e1_ev :
 theorem log8_g2zm0e0_sq :
     log8SqRun false 3 log8_g2zm0e0_v.1 log8_g2zm0e0_v.2.1 3 (dySt log8_h2_tm) =
       dySt log8_g2zm0e0_s3 := by
-  show log8Sq false 3 log8_g2zm0e0_v.1 log8_g2zm0e0_v.2.1 2
-      (log8Sq false 3 log8_g2zm0e0_v.1 log8_g2zm0e0_v.2.1 1
-      (log8Sq false 3 log8_g2zm0e0_v.1 log8_g2zm0e0_v.2.1 0
-      (dySt log8_h2_tm))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2zm0e0_q0_2, log8_g2zm0e0_q2_3]
 
 theorem log8_g2zm0e0_ev :
@@ -902,10 +785,7 @@ theorem log8_g2zm0e0_ev :
 theorem log8_g2zm0e1_sq :
     log8SqRun false 3 log8_g2zm0e1_v.1 log8_g2zm0e1_v.2.1 3 (dySt log8_h2_tm) =
       dySt log8_g2zm0e1_s3 := by
-  show log8Sq false 3 log8_g2zm0e1_v.1 log8_g2zm0e1_v.2.1 2
-      (log8Sq false 3 log8_g2zm0e1_v.1 log8_g2zm0e1_v.2.1 1
-      (log8Sq false 3 log8_g2zm0e1_v.1 log8_g2zm0e1_v.2.1 0
-      (dySt log8_h2_tm))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2zm0e1_q0_2, log8_g2zm0e1_q2_3]
 
 theorem log8_g2zm0e1_ev :
@@ -915,10 +795,7 @@ theorem log8_g2zm0e1_ev :
 theorem log8_g2nm0e0_sq :
     log8SqRun false 3 log8_g2nm0e0_v.1 log8_g2nm0e0_v.2.1 3 (dySt log8_h2_tm) =
       dySt log8_g2nm0e0_s3 := by
-  show log8Sq false 3 log8_g2nm0e0_v.1 log8_g2nm0e0_v.2.1 2
-      (log8Sq false 3 log8_g2nm0e0_v.1 log8_g2nm0e0_v.2.1 1
-      (log8Sq false 3 log8_g2nm0e0_v.1 log8_g2nm0e0_v.2.1 0
-      (dySt log8_h2_tm))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2nm0e0_q0_2, log8_g2nm0e0_q2_3]
 
 theorem log8_g2nm0e0_ev :
@@ -928,10 +805,7 @@ theorem log8_g2nm0e0_ev :
 theorem log8_g2nm0e1_sq :
     log8SqRun false 3 log8_g2nm0e1_v.1 log8_g2nm0e1_v.2.1 3 (dySt log8_h2_tm) =
       dySt log8_g2nm0e1_s3 := by
-  show log8Sq false 3 log8_g2nm0e1_v.1 log8_g2nm0e1_v.2.1 2
-      (log8Sq false 3 log8_g2nm0e1_v.1 log8_g2nm0e1_v.2.1 1
-      (log8Sq false 3 log8_g2nm0e1_v.1 log8_g2nm0e1_v.2.1 0
-      (dySt log8_h2_tm))) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g2nm0e1_q0_2, log8_g2nm0e1_q2_3]
 
 theorem log8_g2nm0e1_ev :
@@ -1205,9 +1079,7 @@ theorem log8_h3_hm : Log8Head false 2 43 log8_h3_pq log8_h3_bp (dySt log8_h3_tm)
 theorem log8_g3zp0e0_sq :
     log8SqRun true 2 log8_g3zp0e0_v.1 log8_g3zp0e0_v.2.1 2 (dySt log8_h3_tp) =
       dySt log8_g3zp0e0_s2 := by
-  show log8Sq true 2 log8_g3zp0e0_v.1 log8_g3zp0e0_v.2.1 1
-      (log8Sq true 2 log8_g3zp0e0_v.1 log8_g3zp0e0_v.2.1 0
-      (dySt log8_h3_tp)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3zp0e0_q0_2]
 
 theorem log8_g3zp0e0_ev :
@@ -1217,9 +1089,7 @@ theorem log8_g3zp0e0_ev :
 theorem log8_g3zp0e1_sq :
     log8SqRun true 2 log8_g3zp0e1_v.1 log8_g3zp0e1_v.2.1 2 (dySt log8_h3_tp) =
       dySt log8_g3zp0e1_s2 := by
-  show log8Sq true 2 log8_g3zp0e1_v.1 log8_g3zp0e1_v.2.1 1
-      (log8Sq true 2 log8_g3zp0e1_v.1 log8_g3zp0e1_v.2.1 0
-      (dySt log8_h3_tp)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3zp0e1_q0_2]
 
 theorem log8_g3zp0e1_ev :
@@ -1229,9 +1099,7 @@ theorem log8_g3zp0e1_ev :
 theorem log8_g3np0e0_sq :
     log8SqRun true 2 log8_g3np0e0_v.1 log8_g3np0e0_v.2.1 2 (dySt log8_h3_tp) =
       dySt log8_g3np0e0_s2 := by
-  show log8Sq true 2 log8_g3np0e0_v.1 log8_g3np0e0_v.2.1 1
-      (log8Sq true 2 log8_g3np0e0_v.1 log8_g3np0e0_v.2.1 0
-      (dySt log8_h3_tp)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3np0e0_q0_2]
 
 theorem log8_g3np0e0_ev :
@@ -1241,9 +1109,7 @@ theorem log8_g3np0e0_ev :
 theorem log8_g3np0e1_sq :
     log8SqRun true 2 log8_g3np0e1_v.1 log8_g3np0e1_v.2.1 2 (dySt log8_h3_tp) =
       dySt log8_g3np0e1_s2 := by
-  show log8Sq true 2 log8_g3np0e1_v.1 log8_g3np0e1_v.2.1 1
-      (log8Sq true 2 log8_g3np0e1_v.1 log8_g3np0e1_v.2.1 0
-      (dySt log8_h3_tp)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3np0e1_q0_2]
 
 theorem log8_g3np0e1_ev :
@@ -1253,9 +1119,7 @@ theorem log8_g3np0e1_ev :
 theorem log8_g3zm0e0_sq :
     log8SqRun false 2 log8_g3zm0e0_v.1 log8_g3zm0e0_v.2.1 2 (dySt log8_h3_tm) =
       dySt log8_g3zm0e0_s2 := by
-  show log8Sq false 2 log8_g3zm0e0_v.1 log8_g3zm0e0_v.2.1 1
-      (log8Sq false 2 log8_g3zm0e0_v.1 log8_g3zm0e0_v.2.1 0
-      (dySt log8_h3_tm)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3zm0e0_q0_2]
 
 theorem log8_g3zm0e0_ev :
@@ -1265,9 +1129,7 @@ theorem log8_g3zm0e0_ev :
 theorem log8_g3zm0e1_sq :
     log8SqRun false 2 log8_g3zm0e1_v.1 log8_g3zm0e1_v.2.1 2 (dySt log8_h3_tm) =
       dySt log8_g3zm0e1_s2 := by
-  show log8Sq false 2 log8_g3zm0e1_v.1 log8_g3zm0e1_v.2.1 1
-      (log8Sq false 2 log8_g3zm0e1_v.1 log8_g3zm0e1_v.2.1 0
-      (dySt log8_h3_tm)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3zm0e1_q0_2]
 
 theorem log8_g3zm0e1_ev :
@@ -1277,9 +1139,7 @@ theorem log8_g3zm0e1_ev :
 theorem log8_g3nm0e0_sq :
     log8SqRun false 2 log8_g3nm0e0_v.1 log8_g3nm0e0_v.2.1 2 (dySt log8_h3_tm) =
       dySt log8_g3nm0e0_s2 := by
-  show log8Sq false 2 log8_g3nm0e0_v.1 log8_g3nm0e0_v.2.1 1
-      (log8Sq false 2 log8_g3nm0e0_v.1 log8_g3nm0e0_v.2.1 0
-      (dySt log8_h3_tm)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3nm0e0_q0_2]
 
 theorem log8_g3nm0e0_ev :
@@ -1289,9 +1149,7 @@ theorem log8_g3nm0e0_ev :
 theorem log8_g3nm0e1_sq :
     log8SqRun false 2 log8_g3nm0e1_v.1 log8_g3nm0e1_v.2.1 2 (dySt log8_h3_tm) =
       dySt log8_g3nm0e1_s2 := by
-  show log8Sq false 2 log8_g3nm0e1_v.1 log8_g3nm0e1_v.2.1 1
-      (log8Sq false 2 log8_g3nm0e1_v.1 log8_g3nm0e1_v.2.1 0
-      (dySt log8_h3_tm)) = _
+  rw [log8SqRun_succ, log8SqRun_succ, log8SqRun_zero]
   rw [log8_g3nm0e1_q0_2]
 
 theorem log8_g3nm0e1_ev :
@@ -1550,8 +1408,7 @@ theorem log8_h4_hm : Log8Head false 1 43 log8_h4_pq log8_h4_bp (dySt log8_h4_tm)
 theorem log8_g4zp0e0_sq :
     log8SqRun true 1 log8_g4zp0e0_v.1 log8_g4zp0e0_v.2.1 1 (dySt log8_h4_tp) =
       dySt log8_g4zp0e0_s1 := by
-  show log8Sq true 1 log8_g4zp0e0_v.1 log8_g4zp0e0_v.2.1 0
-      (dySt log8_h4_tp) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4zp0e0_q0_1]
 
 theorem log8_g4zp0e0_ev :
@@ -1561,8 +1418,7 @@ theorem log8_g4zp0e0_ev :
 theorem log8_g4zp0e1_sq :
     log8SqRun true 1 log8_g4zp0e1_v.1 log8_g4zp0e1_v.2.1 1 (dySt log8_h4_tp) =
       dySt log8_g4zp0e1_s1 := by
-  show log8Sq true 1 log8_g4zp0e1_v.1 log8_g4zp0e1_v.2.1 0
-      (dySt log8_h4_tp) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4zp0e1_q0_1]
 
 theorem log8_g4zp0e1_ev :
@@ -1572,8 +1428,7 @@ theorem log8_g4zp0e1_ev :
 theorem log8_g4np0e0_sq :
     log8SqRun true 1 log8_g4np0e0_v.1 log8_g4np0e0_v.2.1 1 (dySt log8_h4_tp) =
       dySt log8_g4np0e0_s1 := by
-  show log8Sq true 1 log8_g4np0e0_v.1 log8_g4np0e0_v.2.1 0
-      (dySt log8_h4_tp) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4np0e0_q0_1]
 
 theorem log8_g4np0e0_ev :
@@ -1583,8 +1438,7 @@ theorem log8_g4np0e0_ev :
 theorem log8_g4np0e1_sq :
     log8SqRun true 1 log8_g4np0e1_v.1 log8_g4np0e1_v.2.1 1 (dySt log8_h4_tp) =
       dySt log8_g4np0e1_s1 := by
-  show log8Sq true 1 log8_g4np0e1_v.1 log8_g4np0e1_v.2.1 0
-      (dySt log8_h4_tp) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4np0e1_q0_1]
 
 theorem log8_g4np0e1_ev :
@@ -1594,8 +1448,7 @@ theorem log8_g4np0e1_ev :
 theorem log8_g4zm0e0_sq :
     log8SqRun false 1 log8_g4zm0e0_v.1 log8_g4zm0e0_v.2.1 1 (dySt log8_h4_tm) =
       dySt log8_g4zm0e0_s1 := by
-  show log8Sq false 1 log8_g4zm0e0_v.1 log8_g4zm0e0_v.2.1 0
-      (dySt log8_h4_tm) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4zm0e0_q0_1]
 
 theorem log8_g4zm0e0_ev :
@@ -1605,8 +1458,7 @@ theorem log8_g4zm0e0_ev :
 theorem log8_g4zm0e1_sq :
     log8SqRun false 1 log8_g4zm0e1_v.1 log8_g4zm0e1_v.2.1 1 (dySt log8_h4_tm) =
       dySt log8_g4zm0e1_s1 := by
-  show log8Sq false 1 log8_g4zm0e1_v.1 log8_g4zm0e1_v.2.1 0
-      (dySt log8_h4_tm) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4zm0e1_q0_1]
 
 theorem log8_g4zm0e1_ev :
@@ -1616,8 +1468,7 @@ theorem log8_g4zm0e1_ev :
 theorem log8_g4nm0e0_sq :
     log8SqRun false 1 log8_g4nm0e0_v.1 log8_g4nm0e0_v.2.1 1 (dySt log8_h4_tm) =
       dySt log8_g4nm0e0_s1 := by
-  show log8Sq false 1 log8_g4nm0e0_v.1 log8_g4nm0e0_v.2.1 0
-      (dySt log8_h4_tm) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4nm0e0_q0_1]
 
 theorem log8_g4nm0e0_ev :
@@ -1627,8 +1478,7 @@ theorem log8_g4nm0e0_ev :
 theorem log8_g4nm0e1_sq :
     log8SqRun false 1 log8_g4nm0e1_v.1 log8_g4nm0e1_v.2.1 1 (dySt log8_h4_tm) =
       dySt log8_g4nm0e1_s1 := by
-  show log8Sq false 1 log8_g4nm0e1_v.1 log8_g4nm0e1_v.2.1 0
-      (dySt log8_h4_tm) = _
+  rw [log8SqRun_succ, log8SqRun_zero]
   rw [log8_g4nm0e1_q0_1]
 
 theorem log8_g4nm0e1_ev :

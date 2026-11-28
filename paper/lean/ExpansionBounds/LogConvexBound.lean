@@ -171,6 +171,62 @@ noncomputable def logCase4C (η₁ η₂ ηx ηp E : ℝ) (pos : Bool) (m : ℕ)
     (coreTC pos (coreBpC n m b η₁) m) (coreBoundC p n η₁ η₂ pos m a b π Fk φF d').1 E δ b
     (logXi (n * ηx) pos E a b δ) B
 
+/-- `logCase4C` for a product within `G_MUL` up to `η_M`: step (4)'s bounds for a case with the convex variants of `φ̄`,
+`G_ADDF` and Lemma 39's `(E_m, ψ_m)` and `t̄_m` -/
+noncomputable def logCase4CM (ηM η₁ η₂ ηx ηp E : ℝ) (pos : Bool) (m : ℕ) (a b δ : ℝ) (π : ℕ → ℝ)
+    (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (B : ℤ) : ℝ × (ℕ → ℝ) :=
+  logC4C p n (n * ηx) ηp
+    (GaddfPC p n πx (logPhiBC (n * ηx) pos E a b δ + ∑ i ∈ Ico 1 n, πx i) (logPhiBC (n * ηx) pos E a b δ))
+    (fun i => max ((coreBoundCM p n ηM η₁ η₂ pos m a b π Fk φF d').2 i) 0) (logPhiBC (n * ηx) pos E a b δ)
+    (coreTC pos (coreBpC n m b η₁) m) (coreBoundCM p n ηM η₁ η₂ pos m a b π Fk φF d').1 E δ b
+    (logXi (n * ηx) pos E a b δ) B
+
+/-- For a product within `G_MUL` up to `η_M`, step (4)'s bounds for a case are nonnegative and at most their convex
+variants, where the convex `b'` is below `d' + 2`. -/
+theorem logCase4M_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {ηM : ℝ} (hηM : 0 ≤ ηM)
+    {η₁ η₂ ηx ηp E : ℝ} (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂)
+    (hηx : 0 ≤ ηx) (hηp : 0 ≤ ηp) (hE : 0 ≤ E) (pos : Bool) (e : ℤ) (m : ℕ) (a : ℝ) {b δ : ℝ} (hb : 0 ≤ b)
+    (hδ : 0 ≤ δ) {π : ℕ → ℝ} (hπ : ∀ i, 0 ≤ π i) (Fk : ℕ → ℕ → ℝ) {φF : ℕ → ℝ} (hφF : ∀ k, 0 ≤ φF k) (d' : ℕ)
+    {πx : ℕ → ℝ} (hπx : ∀ i, 0 ≤ πx i) (B : ℤ) (hbd : coreBpC n m b η₁ < d' + 2) :
+    Sand (logCase4M p n ηM η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B).1
+        (logCase4CM p n ηM η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B).1 ∧
+      ∀ i, Sand ((logCase4M p n ηM η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B).2 i)
+        ((logCase4CM p n ηM η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B).2 i) := by
+  have hD : (0 : ℝ) ≤ n * ηx := mul_nonneg (Nat.cast_nonneg n) hηx
+  have hφb := logPhiB_sand hD hE hb hδ pos a
+  have hsum : Sand (∑ i ∈ Ico 1 n, πx i) (∑ i ∈ Ico 1 n, πx i) := Sand.refl (sum_nonneg fun i _ => hπx i)
+  obtain ⟨-, hπφ⟩ := Gaddf_sand p n (fun i => Sand.refl (hπx i)) (hφb.add hsum) hφb
+  obtain ⟨hEm, hψ0⟩ := coreBoundM_sand p n hA3 hηM hη₁ hη₂ pos e m a (Sand.refl hb) (fun i => Sand.refl (hπ i)) Fk
+    hφF d' hbd
+  have hψ := fun i => (hψ0 i).max (Sand.refl (le_refl (0 : ℝ)))
+  have htb := coreT_sand (coreBp_sand n e m (Sand.refl hb) hη₁) pos m
+  exact logC4_sand p n hA3 hD hηp hπφ hψ hφb htb hEm hE hδ b (logXi_nonneg hD pos E a b δ) B
+
+/-- For a product within `G_MUL` up to `η_M`, step (4)'s convex bounds for a fixed case are in the class as functions of
+`ℓ` when `E`, `b`, `δ`, `π` and `π^x` are, where the convex `b'` is below `d' + 2`. -/
+theorem logCase4CM_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {ηM : ℝ} (hηM : 0 ≤ ηM)
+    {η₁ η₂ ηx ηp : ℝ} (hη₁ : 0 ≤ η₁)
+    (hη₂ : 0 ≤ η₂) (hηx : 0 ≤ ηx) (hηp : 0 ≤ ηp) {E : ℝ → ℝ} (hE : Cvx s E) (pos : Bool) (m : ℕ) (a : ℝ)
+    {b δ : ℝ → ℝ} (hb : Cvx s b) (hδ : Cvx s δ) {π : ℝ → ℕ → ℝ} (hπ : ∀ i, Cvx s fun l => π l i)
+    (Fk : ℕ → ℕ → ℝ) {φF : ℕ → ℝ} (hφF : ∀ k, 0 ≤ φF k) (d' : ℕ) {πx : ℝ → ℕ → ℝ}
+    (hπx : ∀ i, Cvx s fun l => πx l i) (B : ℤ) (hbd : ∀ l ∈ s, coreBpC n m (b l) η₁ < d' + 2) :
+    (Cvx s fun l => (logCase4CM p n ηM η₁ η₂ ηx ηp (E l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) B).1) ∧
+      ∀ i, Cvx s fun l => (logCase4CM p n ηM η₁ η₂ ηx ηp (E l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) B).2 i := by
+  have hD : (0 : ℝ) ≤ n * ηx := mul_nonneg (Nat.cast_nonneg n) hηx
+  have hφb := logPhiBC_cvx hs hD pos a hE hb hδ
+  have hsum := Cvx.sum hs (Ico 1 n) fun i _ => hπx i
+  have hπφ := fun i => GaddfPC_cvx p n hs hπx (hφb.add hsum) hφb i
+  obtain ⟨hEm, hψ0⟩ := coreBoundCM_cvx p n hA3 hs hηM hη₁ hη₂ pos m a hb hπ Fk hφF d' hbd
+  have hψ := fun i => (hψ0 i).max (Cvx.const hs (le_refl (0 : ℝ)))
+  have htb := coreTC_cvx pos (coreBpC_cvx n hs m hb hη₁) m
+  exact logC4C_cvx p n hA3 hs hD hηp hπφ hψ hφb htb hEm hE hδ hb (logXi_cvx hs hD pos a hE hb hδ) B
+
+theorem logCase4CM_zero (η₁ η₂ ηx ηp E : ℝ) (pos : Bool) (m : ℕ) (a b δ : ℝ) (π : ℕ → ℝ)
+    (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (B : ℤ) :
+    logCase4CM p n 0 η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B =
+      logCase4C p n η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B := by
+  simp only [logCase4CM, logCase4C, coreBoundCM_zero]
+
 /-- Step (4)'s bounds for a case are nonnegative and at most their convex variants, where the convex `b'` is below
 `d' + 2`. -/
 theorem logCase4_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ ηx ηp E : ℝ} (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂)
@@ -181,15 +237,8 @@ theorem logCase4_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ ηx ηp
         (logCase4C p n η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B).1 ∧
       ∀ i, Sand ((logCase4 p n η₁ η₂ ηx ηp E pos e m a b δ π Fk φF d' πx B).2 i)
         ((logCase4C p n η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B).2 i) := by
-  have hD : (0 : ℝ) ≤ n * ηx := mul_nonneg (Nat.cast_nonneg n) hηx
-  have hφb := logPhiB_sand hD hE hb hδ pos a
-  have hsum : Sand (∑ i ∈ Ico 1 n, πx i) (∑ i ∈ Ico 1 n, πx i) := Sand.refl (sum_nonneg fun i _ => hπx i)
-  obtain ⟨-, hπφ⟩ := Gaddf_sand p n (fun i => Sand.refl (hπx i)) (hφb.add hsum) hφb
-  obtain ⟨hEm, hψ0⟩ := coreBound_sand p n hA3 hη₁ hη₂ pos e m a (Sand.refl hb) (fun i => Sand.refl (hπ i)) Fk
-    hφF d' hbd
-  have hψ := fun i => (hψ0 i).max (Sand.refl (le_refl (0 : ℝ)))
-  have htb := coreT_sand (coreBp_sand n e m (Sand.refl hb) hη₁) pos m
-  exact logC4_sand p n hA3 hD hηp hπφ hψ hφb htb hEm hE hδ b (logXi_nonneg hD pos E a b δ) B
+  have h := logCase4M_sand p n hA3 le_rfl hη₁ hη₂ hηx hηp hE pos e m a hb hδ hπ Fk hφF d' hπx B hbd
+  rwa [logCase4M_zero, logCase4CM_zero] at h
 
 /-- Step (4)'s convex bounds for a fixed case are in the class as functions of `ℓ` when `E`, `b`, `δ`, `π` and
 `π^x` are, where the convex `b'` is below `d' + 2`. -/
@@ -200,14 +249,9 @@ theorem logCase4C_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) 
     (hπx : ∀ i, Cvx s fun l => πx l i) (B : ℤ) (hbd : ∀ l ∈ s, coreBpC n m (b l) η₁ < d' + 2) :
     (Cvx s fun l => (logCase4C p n η₁ η₂ ηx ηp (E l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) B).1) ∧
       ∀ i, Cvx s fun l => (logCase4C p n η₁ η₂ ηx ηp (E l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) B).2 i := by
-  have hD : (0 : ℝ) ≤ n * ηx := mul_nonneg (Nat.cast_nonneg n) hηx
-  have hφb := logPhiBC_cvx hs hD pos a hE hb hδ
-  have hsum := Cvx.sum hs (Ico 1 n) fun i _ => hπx i
-  have hπφ := fun i => GaddfPC_cvx p n hs hπx (hφb.add hsum) hφb i
-  obtain ⟨hEm, hψ0⟩ := coreBoundC_cvx p n hA3 hs hη₁ hη₂ pos m a hb hπ Fk hφF d' hbd
-  have hψ := fun i => (hψ0 i).max (Cvx.const hs (le_refl (0 : ℝ)))
-  have htb := coreTC_cvx pos (coreBpC_cvx n hs m hb hη₁) m
-  exact logC4C_cvx p n hA3 hs hD hηp hπφ hψ hφb htb hEm hE hδ hb (logXi_cvx hs hD pos a hE hb hδ) B
+  have h := logCase4CM_cvx p n hA3 hs le_rfl hη₁ hη₂ hηx hηp hE pos m a hb hδ hπ Fk hφF d' hπx B hbd
+  simp only [logCase4CM_zero] at h
+  exact h
 
 /-! ### Step (5) -/
 
@@ -280,6 +324,77 @@ theorem logPC_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) {η 
 
 /-! ### The bound `𝓔(ℓ)` -/
 
+/-- `logBoundC` for a product within `G_MUL` up to `η_M`: `𝓔(ℓ)` of a case with the four changes of the paragraph
+"Convexity"; the exponent `e` no longer enters -/
+noncomputable def logBoundCM (ηM η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ → ℝ) (pos : Bool) (m : ℕ) (a b δ : ℝ)
+    (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (F' : ℕ → ℕ → ℝ) (φ' : ℕ → ℝ) (q : ℕ)
+    (B : ℤ) : ℝ :=
+  let c4 := logCase4CM p n ηM η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B
+  let P := logPC p n ηc c4.2 (Real.exp E - 1 + c4.1) c4.1 F' φ' q B
+  GaddEC p n πy P.2 (ℓ + P.1) + P.1
+
+/-- For a product within `G_MUL` up to `η_M`, the bound `𝓔(ℓ)` of `thm42_caseM` is nonnegative and at most its
+convex variant at the same arguments, where the convex `b'` is below `d' + 2` and the convex `C` below one. -/
+theorem logBoundM_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {ηM : ℝ} (hηM : 0 ≤ ηM)
+    {η₁ η₂ ηx ηp ηc ℓ E : ℝ} (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂)
+    (hηx : 0 ≤ ηx) (hηp : 0 ≤ ηp) (hηc : 0 ≤ ηc) (hℓ : 0 ≤ ℓ) (hE : 0 ≤ E) {πy : ℕ → ℝ} (hπy : ∀ i, 0 ≤ πy i)
+    (pos : Bool) (e : ℤ) (m : ℕ) (a : ℝ) {b δ : ℝ} (hb : 0 ≤ b) (hδ : 0 ≤ δ) {π : ℕ → ℝ} (hπ : ∀ i, 0 ≤ π i)
+    (Fk : ℕ → ℕ → ℝ) {φF : ℕ → ℝ} (hφF : ∀ k, 0 ≤ φF k) (d' : ℕ) {πx : ℕ → ℝ} (hπx : ∀ i, 0 ≤ πx i)
+    (F' : ℕ → ℕ → ℝ) {φ' : ℕ → ℝ} (hφ' : ∀ k, 0 ≤ φ' k) (q : ℕ) (B : ℤ) (hbd : coreBpC n m b η₁ < d' + 2)
+    (hC : Real.exp E - 1 + (logCase4CM p n ηM η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B).1 < 1) :
+    Sand (logBoundM p n ηM η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B)
+      (logBoundCM p n ηM η₁ η₂ ηx ηp ηc ℓ E πy pos m a b δ π Fk φF d' πx F' φ' q B) := by
+  obtain ⟨hEc, hχ⟩ := logCase4M_sand p n hA3 hηM hη₁ hη₂ hηx hηp hE pos e m a hb hδ hπ Fk hφF d' hπx B hbd
+  have hc4 : (0 : ℝ) ≤ Real.exp E - 1 := by
+    have := Real.one_le_exp hE
+    linarith
+  obtain ⟨hP1, hP2⟩ := logP_sand p n hA3 hηc hχ ((Sand.refl hc4).add hEc) hC hEc F' hφ' q B
+  obtain ⟨hεy, -⟩ := Gadd_sand p n hA3 (fun i => Sand.refl (hπy i)) hP2 ((Sand.refl hℓ).add hP1)
+  exact hεy.add hP1
+
+/-- For a product within `G_MUL` up to `η_M`, for a fixed case the convex `𝓔` is nonnegative, nondecreasing and
+convex in `ℓ ≥ 0` when `E`, `b`, `δ` and the part bounds `π`, `π^y` and `π^x` are, where `b' < d' + 2` and
+`C < 1`. -/
+theorem logBoundCM_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) (h0 : ∀ l ∈ s, 0 ≤ l)
+    {ηM : ℝ} (hηM : 0 ≤ ηM)
+    {η₁ η₂ ηx ηp ηc : ℝ} (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) (hηx : 0 ≤ ηx) (hηp : 0 ≤ ηp) (hηc : 0 ≤ ηc)
+    {E : ℝ → ℝ} (hE : Cvx s E) {πy : ℝ → ℕ → ℝ} (hπy : ∀ i, Cvx s fun l => πy l i) (pos : Bool) (m : ℕ) (a : ℝ)
+    {b δ : ℝ → ℝ} (hb : Cvx s b) (hδ : Cvx s δ) {π : ℝ → ℕ → ℝ} (hπ : ∀ i, Cvx s fun l => π l i)
+    (Fk : ℕ → ℕ → ℝ) {φF : ℕ → ℝ} (hφF : ∀ k, 0 ≤ φF k) (d' : ℕ) {πx : ℝ → ℕ → ℝ}
+    (hπx : ∀ i, Cvx s fun l => πx l i) (F' : ℕ → ℕ → ℝ) {φ' : ℕ → ℝ} (hφ' : ∀ k, 0 ≤ φ' k) (q : ℕ) (B : ℤ)
+    (hbd : ∀ l ∈ s, coreBpC n m (b l) η₁ < d' + 2)
+    (hC : ∀ l ∈ s, Real.exp (E l) - 1 +
+      (logCase4CM p n ηM η₁ η₂ ηx ηp (E l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) B).1 < 1) :
+    Cvx s fun l =>
+      logBoundCM p n ηM η₁ η₂ ηx ηp ηc l (E l) (πy l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) F' φ' q B := by
+  obtain ⟨hEc, hχ⟩ := logCase4CM_cvx p n hA3 hs hηM hη₁ hη₂ hηx hηp hE pos m a hb hδ hπ Fk hφF d' hπx B hbd
+  obtain ⟨hP1, hP2⟩ := logPC_cvx p n hA3 hs hηc hχ (hE.exp_sub_one.add hEc) hC hEc F' hφ' q B
+  exact (GaddEC_cvx p n hA3 hs hπy hP2 ((Cvx.id hs h0).add hP1)).add hP1
+
+/-- `logBoundCM_cvx` on an interval `[ℓ₁, ℓ₂]` of nonnegative `ℓ`, with `b' < d' + 2` and `C < 1` asked at `ℓ₂`
+only: both grow with `ℓ`. -/
+theorem logBoundCM_cvx_Icc (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {l₁ l₂ : ℝ} (h0 : 0 ≤ l₁) (h12 : l₁ ≤ l₂)
+    {ηM : ℝ} (hηM : 0 ≤ ηM)
+    {η₁ η₂ ηx ηp ηc : ℝ} (hη₁ : 0 ≤ η₁) (hη₂ : 0 ≤ η₂) (hηx : 0 ≤ ηx) (hηp : 0 ≤ ηp) (hηc : 0 ≤ ηc)
+    {E : ℝ → ℝ} (hE : Cvx (Icc l₁ l₂) E) {πy : ℝ → ℕ → ℝ} (hπy : ∀ i, Cvx (Icc l₁ l₂) fun l => πy l i)
+    (pos : Bool) (m : ℕ) (a : ℝ) {b δ : ℝ → ℝ} (hb : Cvx (Icc l₁ l₂) b) (hδ : Cvx (Icc l₁ l₂) δ)
+    {π : ℝ → ℕ → ℝ} (hπ : ∀ i, Cvx (Icc l₁ l₂) fun l => π l i) (Fk : ℕ → ℕ → ℝ) {φF : ℕ → ℝ}
+    (hφF : ∀ k, 0 ≤ φF k) (d' : ℕ) {πx : ℝ → ℕ → ℝ} (hπx : ∀ i, Cvx (Icc l₁ l₂) fun l => πx l i)
+    (F' : ℕ → ℕ → ℝ) {φ' : ℕ → ℝ} (hφ' : ∀ k, 0 ≤ φ' k) (q : ℕ) (B : ℤ)
+    (hbd : coreBpC n m (b l₂) η₁ < d' + 2)
+    (hC : Real.exp (E l₂) - 1 +
+      (logCase4CM p n ηM η₁ η₂ ηx ηp (E l₂) pos m a (b l₂) (δ l₂) (π l₂) Fk φF d' (πx l₂) B).1 < 1) :
+    Cvx (Icc l₁ l₂) fun l =>
+      logBoundCM p n ηM η₁ η₂ ηx ηp ηc l (E l) (πy l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) F' φ' q B := by
+  have hs : Convex ℝ (Icc l₁ l₂) := convex_Icc l₁ l₂
+  have hr : l₂ ∈ Icc l₁ l₂ := right_mem_Icc.mpr h12
+  have hbd' : ∀ l ∈ Icc l₁ l₂, coreBpC n m (b l) η₁ < d' + 2 := fun l hl =>
+    ((coreBpC_cvx n hs m hb hη₁).mono hl hr hl.2).trans_lt hbd
+  obtain ⟨hEc, -⟩ := logCase4CM_cvx p n hA3 hs hηM hη₁ hη₂ hηx hηp hE pos m a hb hδ hπ Fk hφF d' hπx B hbd'
+  have hC' := fun l (hl : l ∈ Icc l₁ l₂) => ((hE.exp_sub_one.add hEc).mono hl hr hl.2).trans_lt hC
+  exact logBoundCM_cvx p n hA3 hs (fun l hl => h0.trans hl.1) hηM hη₁ hη₂ hηx hηp hηc hE hπy pos m a hb hδ hπ Fk hφF
+    d' hπx F' hφ' q B hbd' hC'
+
 /-- `𝓔(ℓ)` of a case with the four changes of the paragraph "Convexity"; the exponent `e` no longer enters -/
 noncomputable def logBoundC (η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ → ℝ) (pos : Bool) (m : ℕ) (a b δ : ℝ)
     (π : ℕ → ℝ) (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (F' : ℕ → ℕ → ℝ) (φ' : ℕ → ℝ) (q : ℕ)
@@ -287,6 +402,12 @@ noncomputable def logBoundC (η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ →
   let c4 := logCase4C p n η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B
   let P := logPC p n ηc c4.2 (Real.exp E - 1 + c4.1) c4.1 F' φ' q B
   GaddEC p n πy P.2 (ℓ + P.1) + P.1
+
+theorem logBoundCM_zero (η₁ η₂ ηx ηp ηc ℓ E : ℝ) (πy : ℕ → ℝ) (pos : Bool) (m : ℕ) (a b δ : ℝ) (π : ℕ → ℝ)
+    (Fk : ℕ → ℕ → ℝ) (φF : ℕ → ℝ) (d' : ℕ) (πx : ℕ → ℝ) (F' : ℕ → ℕ → ℝ) (φ' : ℕ → ℝ) (q : ℕ) (B : ℤ) :
+    logBoundCM p n 0 η₁ η₂ ηx ηp ηc ℓ E πy pos m a b δ π Fk φF d' πx F' φ' q B =
+      logBoundC p n η₁ η₂ ηx ηp ηc ℓ E πy pos m a b δ π Fk φF d' πx F' φ' q B := by
+  simp only [logBoundCM, logBoundC, logCase4CM_zero]
 
 /-- Theorem 42's proof (`thm:log`), "Convexity": the bound `𝓔(ℓ)` of `thm42_case` is nonnegative and at most its
 convex variant at the same arguments, where the convex `b'` is below `d' + 2` and the convex `C` below one. -/
@@ -298,13 +419,10 @@ theorem logBound_sand (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {η₁ η₂ ηx ηp
     (hC : Real.exp E - 1 + (logCase4C p n η₁ η₂ ηx ηp E pos m a b δ π Fk φF d' πx B).1 < 1) :
     Sand (logBound p n η₁ η₂ ηx ηp ηc ℓ E πy pos e m a b δ π Fk φF d' πx F' φ' q B)
       (logBoundC p n η₁ η₂ ηx ηp ηc ℓ E πy pos m a b δ π Fk φF d' πx F' φ' q B) := by
-  obtain ⟨hEc, hχ⟩ := logCase4_sand p n hA3 hη₁ hη₂ hηx hηp hE pos e m a hb hδ hπ Fk hφF d' hπx B hbd
-  have hc4 : (0 : ℝ) ≤ Real.exp E - 1 := by
-    have := Real.one_le_exp hE
-    linarith
-  obtain ⟨hP1, hP2⟩ := logP_sand p n hA3 hηc hχ ((Sand.refl hc4).add hEc) hC hEc F' hφ' q B
-  obtain ⟨hεy, -⟩ := Gadd_sand p n hA3 (fun i => Sand.refl (hπy i)) hP2 ((Sand.refl hℓ).add hP1)
-  exact hεy.add hP1
+  have h := logBoundM_sand p n hA3 le_rfl hη₁ hη₂ hηx hηp hηc hℓ hE hπy pos e m a hb hδ hπ Fk hφF d' hπx F' hφ' q B hbd
+    (by rw [logCase4CM_zero]; exact hC)
+  rwa [logBoundM_zero, logBoundCM_zero] at h
+
 
 /-- Theorem 42's proof (`thm:log`), "Convexity": for a fixed case the convex `𝓔` is nonnegative, nondecreasing and
 convex in `ℓ ≥ 0` when `E`, `b`, `δ` and the part bounds `π`, `π^y` and `π^x` are, where `b' < d' + 2` and
@@ -320,9 +438,11 @@ theorem logBoundC_cvx (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) (hs : Convex ℝ s) 
       (logCase4C p n η₁ η₂ ηx ηp (E l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) B).1 < 1) :
     Cvx s fun l =>
       logBoundC p n η₁ η₂ ηx ηp ηc l (E l) (πy l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) F' φ' q B := by
-  obtain ⟨hEc, hχ⟩ := logCase4C_cvx p n hA3 hs hη₁ hη₂ hηx hηp hE pos m a hb hδ hπ Fk hφF d' hπx B hbd
-  obtain ⟨hP1, hP2⟩ := logPC_cvx p n hA3 hs hηc hχ (hE.exp_sub_one.add hEc) hC hEc F' hφ' q B
-  exact (GaddEC_cvx p n hA3 hs hπy hP2 ((Cvx.id hs h0).add hP1)).add hP1
+  have h := logBoundCM_cvx p n hA3 hs h0 le_rfl hη₁ hη₂ hηx hηp hηc hE hπy pos m a hb hδ hπ Fk hφF d' hπx F' hφ' q B
+    hbd (fun l hl => by rw [logCase4CM_zero]; exact hC l hl)
+  simp only [logBoundCM_zero] at h
+  exact h
+
 
 /-- `logBoundC_cvx` on an interval `[ℓ₁, ℓ₂]` of nonnegative `ℓ`, with `b' < d' + 2` and `C < 1` asked at `ℓ₂`
 only: both grow with `ℓ`. -/
@@ -338,13 +458,9 @@ theorem logBoundC_cvx_Icc (hA3 : ((n : ℝ) ^ 2 + n) * u p < 1) {l₁ l₂ : ℝ
       (logCase4C p n η₁ η₂ ηx ηp (E l₂) pos m a (b l₂) (δ l₂) (π l₂) Fk φF d' (πx l₂) B).1 < 1) :
     Cvx (Icc l₁ l₂) fun l =>
       logBoundC p n η₁ η₂ ηx ηp ηc l (E l) (πy l) pos m a (b l) (δ l) (π l) Fk φF d' (πx l) F' φ' q B := by
-  have hs : Convex ℝ (Icc l₁ l₂) := convex_Icc l₁ l₂
-  have hr : l₂ ∈ Icc l₁ l₂ := right_mem_Icc.mpr h12
-  have hbd' : ∀ l ∈ Icc l₁ l₂, coreBpC n m (b l) η₁ < d' + 2 := fun l hl =>
-    ((coreBpC_cvx n hs m hb hη₁).mono hl hr hl.2).trans_lt hbd
-  obtain ⟨hEc, -⟩ := logCase4C_cvx p n hA3 hs hη₁ hη₂ hηx hηp hE pos m a hb hδ hπ Fk hφF d' hπx B hbd'
-  have hC' := fun l (hl : l ∈ Icc l₁ l₂) => ((hE.exp_sub_one.add hEc).mono hl hr hl.2).trans_lt hC
-  exact logBoundC_cvx p n hA3 hs (fun l hl => h0.trans hl.1) hη₁ hη₂ hηx hηp hηc hE hπy pos m a hb hδ hπ Fk hφF
-    d' hπx F' hφ' q B hbd' hC'
+  have h := logBoundCM_cvx_Icc p n hA3 h0 h12 le_rfl hη₁ hη₂ hηx hηp hηc hE hπy pos m a hb hδ hπ Fk hφF d' hπx F'
+    hφ' q B hbd (by rw [logCase4CM_zero]; exact hC)
+  simp only [logBoundCM_zero] at h
+  exact h
 
 end ExpansionBounds
