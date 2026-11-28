@@ -6,8 +6,8 @@ import ExpansionBounds.DDSpec
 
 `thm42_8_both` takes the bounds of the start `y_0` as hypotheses. Here `y_0` is computed as step (1) of LOG does:
 the double-double logarithm of the double word `x̃`, or, where `x_0 ≥ 2^{1023}`, that of the halved `x̃_h` plus the
-double-double `ln 2` by AccurateDWPlusDW. Proposition 44 on its four algorithms (`prop44_ln_dd`, `prop44_ln_dd_dw`)
-and Theorem 3.1 of Joldes, Muller and Popescu (`accDWPlusDW_good`) give those bounds, so `thm42_8_dd` proves the start's
+double-double `ln 2` by AccurateDWPlusDW. Proposition 44 on its four algorithms in binary64 with subnormals
+(`prop44_ln_ddB`, `prop44_ln_ddB_dw`) and Theorem 3.1 of Joldes, Muller and Popescu (`accDWPlusDW_good`) give those bounds, so `thm42_8_dd` proves the start's
 bounds instead of taking them as hypotheses: the logarithm is within `9.926u^8|ln x| + 2^{-509}`, with what the run of
 `DD::ln` still assumes, the computed quotient `w` of its start (`hw0`, `hw1`) and the exponents it selects (`hrun`).
 -/
@@ -37,8 +37,8 @@ noncomputable def ln8Xs (S : ℝ → ℝ) (x : ℕ → ℝ) : ℝ × ℝ :=
 was halved, AccurateDWPlusDW of it and the double-double `ln 2` -/
 noncomputable def ln8Start (S : ℝ → ℝ) (x : ℕ → ℝ) (w : ℝ) (j₁ j₂ f fφ ft fc : ℤ) : ℝ × ℝ :=
   if x 0 < (2 : ℝ) ^ (1023 : ℤ) then
-    ddLn p (ddOps p) S (ln8Xs p S x) (ddLnY0 p (ln8Xs p S x) w) j₁ j₂ f fφ ft fc
-  else accDWPlusDW p (ddLn p (ddOps p) S (ln8Xs p S x) (ddLnY0 p (ln8Xs p S x) w) j₁ j₂ f fφ ft fc) ln8CL
+    ddLn p (ddOpsB p) S (ln8Xs p S x) (ddLnY0 p (ln8Xs p S x) w) j₁ j₂ f fφ ft fc
+  else accDWPlusDW p (ddLn p (ddOpsB p) S (ln8Xs p S x) (ddLnY0 p (ln8Xs p S x) w) j₁ j₂ f fφ ft fc) ln8CL
 
 omit [Prec_gt_0 p] in
 theorem two_zpow_neg_1071 : (2 : ℝ) ^ (-1071 : ℤ) = 1 / 2 ^ 1071 := by
@@ -80,9 +80,8 @@ of a scaling; the quotient `w` of `DD::ln`'s start within `u|x_l/x_h| + 2^{-1075
 exponents that the two runs select (`hrun` for `DD::ln`, `hsel` for LOG); and no overflow, the model having no
 largest number. Each run scales by its `2^k` in two steps, with `k₂ ≤ 0`; multidouble takes `k₁ = k/2`, rounded toward
 zero, so `k₂ > 0` where `k > 0`; both steps then scale up, which binary64 does exactly, and the value is that of the
-split `(k, 0)`. For binary64 the runs must also meet the paper's (A2′): every product, fused multiply-add and quotient
-returns what it would with an unbounded exponent range, as in the model, but the quotient `x_l/x_h` of `DD::ln`'s start,
-whose error a hypothesis bounds, and those that only select `k`, an exponent or a branch, which the paper exempts -/
+split `(k, 0)`. Both runs are binary64's with subnormals, (A2u): LOG's MUL is `mulB8` and `DD::ln`'s operations
+are `ddOpsB` -/
 theorem thm42_8_dd (hp : p = 53) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℕ → ℝ) (hx : ∀ i < 8, F p (x i)) (hH : Htheta p 8 2 x) (hX0 : 0 < ∑ i ∈ range 8, x i)
@@ -90,7 +89,7 @@ theorem thm42_8_dd (hp : p = 53) (S : ℝ → ℝ)
     (hw0 : |w - (ln8Xs p S x).2 / (ln8Xs p S x).1| ≤
       u p * |(ln8Xs p S x).2 / (ln8Xs p S x).1| + (2 : ℝ) ^ (-1075 : ℤ))
     (hw1 : (ln8Xs p S x).1 = 1 → w = (ln8Xs p S x).2) (j₁ j₂ f fφ ft fc : ℤ)
-    (hrun : DDLnRun p (ddOps p) S (ln8Xs p S x) (ddLnY0 p (ln8Xs p S x) w) j₁ j₂ f fφ ft fc) (y0 : ℕ → ℝ)
+    (hrun : DDLnRun p (ddOpsB p) S (ln8Xs p S x) (ddLnY0 p (ln8Xs p S x) w) j₁ j₂ f fφ ft fc) (y0 : ℕ → ℝ)
     (hy : y0 = pairExp (ln8Start p S x w j₁ j₂ f fφ ft fc))
     (k₁ k₂ e eφ et ec : ℤ) (hsel : Ln8Sel p S y0 x k₁ k₂ e eφ et ec) :
     |(ln8 p S y0 x k₁ k₂ e eφ et ec).sum - Real.log (∑ i ∈ range 8, x i)| ≤
@@ -106,7 +105,7 @@ theorem thm42_8_dd (hp : p = 53) (S : ℝ → ℝ)
   · -- the start is `DD::ln` of `x̃`
     have exs : ln8Xs p S x = ln8Xt p x := by simp only [ln8Xs, hlt, ↓reduceIte]
     have est : ln8Start p S x w j₁ j₂ f fφ ft fc =
-        ddLn p (ddOps p) S (ln8Xt p x) (ddLnY0 p (ln8Xt p x) w) j₁ j₂ f fφ ft fc := by
+        ddLn p (ddOpsB p) S (ln8Xt p x) (ddLnY0 p (ln8Xt p x) w) j₁ j₂ f fφ ft fc := by
       simp only [ln8Start, hlt, ↓reduceIte, exs]
     rw [exs] at hw0 hw1 hrun
     obtain ⟨hF1, hF2, hRN, hpos, hlog⟩ := ln8Xt_spec p hp x hx hH hX0
@@ -116,8 +115,8 @@ theorem thm42_8_dd (hp : p = 53) (S : ℝ → ℝ)
       show |Real.log ((ln8Xt p x).1 + (ln8Xt p x).2)| ≤ 7452 / 10
       rw [abs_le]
       constructor <;> linarith
-    have hb := prop44_ln_dd p hp S hS (ln8Xt p x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
-    have hL := prop44_ln_dd_dw p hp S hS (ln8Xt p x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
+    have hb := prop44_ln_ddB p hp S hS (ln8Xt p x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
+    have hL := prop44_ln_ddB_dw p hp S hS (ln8Xt p x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
     rw [← est] at hb hL
     obtain ⟨hy0, hyd, hy2⟩ := pairExp_dw p hL
     rw [← hy] at hy0 hyd hy2
@@ -131,7 +130,7 @@ theorem thm42_8_dd (hp : p = 53) (S : ℝ → ℝ)
     have hbig : (2 : ℝ) ^ (1023 : ℤ) ≤ x 0 := not_lt.mp hlt
     have exs : ln8Xs p S x = ln8Xh p S x := by simp only [ln8Xs, hlt, ↓reduceIte]
     have est : ln8Start p S x w j₁ j₂ f fφ ft fc =
-        accDWPlusDW p (ddLn p (ddOps p) S (ln8Xh p S x) (ddLnY0 p (ln8Xh p S x) w) j₁ j₂ f fφ ft fc) (ln8CL) := by
+        accDWPlusDW p (ddLn p (ddOpsB p) S (ln8Xh p S x) (ddLnY0 p (ln8Xh p S x) w) j₁ j₂ f fφ ft fc) (ln8CL) := by
       simp only [ln8Start, hlt, ↓reduceIte, exs]
     rw [exs] at hw0 hw1 hrun
     obtain ⟨hF1, hF2, hRN, hpos, hlog, hln2⟩ := ln8Xh_spec p hp S hS x hx hH hX0 hbig
@@ -149,8 +148,8 @@ theorem thm42_8_dd (hp : p = 53) (S : ℝ → ℝ)
       show |Real.log ((ln8Xh p S x).1 + (ln8Xh p S x).2)| ≤ 7452 / 10
       rw [abs_le]
       constructor <;> linarith
-    have hb := prop44_ln_dd p hp S hS (ln8Xh p S x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
-    have hL := prop44_ln_dd_dw p hp S hS (ln8Xh p S x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
+    have hb := prop44_ln_ddB p hp S hS (ln8Xh p S x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
+    have hL := prop44_ln_ddB_dw p hp S hS (ln8Xh p S x) hdw hpos hXt w hw0 hw1 j₁ j₂ f fφ ft fc hrun
     obtain ⟨hAdw, hAerr⟩ := accDWPlusDW_good p (by omega) hL (ln8CL_dw p hp)
     rw [← est] at hAdw hAerr
     obtain ⟨hy0, hyd, hy2⟩ := pairExp_dw p hAdw

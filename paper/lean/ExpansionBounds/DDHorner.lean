@@ -20,6 +20,8 @@ open Finset
 
 variable (p : ℤ)
 
+variable {ηP T : ℝ}
+
 /-- Horner's rule on double words with the product `M` by `z`: `ddHornerP j` is `p_{d-j}`, with `p_d = F_d` and
 `p_k = ADD(F_k, M(p_{k+1}))` -/
 noncomputable def ddHornerP (O : DWOps) (M : ℝ × ℝ → ℝ × ℝ) (Fk : ℕ → ℝ × ℝ) (d : ℕ) : ℕ → ℝ × ℝ
@@ -60,7 +62,7 @@ omit [Prec_gt_0 p] in
 /-- Lemma 33 (`lem:horner`) read with `n = 2`, by steps: for a product `M` by `z` within `e_P|z b| + D` on the double
 words `b` that satisfy `A`, each `p_{d-j}` whose predecessors satisfy `A` is a double word within `e_{d-j}` of
 `p^e_{d-j}` -/
-theorem dd_horner_step {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {M : ℝ × ℝ → ℝ × ℝ}
+theorem dd_horner_step {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {M : ℝ × ℝ → ℝ × ℝ}
     {A : ℝ × ℝ → Prop} {ze zb D : ℝ} (hzb : |ze| ≤ zb)
     (hM : ∀ b, DW p b → A b → DW p (M b) ∧ |dwVal (M b) - ze * dwVal b| ≤ eP p * |ze * dwVal b| + D)
     (Fk : ℕ → ℝ × ℝ) (hF : ∀ k, DW p (Fk k)) (Fe φ v : ℕ → ℝ) (hφ : ∀ k, |dwVal (Fk k) - Fe k| ≤ φ k)

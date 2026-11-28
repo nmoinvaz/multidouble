@@ -9,9 +9,9 @@ DWTimesDW2 (Algorithm 11, the MUL). Proposition 44 uses of each only that it ret
 error of its exact result: `e_A = 3u²/(1 - 4u)`, `e_F = 2u²`, `e_M = 2u²` and `e_P = 5u²/(1 + u)²`.
 
 Here the four operations are functions on pairs (`DWOps`) and these bounds are hypotheses on them (`DWSpec`), as the
-bounds of the double-word start are hypotheses of Theorem 22 in `SqrtDD.lean`. The exponent range is unbounded, which
-is (A2′) for the four operations: none of them loses anything to the subnormals, and `η_0` enters only where a scaling
-by a power of two or the start's quotient rounds.
+bounds of the double-word start are hypotheses of Theorem 22 in `SqrtDD.lean`. DWTimesDW2's bound has a slack `η_P`
+and holds without it where `|xy| ≥ T`: with an unbounded exponent range `η_P = T = 0`; in binary64 with subnormals
+`η_P = 2^{-1070}` and `T = 2^{-967}` (`DWB.lean`).
 -/
 
 namespace ExpansionBounds
@@ -49,8 +49,9 @@ structure DWOps where
   mul : ℝ × ℝ → ℝ × ℝ → ℝ × ℝ
 
 /-- the published bounds, as hypotheses: on double words, and floats for the second operand of `addF` and `mulF`, each
-operation returns a double word within `e_OP` of its exact result, relatively -/
-structure DWSpec (O : DWOps) : Prop where
+operation returns a double word within `e_OP` of its exact result, relatively; `mul` within `e_P|xy| + η_P`, and
+within `e_P|xy|` where `|xy| ≥ T` -/
+structure DWSpec (O : DWOps) (ηP T : ℝ) : Prop where
   add_dw : ∀ x y, DW p x → DW p y → DW p (O.add x y)
   add_err : ∀ x y, DW p x → DW p y → |dwVal (O.add x y) - (dwVal x + dwVal y)| ≤ eA p * |dwVal x + dwVal y|
   addF_dw : ∀ x y, DW p x → F p y → DW p (O.addF x y)
@@ -58,7 +59,10 @@ structure DWSpec (O : DWOps) : Prop where
   mulF_dw : ∀ x y, DW p x → F p y → DW p (O.mulF x y)
   mulF_err : ∀ x y, DW p x → F p y → |dwVal (O.mulF x y) - dwVal x * y| ≤ eM p * |dwVal x * y|
   mul_dw : ∀ x y, DW p x → DW p y → DW p (O.mul x y)
-  mul_err : ∀ x y, DW p x → DW p y → |dwVal (O.mul x y) - dwVal x * dwVal y| ≤ eP p * |dwVal x * dwVal y|
+  mul_err : ∀ x y, DW p x → DW p y → |dwVal (O.mul x y) - dwVal x * dwVal y| ≤ eP p * |dwVal x * dwVal y| + ηP
+  mul_err_big : ∀ x y, DW p x → DW p y → T ≤ |dwVal x * dwVal y| →
+    |dwVal (O.mul x y) - dwVal x * dwVal y| ≤ eP p * |dwVal x * dwVal y|
+  ηP_nonneg : 0 ≤ ηP
 
 /-- `e_F ≥ 0` -/
 theorem eF_nonneg : 0 ≤ eF p := by

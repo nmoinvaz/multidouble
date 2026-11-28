@@ -23,6 +23,14 @@ def ddLogHbQ (uq Dc C : ℚ) (φ' : ℕ → ℚ) (q : ℕ) : ℚ :=
 
 variable (p : ℤ)
 
+variable {ηP T : ℝ}
+
+/-- `η_P ≥ 0` -/
+theorem dd2EtaP_nonneg_q : (0 : ℚ) ≤ dd2EtaP := by unfold dd2EtaP; positivity
+
+/-- `η_P ≥ 0`, over `ℝ` -/
+theorem dd2EtaP_nonneg : (0 : ℝ) ≤ ((dd2EtaP : ℚ) : ℝ) := by exact_mod_cast dd2EtaP_nonneg_q
+
 /-- `h̄` grows with `C` -/
 theorem ddLogHb_mono (hu : 4 * u p < 1) {C C' Dc : ℝ} (hC0 : 0 ≤ C) (hCC : C ≤ C') (hDc : 0 ≤ Dc) {φ' : ℕ → ℝ}
     (hφ' : ∀ k, 0 ≤ φ' k) (q : ℕ) : ddLogHb p Dc C φ' q ≤ ddLogHb p Dc C' φ' q := by
@@ -60,19 +68,20 @@ theorem ddTbC_le (pos : Bool) {b : ℚ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) : ddTbC 
 /-- `E_0` with the theorem's `t̄` is at most the mirror's value with the convex mode's, at any larger `b₂ ≤ 1` -/
 theorem ddCoreE_le_of_le (hu : 4 * u p < 1) {uq : ℚ} (h : (uq : ℝ) = u p) (pos : Bool) {b : ℝ} {b2 η : ℚ}
     (hη : 0 ≤ η) (hb0 : 0 ≤ b) (hb : b ≤ b2) (hb1 : b2 ≤ 1) {φ : ℕ → ℚ} (hφ : ∀ k, 0 ≤ φ k) (d : ℕ) :
-    ddCoreE p (coreT pos b 0) η b (fun k => φ k) d ≤ ((ddCoreEQ uq (ddTbCQ pos b2) η b2 φ d : ℚ) : ℝ) := by
+    ddCoreE p ((dd2EtaP : ℚ) : ℝ) (coreT pos b 0) η b (fun k => φ k) d ≤
+      ((ddCoreEQ uq dd2EtaP (ddTbCQ pos b2) η b2 φ d : ℚ) : ℝ) := by
   have hηr : (0 : ℝ) ≤ ((η : ℚ) : ℝ) := by exact_mod_cast hη
   have hs : Convex ℝ (Icc 0 (b2 : ℝ)) := convex_Icc 0 _
   have hid : Cvx (Icc 0 (b2 : ℝ)) fun x => x := Cvx.id hs fun x hx => hx.1
   have hb2r : ((b2 : ℚ) : ℝ) ≤ 1 := by exact_mod_cast hb1
   have hb20 : (0 : ℚ) ≤ b2 := by exact_mod_cast hb0.trans hb
   have hφr : ∀ k, (0 : ℝ) ≤ ((φ k : ℚ) : ℝ) := fun k => by exact_mod_cast hφ k
-  have hF := cvx_ddCoreE p hu (cvx_ddTbC hid pos) hid hηr hφr d (fun x hx => by
+  have hF := cvx_ddCoreE p hu dd2EtaP_nonneg (cvx_ddTbC hid pos) hid hηr hφr d (fun x hx => by
     have : (0 : ℝ) ≤ (d : ℝ) := Nat.cast_nonneg d
     linarith [hx.2])
-  have h1 := ddCoreE_mono p hu (coreT_le_ddTbC pos b) (η : ℝ) b (fun k => ((φ k : ℚ) : ℝ)) d
+  have h1 := ddCoreE_mono p (ηP := ((dd2EtaP : ℚ) : ℝ)) hu (coreT_le_ddTbC pos b) (η : ℝ) b (fun k => ((φ k : ℚ) : ℝ)) d
   have h2 := hF.mono ⟨hb0, hb⟩ ⟨hb0.trans hb, le_rfl⟩ hb
-  have h3 := ddCoreE_mono p hu (ddTbC_le pos hb20 hb1) (η : ℝ) (b2 : ℝ) (fun k => ((φ k : ℚ) : ℝ)) d
+  have h3 := ddCoreE_mono p (ηP := ((dd2EtaP : ℚ) : ℝ)) hu (ddTbC_le pos hb20 hb1) (η : ℝ) (b2 : ℝ) (fun k => ((φ k : ℚ) : ℝ)) d
   rw [cast_ddCoreEQ p h]
   exact h1.trans (h2.trans h3)
 
@@ -99,14 +108,14 @@ theorem four_u_lt (hp : p = 53) : 4 * u p < 1 := by
 target `T`: the bound of the convex mode within `T`; `0 ≤ C ≤ 2^{-40}`; the floor of EXP's scaling back; and the
 sizes `b ≤ 1/2`, `E_0 ≤ 1/4` and `E + b + δ ≤ 1` -/
 def DDLAt (pos : Bool) (d : ℕ) (a : ℚ) (l E b δ T : ℝ) : Prop :=
-  ddLogBoundC p (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) (dd2Eta : ℚ) l E pos a b δ
+  ddLogBoundC p ((dd2EtaP : ℚ) : ℝ) (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) (dd2Eta : ℚ) l E pos a b δ
       (fun k => dd2Phi k) d (fun k => ddlPhi k) 3 118 ≤ T ∧
-    0 ≤ ddLogCC p (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) E pos a b δ (fun k => dd2Phi k) d 118 ∧
-    ddLogCC p (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) E pos a b δ (fun k => dd2Phi k) d 118 ≤
+    0 ≤ ddLogCC p ((dd2EtaP : ℚ) : ℝ) (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) E pos a b δ (fun k => dd2Phi k) d 118 ∧
+    ddLogCC p ((dd2EtaP : ℚ) : ℝ) (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) E pos a b δ (fun k => dd2Phi k) d 118 ≤
       ((ddlCg : ℚ) : ℝ) ∧
     (d ≠ 1 → ((dd2Floor : ℚ) : ℝ) * (1 + u p) ≤
-      (a : ℝ) / (1 + a) - ddCoreE p (coreT pos b 0) 0 b (fun k => dd2Phi k) d) ∧
-    b ≤ 1 / 2 ∧ ddCoreE p (coreT pos b 0) (dd2Eta : ℚ) b (fun k => dd2Phi k) d ≤ 1 / 4 ∧ E + b + δ ≤ 1
+      (a : ℝ) / (1 + a) - ddCoreE p ((dd2EtaP : ℚ) : ℝ) (coreT pos b 0) 0 b (fun k => dd2Phi k) d) ∧
+    b ≤ 1 / 2 ∧ ddCoreE p ((dd2EtaP : ℚ) : ℝ) (coreT pos b 0) (dd2Eta : ℚ) b (fun k => dd2Phi k) d ≤ 1 / 4 ∧ E + b + δ ≤ 1
 
 /-- the facts of a case at `ℓ` beside the bound, from the checks at the upper end `ℓ₂` of its interval, for `E`,
 `δ` and `b` in the class on `[ℓ₁, ℓ₂]` with the checked values at `ℓ₂` -/
@@ -114,13 +123,13 @@ theorem ddl_side (hp : p = 53) {pos : Bool} {d : ℕ} {a l₂ E2 b2 δ2 : ℚ} (
     (cC : ddlCQ pos d a E2 b2 δ2 ≤ ddlCg) (cF : DDLFloor pos d a b2) (cS : DDLSize pos d b2) {l₁ : ℝ}
     {E δ b : ℝ → ℝ} (hE : Cvx (Icc l₁ (l₂ : ℝ)) E) (hδ : Cvx (Icc l₁ (l₂ : ℝ)) δ) (hb : Cvx (Icc l₁ (l₂ : ℝ)) b)
     (hE2 : E l₂ = E2) (hb2 : b l₂ = b2) (hδ2 : δ l₂ = δ2) {l : ℝ} (hl : l ∈ Icc l₁ (l₂ : ℝ)) :
-    0 ≤ ddLogCC p (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) (E l) pos a (b l) (δ l)
+    0 ≤ ddLogCC p ((dd2EtaP : ℚ) : ℝ) (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) (E l) pos a (b l) (δ l)
         (fun k => dd2Phi k) d 118 ∧
-      ddLogCC p (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) (E l) pos a (b l) (δ l)
+      ddLogCC p ((dd2EtaP : ℚ) : ℝ) (dd2Eta : ℚ) ((2 * dd2Eta : ℚ) : ℝ) ((2 * dd2Eta : ℚ) : ℝ) (E l) pos a (b l) (δ l)
         (fun k => dd2Phi k) d 118 ≤ ((ddlCg : ℚ) : ℝ) ∧
       (d ≠ 1 → ((dd2Floor : ℚ) : ℝ) * (1 + u p) ≤
-        (a : ℝ) / (1 + a) - ddCoreE p (coreT pos (b l) 0) 0 (b l) (fun k => dd2Phi k) d) ∧
-      b l ≤ 1 / 2 ∧ ddCoreE p (coreT pos (b l) 0) (dd2Eta : ℚ) (b l) (fun k => dd2Phi k) d ≤ 1 / 4 ∧
+        (a : ℝ) / (1 + a) - ddCoreE p ((dd2EtaP : ℚ) : ℝ) (coreT pos (b l) 0) 0 (b l) (fun k => dd2Phi k) d) ∧
+      b l ≤ 1 / 2 ∧ ddCoreE p ((dd2EtaP : ℚ) : ℝ) (coreT pos (b l) 0) (dd2Eta : ℚ) (b l) (fun k => dd2Phi k) d ≤ 1 / 4 ∧
       E l + b l + δ l ≤ 1 := by
   have hu := red8U_cast p hp
   have h4 := four_u_lt p hp
@@ -149,12 +158,12 @@ theorem ddl_side (hp : p = 53) {pos : Bool} {d : ℕ} {a l₂ E2 b2 δ2 : ℚ} (
     rw [hb2] at h1
     have : (0 : ℝ) ≤ (d : ℝ) := Nat.cast_nonneg d
     linarith
-  have hCv := cvx_ddLogCC p h4 hE hδ hb hηr hη2r hη2r pos (a : ℝ) hφFr d hbd 118
+  have hCv := cvx_ddLogCC p h4 dd2EtaP_nonneg hE hδ hb hηr hη2r hη2r pos (a : ℝ) hφFr d hbd 118
   have hb1 : b2 ≤ 1 := by linarith
   refine ⟨hCv.nonneg l hl, ?_, fun hd => ?_, hbl.trans hb2r, ?_, ?_⟩
   · have hm := hCv.mono hl h2 hl.2
     rw [hE2, hb2, hδ2] at hm
-    have hn := (ddLogBoundC_le p hu h4 hη hη2 hη2 hη q1 q2 q3 q4 q5 q6 q7 pos hφF d hφ' 3 118 q8).2
+    have hn := (ddLogBoundC_le p hu h4 dd2EtaP_nonneg_q hη hη2 hη2 hη q1 q2 q3 q4 q5 q6 q7 pos hφF d hφ' 3 118 q8).2
     exact hm.trans (hn.trans (by exact_mod_cast cC))
   · have h1 := ddCoreE_le_of_le p h4 hu pos (le_refl (0 : ℚ)) (hb.nonneg l hl) hbl hb1 hφF d
     rw [Rat.cast_zero] at h1
@@ -162,7 +171,7 @@ theorem ddl_side (hp : p = 53) {pos : Bool} {d : ℕ} {a l₂ E2 b2 δ2 : ℚ} (
     rw [Rat.cast_mul, Rat.cast_add, Rat.cast_one, Rat.cast_sub, Rat.cast_div, Rat.cast_add, Rat.cast_one, hu] at h3
     linarith
   · have h1 := ddCoreE_le_of_le p h4 hu pos hη (hb.nonneg l hl) hbl hb1 hφF d
-    have h3 : ((ddCoreEQ red8U (ddTbCQ pos b2) dd2Eta b2 dd2Phi d : ℚ) : ℝ) ≤ 1 / 4 := by
+    have h3 : ((ddCoreEQ red8U dd2EtaP (ddTbCQ pos b2) dd2Eta b2 dd2Phi d : ℚ) : ℝ) ≤ 1 / 4 := by
       have := (Rat.cast_le (K := ℝ)).mpr z2
       rw [Rat.cast_div, Rat.cast_one, Rat.cast_ofNat] at this
       exact this
@@ -184,7 +193,7 @@ theorem ddl_chord (hp : p = 53) {pos : Bool} {d : ℕ} {a l₁ E1 b1 l₂ E2 b2 
   have hη2 : (0 : ℚ) ≤ 2 * dd2Eta := by linarith
   have hφF : ∀ k, 0 ≤ dd2Phi k := fun k => abs_nonneg _
   have hφ' : ∀ k, 0 ≤ ddlPhi k := fun k => abs_nonneg _
-  exact ⟨dd_log_chord_cert p hu h4 hη hη2 hη2 hη hE hδ hb hE1 hE2 hb1 hb2 hδ1 hδ2 pos hφF d hφ' 3 118 k1 k2 c1 c2
+  exact ⟨dd_log_chord_cert p hu h4 dd2EtaP_nonneg_q hη hη2 hη2 hη hE hδ hb hE1 hE2 hb1 hb2 hδ1 hδ2 pos hφF d hφ' 3 118 k1 k2 c1 c2
     hl, ddl_side p hp k2 cC cF cS hE hδ hb hE2 hb2 hδ2 hl⟩
 
 /-- from the kernel's checks of a chord from `0` to the interval `[0, ℓ₂]`: `DDLAt` holds at every `ℓ` of the
@@ -202,7 +211,7 @@ theorem ddl_chord0 (hp : p = 53) {pos : Bool} {d : ℕ} {a l₂ E2 b2 : ℚ} (hk
   have hφF : ∀ k, 0 ≤ dd2Phi k := fun k => abs_nonneg _
   have hφ' : ∀ k, 0 ≤ ddlPhi k := fun k => abs_nonneg _
   have hδ2 : δ l₂ = ((0 : ℚ) : ℝ) := by rw [hδ0, Rat.cast_zero]
-  exact ⟨dd_log_chord_zero_cert p hu h4 hη hη2 hη2 hη hE hδ hb (by rw [hE1, Rat.cast_zero]) hE2
+  exact ⟨dd_log_chord_zero_cert p hu h4 dd2EtaP_nonneg_q hη hη2 hη2 hη hE hδ hb (by rw [hE1, Rat.cast_zero]) hE2
     (by rw [hb1, Rat.cast_zero]) hb2 (by rw [hδ0, Rat.cast_zero]) hδ2 pos hφF d hφ' 3 118 k1 k2 c1 c2 hl,
     ddl_side p hp k2 cC cF cS hE hδ hb hE2 hb2 hδ2 hl⟩
 

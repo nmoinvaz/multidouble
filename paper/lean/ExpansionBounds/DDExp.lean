@@ -23,9 +23,11 @@ open Finset
 
 variable (p : ℤ)
 
-/-- the bound of a case read with `n = 2`: `ε = (E_0 + e_F Z)/v + e^δ - 1` -/
-noncomputable def ddExpEps (η : ℝ) (pos : Bool) (a b δ : ℝ) (φ : ℕ → ℝ) (d' : ℕ) : ℝ :=
-  (ddCoreE p (coreT pos b 0) η b φ d' + eF p * expZ pos a b (ddCoreE p (coreT pos b 0) η b φ d')) /
+variable {ηP T : ℝ}
+
+/-- the bound of a case read with `n = 2`: `ε = (E_0 + e_F Z)/v + e^δ - 1`, each MUL within `e_P|xy| + η_P` -/
+noncomputable def ddExpEps (ηP η : ℝ) (pos : Bool) (a b δ : ℝ) (φ : ℕ → ℝ) (d' : ℕ) : ℝ :=
+  (ddCoreE p ηP (coreT pos b 0) η b φ d' + eF p * expZ pos a b (ddCoreE p ηP (coreT pos b 0) η b φ d')) /
     expV pos a b δ + Real.exp δ - 1
 
 variable [Prec_gt_0 p]
@@ -33,20 +35,21 @@ variable [Prec_gt_0 p]
 /-- Theorem 40 (`thm:exp`) read with `n = 2`, for a case: if the double word `r` is within `δ` of
 `r_e = x - k ln 2`, with `a ≤ |r| ≤ b`, the case's sign and degree `d'`, then `y = 2^k DWPlusFP(t, 1)`, each part of
 the scaling rounded by `S₃`, satisfies `|y - e^x| ≤ ε e^x + 2η₃` -/
-theorem dd_thm40_case {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo η₃ : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
+theorem dd_thm40_case {O : DWOps} (hO : DWSpec p O ηP T) (hu : 4 * u p < 1) {η lo η₃ : ℝ} {S : ℝ × ℝ → ℝ × ℝ}
     (hS : SclDW p η lo S) {S₃ : ℝ → ℝ} (hS₃ : Scl p η₃ S₃) (r : ℝ × ℝ) (hr : DW p r) (X : ℝ) (k : ℤ) (δ : ℝ)
     (hδ : |dwVal r - (X - k * Real.log 2)| ≤ δ) (a b : ℝ) (ha0 : 0 ≤ a) (ha : a ≤ |dwVal r|)
     (hb : |dwVal r| ≤ b) (e : ℤ) (d' : ℕ) (hd : 1 ≤ d') (hbd : b < d' + 2) (Fk : ℕ → ℝ × ℝ)
     (hF : ∀ k, DW p (Fk k)) (φ : ℕ → ℝ) (hφ : ∀ k, |dwVal (Fk k) - invF k| ≤ φ k) (pos : Bool)
     (hsgn : if pos then 0 ≤ dwVal r else dwVal r ≤ 0)
-    (hlo : d' ≠ 1 → lo * (1 + u p) ≤ a / (1 + a) - ddCoreE p (coreT pos b 0) 0 b φ d') :
+    (hlo : d' ≠ 1 → lo * (1 + u p) ≤ a / (1 + a) - ddCoreE p ηP (coreT pos b 0) 0 b φ d')
+    (he : d' ≠ 1 → (2 : ℝ) ^ e ≤ 2 * b) :
     |S₃ ((2 : ℝ) ^ k * (O.addF (ddExpT O S e r Fk d') 1).1) +
         S₃ ((2 : ℝ) ^ k * (O.addF (ddExpT O S e r Fk d') 1).2) - Real.exp X| ≤
-      ddExpEps p η pos a b δ φ d' * Real.exp X + 2 * η₃ := by
-  obtain ⟨c1, c2, -⟩ := dd_core p hO hu hS r hr a b ha0 ha hb e d' hd hbd Fk hF φ hφ pos hsgn hlo
+      ddExpEps p ηP η pos a b δ φ d' * Real.exp X + 2 * η₃ := by
+  obtain ⟨c1, c2, -⟩ := dd_core p hO hu hS r hr a b ha0 ha hb e d' hd hbd Fk hF φ hφ pos hsgn hlo he
   obtain ⟨R, hR⟩ : ∃ R, R = dwVal r := ⟨_, rfl⟩
   rw [← hR] at hδ ha hb hsgn c1
-  obtain ⟨E, hE⟩ : ∃ E, E = ddCoreE p (coreT pos b 0) η b φ d' := ⟨_, rfl⟩
+  obtain ⟨E, hE⟩ : ∃ E, E = ddCoreE p ηP (coreT pos b 0) η b φ d' := ⟨_, rfl⟩
   obtain ⟨t, ht⟩ : ∃ t, t = ddExpT O S e r Fk d' := ⟨_, rfl⟩
   rw [← hE, ← ht] at c1
   rw [← ht] at c2 ⊢
@@ -62,7 +65,7 @@ theorem dd_thm40_case {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo η
       _ ≤ |S₃ ((2 : ℝ) ^ k * y.1) - (2 : ℝ) ^ k * y.1| + |S₃ ((2 : ℝ) ^ k * y.2) - (2 : ℝ) ^ k * y.2| :=
           abs_add_le _ _
       _ ≤ 2 * η₃ := by linarith
-  suffices hmain : |(2 : ℝ) ^ k * dwVal y - Real.exp X| ≤ ddExpEps p η pos a b δ φ d' * Real.exp X by
+  suffices hmain : |(2 : ℝ) ^ k * dwVal y - Real.exp X| ≤ ddExpEps p ηP η pos a b δ φ d' * Real.exp X by
     rw [show S₃ ((2 : ℝ) ^ k * y.1) + S₃ ((2 : ℝ) ^ k * y.2) - Real.exp X =
       (S₃ ((2 : ℝ) ^ k * y.1) + S₃ ((2 : ℝ) ^ k * y.2) - (2 : ℝ) ^ k * dwVal y) +
         ((2 : ℝ) ^ k * dwVal y - Real.exp X) by ring]
@@ -126,7 +129,7 @@ theorem dd_thm40_case {O : DWOps} (hO : DWSpec p O) (hu : 4 * u p < 1) {η lo η
   have hfac : E + εs ≤ (E + εs) / expV pos a b δ * Real.exp re := by
     rw [div_mul_eq_mul_div, le_div_iff₀ hv0]
     exact mul_le_mul_of_nonneg_left hv (by linarith)
-  have heps : ddExpEps p η pos a b δ φ d' = (E + εs) / expV pos a b δ + Real.exp δ - 1 := by
+  have heps : ddExpEps p ηP η pos a b δ φ d' = (E + εs) / expV pos a b δ + Real.exp δ - 1 := by
     rw [ddExpEps, ← hE, hεsd]
   rw [heps, hX, show (2 : ℝ) ^ k * dwVal y - (2 : ℝ) ^ k * Real.exp re = (2 : ℝ) ^ k * (dwVal y - Real.exp re) by ring,
     abs_mul, abs_of_pos (by positivity)]
@@ -220,25 +223,26 @@ rounds each part by `S`, which keeps a value or rounds one below `2^{-1022}` to 
 `η_0 = 2^{-1075}`, and the last scaling, by `2^k`, is in two steps, `2^{k₁}` then `2^{k₂}` with `k₂ ≤ 0`. The
 factors of a product are scaled exactly, as in Lemma 33, which binary64 does where it scales them up, as a run does.
 Then `|y - e^x| ≤ ε e^x + 2^{-1073}`, with step (3)'s `2η_0` in `ε`; the floor of the scaling back is `2^{-967}` -/
-theorem dd_thm40_case_sub (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem dd_thm40_case_sub (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (r : ℝ × ℝ) (hr : DW p r) (X : ℝ) (k₁ k₂ : ℤ) (hk : k₂ ≤ 0) (δ : ℝ)
     (hδ : |dwVal r - (X - (k₁ + k₂ : ℤ) * Real.log 2)| ≤ δ) (a b : ℝ) (ha0 : 0 ≤ a) (ha : a ≤ |dwVal r|)
     (hb : |dwVal r| ≤ b) (e : ℤ) (d' : ℕ) (hd : 1 ≤ d') (hbd : b < d' + 2) (Fk : ℕ → ℝ × ℝ)
     (hF : ∀ k, DW p (Fk k)) (φ : ℕ → ℝ) (hφ : ∀ k, |dwVal (Fk k) - invF k| ≤ φ k) (pos : Bool)
     (hsgn : if pos then 0 ≤ dwVal r else dwVal r ≤ 0)
-    (hlo : d' ≠ 1 → (2 : ℝ) ^ (-967 : ℤ) * (1 + u p) ≤ a / (1 + a) - ddCoreE p (coreT pos b 0) 0 b φ d') :
+    (hlo : d' ≠ 1 → (2 : ℝ) ^ (-967 : ℤ) * (1 + u p) ≤ a / (1 + a) - ddCoreE p ηP (coreT pos b 0) 0 b φ d')
+    (he : d' ≠ 1 → (2 : ℝ) ^ e ≤ 2 * b) :
     |S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ * (O.addF (ddExpT O (fun v => (S v.1, S v.2)) e r Fk d') 1).1)) +
         S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ * (O.addF (ddExpT O (fun v => (S v.1, S v.2)) e r Fk d') 1).2)) -
           Real.exp X| ≤
-      ddExpEps p ((2 : ℝ) ^ (-1075 : ℤ)) pos a b δ φ d' * Real.exp X + (2 : ℝ) ^ (-1073 : ℤ) := by
+      ddExpEps p ηP ((2 : ℝ) ^ (-1075 : ℤ)) pos a b δ φ d' * Real.exp X + (2 : ℝ) ^ (-1073 : ℤ) := by
   have hS0 := Scl.of_grid p hp S hS
   have hu : 4 * u p < 1 := by
     unfold u
     rw [hp]
     norm_num
   have h := dd_thm40_case p hO hu (SclDW.of_grid p hp S hS) (hS0.two_step p hk) r hr X (k₁ + k₂) δ hδ a b ha0 ha hb
-    e d' hd hbd Fk hF φ hφ pos hsgn hlo
+    e d' hd hbd Fk hF φ hφ pos hsgn hlo he
   have hsc : ∀ s : ℝ, (2 : ℝ) ^ (-k₂) * ((2 : ℝ) ^ (k₁ + k₂) * s) = (2 : ℝ) ^ k₁ * s := fun s => by
     rw [← mul_assoc, ← zpow_add₀ two_ne_zero, show -k₂ + (k₁ + k₂) = k₁ by ring]
   have h2 : (2 : ℝ) * ((2 : ℝ) * (2 : ℝ) ^ (-1075 : ℤ)) = (2 : ℝ) ^ (-1073 : ℤ) := by

@@ -28,17 +28,20 @@ def dd2Eta : ℚ := 1 / 2 ^ 1075
 /-- the floor `2^{-967}` of the scaling back -/
 def dd2Floor : ℚ := 1 / 2 ^ 967
 
+/-- `η_P = 2^{-1070}`: binary64's DWTimesDW2 is within `e_P|xy| + η_P` of `xy` (`dwTimesDW2B_good`) -/
+def dd2EtaP : ℚ := 1 / 2 ^ 1070
+
 /-- step (3)'s degree for the exponent `e`: `min(27, ⌈B/(-e - 1)⌉)` for `e ≥ -1 - B`, and `1` below, `B = 118` -/
 def ddDeg (e : ℤ) : ℕ := if e < -119 then 1 else min 27 ((118 + (-e - 1) - 1) / (-e - 1)).toNat
 
 /-- an interval `[a, b]` of `|r|` of degree `d` and one sign: the floor of the scaling back for `d ≠ 1`, the
-mirror's divisor positive and numerator nonnegative, and `ε ≤ 5.465u²` -/
+mirror's divisor positive and numerator nonnegative, and `ε ≤ 5.465u²`, each MUL within `e_P|xy| + η_P` -/
 def DD2Sign (pos : Bool) (d : ℕ) (a b : ℚ) : Prop :=
-  (d ≠ 1 → dd2Floor * (1 + red8U) ≤ a / (1 + a) - ddCoreEQ red8U (ddT0Q pos b) 0 b dd2Phi d) ∧
+  (d ≠ 1 → dd2Floor * (1 + red8U) ≤ a / (1 + a) - ddCoreEQ red8U dd2EtaP (ddT0Q pos b) 0 b dd2Phi d) ∧
     0 < (if pos then expLoQ (a - dyQ dd2DeltaS) else expLoQ (-b - dyQ dd2DeltaS)) ∧
-    0 ≤ ddCoreEQ red8U (ddT0Q pos b) dd2Eta b dd2Phi d +
-      eFQ red8U * ((if pos then expUpQ b else expUpQ (-a)) + ddCoreEQ red8U (ddT0Q pos b) dd2Eta b dd2Phi d) ∧
-    ddExpEpsQ red8U dd2Eta pos a b (dyQ dd2DeltaS) dd2Phi d ≤ 5465 / 1000 * red8U ^ 2
+    0 ≤ ddCoreEQ red8U dd2EtaP (ddT0Q pos b) dd2Eta b dd2Phi d +
+      eFQ red8U * ((if pos then expUpQ b else expUpQ (-a)) + ddCoreEQ red8U dd2EtaP (ddT0Q pos b) dd2Eta b dd2Phi d) ∧
+    ddExpEpsQ red8U dd2EtaP dd2Eta pos a b (dyQ dd2DeltaS) dd2Phi d ≤ 5465 / 1000 * red8U ^ 2
 
 instance (pos : Bool) (d : ℕ) (a b : ℚ) : Decidable (DD2Sign pos d a b) := by
   unfold DD2Sign

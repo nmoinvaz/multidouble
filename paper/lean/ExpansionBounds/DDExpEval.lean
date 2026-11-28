@@ -37,21 +37,21 @@ def ddHornerBQ (uq zb D : ℚ) (φ v : ℕ → ℚ) (d : ℕ) : ℕ → ℚ
     let Dk := zb * e1 + φ k + (ePQ uq * (zb * (v (k + 1) + e1)) + D)
     Dk + eAQ uq * (v k + Dk)
 
-/-- `E_0` read with `n = 2` and `m = 0` over `ℚ` -/
-def ddCoreEQ (uq T0 η b : ℚ) (φ : ℕ → ℚ) (d' : ℕ) : ℚ :=
+/-- `E_0` read with `n = 2` and `m = 0` over `ℚ`, each MUL within `e_P|xy| + η_P` -/
+def ddCoreEQ (uq ηPq T0 η b : ℚ) (φ : ℕ → ℚ) (d' : ℕ) : ℚ :=
   if d' = 1 then eTrQ b 1 else
-    let e2 := ddHornerBQ uq b 0 φ (coreVXQ b d') d' (d' - 2)
+    let e2 := ddHornerBQ uq b ηPq φ (coreVXQ b d') d' (d' - 2)
     let Zw := b * (coreVXQ b d' 2 + e2)
-    let ε1 := ePQ uq * Zw
-    let Em := ePQ uq * (b * (Zw + ε1)) + b * (ε1 + b * e2) + eTrQ b d'
+    let ε1 := ePQ uq * Zw + ηPq
+    let Em := ePQ uq * (b * (Zw + ε1)) + 2 * b * ηPq + b * (ε1 + b * e2) + eTrQ b d'
     Em + eAQ uq * (T0 + Em) + 2 * η
 
 /-- `t̄_0`'s bound: `e^b - 1` for `r ≥ 0` and `1 - e^{-b}` for `r ≤ 0`, on the enclosure of `e^z` -/
 def ddT0Q (pos : Bool) (b : ℚ) : ℚ := if pos then expUpQ b - 1 else 1 - expLoQ (-b)
 
 /-- the bound `ε` of a case over `ℚ`, each `e^z` from its enclosure on the side that raises `ε` -/
-def ddExpEpsQ (uq η : ℚ) (pos : Bool) (a b δ : ℚ) (φ : ℕ → ℚ) (d' : ℕ) : ℚ :=
-  let E := ddCoreEQ uq (ddT0Q pos b) η b φ d'
+def ddExpEpsQ (uq ηPq η : ℚ) (pos : Bool) (a b δ : ℚ) (φ : ℕ → ℚ) (d' : ℕ) : ℚ :=
+  let E := ddCoreEQ uq ηPq (ddT0Q pos b) η b φ d'
   (E + eFQ uq * ((if pos then expUpQ b else expUpQ (-a)) + E)) /
     (if pos then expLoQ (a - δ) else expLoQ (-b - δ)) + expUpQ δ - 1
 
@@ -73,6 +73,8 @@ theorem ddEps_real_le {E Eq Z0 Z0q V Vq D Dq cF : ℝ} (hcF : 0 ≤ cF) (hE : E 
   linarith
 
 variable (p : ℤ) {uq : ℚ} (h : (uq : ℝ) = u p)
+
+variable {ηP T : ℝ}
 
 include h in
 /-- `eAQ`, cast to `ℝ`, is `e_A` -/
@@ -107,8 +109,8 @@ theorem cast_ddHornerBQ (zb D : ℚ) (φ v : ℕ → ℚ) (d : ℕ) : ∀ j,
 
 include h in
 /-- `ddCoreEQ`, cast to `ℝ`, is `E_0` at the cast arguments -/
-theorem cast_ddCoreEQ (T0 η b : ℚ) (φ : ℕ → ℚ) (d' : ℕ) :
-    ((ddCoreEQ uq T0 η b φ d' : ℚ) : ℝ) = ddCoreE p T0 η b (fun k => φ k) d' := by
+theorem cast_ddCoreEQ (ηPq T0 η b : ℚ) (φ : ℕ → ℚ) (d' : ℕ) :
+    ((ddCoreEQ uq ηPq T0 η b φ d' : ℚ) : ℝ) = ddCoreE p ηPq T0 η b (fun k => φ k) d' := by
   have hv : (fun k => ((coreVXQ b d' k : ℚ) : ℝ)) = coreV (b : ℝ) d' := funext fun k => cast_coreVXQ b d' k
   unfold ddCoreEQ ddCoreE
   split_ifs with hd
@@ -116,11 +118,10 @@ theorem cast_ddCoreEQ (T0 η b : ℚ) (φ : ℕ → ℚ) (d' : ℕ) :
   · simp only
     push_cast
     rw [cast_ddHornerBQ p h, hv, cast_ePQ p h, cast_eAQ p h, cast_eTrQ, cast_coreVXQ]
-    simp only [Rat.cast_zero]
 
 /-- `E_0` grows with `t̄_0` -/
 theorem ddCoreE_mono (hu : 4 * u p < 1) {T0 T0' : ℝ} (hT : T0 ≤ T0') (η b : ℝ) (φ : ℕ → ℝ) (d' : ℕ) :
-    ddCoreE p T0 η b φ d' ≤ ddCoreE p T0' η b φ d' := by
+    ddCoreE p ηP T0 η b φ d' ≤ ddCoreE p ηP T0' η b φ d' := by
   unfold ddCoreE
   split_ifs
   · exact le_rfl
@@ -144,34 +145,35 @@ theorem ddT0_le (pos : Bool) {b : ℚ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
 
 include h in
 /-- `E_0` is at most its mirror's value, for `0 ≤ b ≤ 1` -/
-theorem ddCoreE_le (hu : 4 * u p < 1) (pos : Bool) {b : ℚ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (η : ℚ) (φ : ℕ → ℚ)
+theorem ddCoreE_le (hu : 4 * u p < 1) (pos : Bool) {b : ℚ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (ηPq η : ℚ) (φ : ℕ → ℚ)
     (d' : ℕ) :
-    ddCoreE p (coreT pos (b : ℝ) 0) η b (fun k => φ k) d' ≤ ((ddCoreEQ uq (ddT0Q pos b) η b φ d' : ℚ) : ℝ) := by
+    ddCoreE p ηPq (coreT pos (b : ℝ) 0) η b (fun k => φ k) d' ≤
+      ((ddCoreEQ uq ηPq (ddT0Q pos b) η b φ d' : ℚ) : ℝ) := by
   rw [cast_ddCoreEQ p h]
   exact ddCoreE_mono p hu (ddT0_le pos hb0 hb1) _ _ _ _
 
 include h in
 /-- the floor of the scaling back, from the rationals: `lo(1 + u) ≤ a/(1 + a) - E_0` at `η = 0` -/
-theorem ddFloor_le (hu : 4 * u p < 1) (pos : Bool) {lo a b : ℚ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (φ : ℕ → ℚ) (d' : ℕ)
-    (hchk : lo * (1 + uq) ≤ a / (1 + a) - ddCoreEQ uq (ddT0Q pos b) 0 b φ d') :
-    (lo : ℝ) * (1 + u p) ≤ (a : ℝ) / (1 + a) - ddCoreE p (coreT pos (b : ℝ) 0) 0 b (fun k => φ k) d' := by
+theorem ddFloor_le (hu : 4 * u p < 1) (pos : Bool) {lo a b : ℚ} (hb0 : 0 ≤ b) (hb1 : b ≤ 1) (ηPq : ℚ) (φ : ℕ → ℚ)
+    (d' : ℕ) (hchk : lo * (1 + uq) ≤ a / (1 + a) - ddCoreEQ uq ηPq (ddT0Q pos b) 0 b φ d') :
+    (lo : ℝ) * (1 + u p) ≤ (a : ℝ) / (1 + a) - ddCoreE p ηPq (coreT pos (b : ℝ) 0) 0 b (fun k => φ k) d' := by
   have h1 := (Rat.cast_le (K := ℝ)).mpr hchk
   rw [Rat.cast_mul, Rat.cast_add, Rat.cast_one, Rat.cast_sub, Rat.cast_div, Rat.cast_add, Rat.cast_one, h] at h1
-  have h2 := ddCoreE_le p h hu pos hb0 hb1 0 φ d'
+  have h2 := ddCoreE_le p h hu pos hb0 hb1 ηPq 0 φ d'
   rw [Rat.cast_zero] at h2
   linarith
 
 include h in
 /-- the bound `ε` of a case is at most its mirror's value: for `0 ≤ a ≤ b`, `0 ≤ δ` and `b + δ ≤ 1`, with the
 mirror's divisor positive and its numerator nonnegative -/
-theorem ddExpEps_le (hu : 4 * u p < 1) (pos : Bool) {η a b δ : ℚ} (ha : 0 ≤ a) (hab : a ≤ b) (hδ : 0 ≤ δ)
+theorem ddExpEps_le (hu : 4 * u p < 1) (pos : Bool) {ηPq η a b δ : ℚ} (ha : 0 ≤ a) (hab : a ≤ b) (hδ : 0 ≤ δ)
     (hb : b + δ ≤ 1) (φ : ℕ → ℚ) (d' : ℕ) (hV : 0 < (if pos then expLoQ (a - δ) else expLoQ (-b - δ)))
-    (hN : 0 ≤ ddCoreEQ uq (ddT0Q pos b) η b φ d' +
-      eFQ uq * ((if pos then expUpQ b else expUpQ (-a)) + ddCoreEQ uq (ddT0Q pos b) η b φ d')) :
-    ddExpEps p η pos a b δ (fun k => φ k) d' ≤ ((ddExpEpsQ uq η pos a b δ φ d' : ℚ) : ℝ) := by
+    (hN : 0 ≤ ddCoreEQ uq ηPq (ddT0Q pos b) η b φ d' +
+      eFQ uq * ((if pos then expUpQ b else expUpQ (-a)) + ddCoreEQ uq ηPq (ddT0Q pos b) η b φ d')) :
+    ddExpEps p ηPq η pos a b δ (fun k => φ k) d' ≤ ((ddExpEpsQ uq ηPq η pos a b δ φ d' : ℚ) : ℝ) := by
   have hb0 : 0 ≤ b := ha.trans hab
   have hb1 : b ≤ 1 := by linarith
-  have hE := ddCoreE_le p h hu pos hb0 hb1 η φ d'
+  have hE := ddCoreE_le p h hu pos hb0 hb1 ηPq η φ d'
   have hD := (exp_enclosure δ (by rw [abs_of_nonneg hδ]; linarith)).2
   have hcF := eF_nonneg p
   have hVr := (Rat.cast_lt (K := ℝ)).mpr hV

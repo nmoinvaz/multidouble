@@ -93,6 +93,8 @@ noncomputable def dd2Cl : ℝ × ℝ := (((cl8 0 : ℚ) : ℝ), ((cl8 1 : ℚ) :
 
 variable (p : ℤ) [Prec_gt_0 p]
 
+variable {ηP T : ℝ}
+
 /-- step (1)'s `r` with multidouble's constants -/
 noncomputable def dd2R (O : DWOps) (x : ℝ × ℝ) : ℝ × ℝ := ddExpR p O x ((ch8 : ℚ) : ℝ) dd2Cl
 
@@ -114,7 +116,7 @@ theorem dd2Cl_dw (hp : p = 53) : DW p dd2Cl := by
   rw [← Rat.cast_add, ← cast_rn, hp, dd2_table.1]
 
 /-- the facts of a run that the cases use: `r` is a double word within `δ*` of `r_e`, and `|r|` is bounded -/
-theorem dd2_run (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (x : ℝ × ℝ) (hx : DW p x)
+theorem dd2_run (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) (x : ℝ × ℝ) (hx : DW p x)
     (hx0 : |x.1| ≤ 7452 / 10) :
     DW p (dd2R p O x) ∧
       |dwVal (dd2R p O x) - (dwVal x - expK p x.1 * Real.log 2)| ≤ ((dyQ dd2DeltaS : ℚ) : ℝ) ∧
@@ -232,15 +234,15 @@ scaling back and the last scaling rounded by `S`, the last in two steps, `2^{k�
 
 What remains assumed: the four published bounds of the double-word operations (`DWSpec`: AccurateDWPlusDW,
 DWPlusFP, DWTimesFP3 and DWTimesDW2 return double words within `e_A`, `e_F`, `e_M` and `e_P` of their exact
-results); the rounding rule of a scaling (`hS`: a value is kept, or it is below `2^{-1022}` and is rounded to a
-multiple of `2^{-1074}` within `2^{-1075}`); and no overflow, the model having no largest finite value. The floors
+results, DWTimesDW2 up to the slack `η_P = 2^{-1070}`); the rounding rule of a scaling (`hS`: a value is kept, or it
+is below `2^{-1022}` and is rounded to a multiple of `2^{-1074}` within `2^{-1075}`); and no overflow, the model
+having no largest finite value. The floors
 of the scaling back are not assumed: the kernel checks them for each case. multidouble takes `k₁ = k/2`, rounded
 toward zero, so `k₂ > 0` where `k > 0`; both steps then scale up, which binary64 does exactly, and the value is that
-of the split `(k, 0)`.
-For binary64 the run must also meet the paper's (A2′): every product, fused multiply-add and quotient returns what it
-would with an unbounded exponent range, as in the model, but those that only select `k` or an exponent, which the paper
-exempts -/
-theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+of the split `(k, 0)`. The four algorithms meet `DWSpec` in the model, (A2) (`ddOps_spec'` in `DDSpec.lean`), and so
+does `ddOpsB` in binary64 with subnormals, (A2u) (`ddOpsB_spec`): its DWTimesDW2 is binary64's, and its DWTimesFP3 the
+model's, which binary64's equals at the reduction's `(c_ℓ, -k)` with `k` an integer (`dwTimesFP3B_int`) -/
+theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) T) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hx0 : |x.1| ≤ 7452 / 10) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p x.1) (hk2 : k₂ ≤ 0)
     (e : ℤ)
@@ -394,6 +396,18 @@ theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
     rw [show (-967 : ℤ) = -((967 : ℕ) : ℤ) by norm_num, zpow_neg, zpow_natCast, ← one_div]
     simp only [Rat.cast_div, Rat.cast_one, Rat.cast_pow, Rat.cast_ofNat]
   have heta : ((dd2Eta : ℚ) : ℝ) = (2 : ℝ) ^ (-1075 : ℤ) := cast_exp8Eta
+  -- the exponent `e` of a case with `d' ≠ 1` has `2^e ≤ 2b`, as `2^e(1 - 2^{-46}) ≤ |r|`
+  have he : d' ≠ 1 → (2 : ℝ) ^ e ≤ 2 * ((bq : ℚ) : ℝ) := fun hd => by
+    have he118 : -118 ≤ e := by
+      by_contra hc
+      exact hd (by rw [hd']; exact ddDeg_small (by omega))
+    have h1 : (2 : ℝ) ^ e ≤ U := by
+      rcases hsel with ⟨h1, -⟩ | ⟨-, he⟩
+      · exact h1
+      · omega
+    have := hlow h1
+    have he0 : (0 : ℝ) < (2 : ℝ) ^ e := by positivity
+    nlinarith
   have hthm := dd_thm40_case_sub p hp hO S hS r hrdw (dwVal x) k₁ k₂ hk2 ((dyQ dd2DeltaS : ℚ) : ℝ)
     (by rw [hk, ← hR]; exact hδ) ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) (by exact_mod_cast b1) (by rw [← hR]; exact hab1)
     (by rw [← hR]; exact hab2) e d' hd1
@@ -404,7 +418,7 @@ theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
     dd2F (dd2F_dw p hp) (fun k => ((dd2Phi k : ℚ) : ℝ)) hφ pos (by rw [← hR]; exact hpos)
     (fun hd => by
       rw [← hfl]
-      exact ddFloor_le p hu h4u pos hbq0 hbq1 dd2Phi d' (s1 hd))
+      exact ddFloor_le p hu h4u pos hbq0 hbq1 dd2EtaP dd2Phi d' (s1 hd)) he
   -- the kernel's bound of the case
   have hcert := ddExpEps_le p hu h4u pos b1 b2 cD0 b3 dd2Phi d' s2 s3
   rw [heta] at hcert

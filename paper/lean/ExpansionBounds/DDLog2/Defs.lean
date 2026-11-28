@@ -77,15 +77,15 @@ def ddlFl : ℚ := 1 / 2 ^ 1071
 
 /-- the mirror of the bound of a case at `(ℓ, E, b, δ)` -/
 def ddlBQ (pos : Bool) (d : ℕ) (a l E b δ : ℚ) : ℚ :=
-  ddLogBoundCQ red8U dd2Eta (2 * dd2Eta) (2 * dd2Eta) dd2Eta l E pos a b δ dd2Phi d ddlPhi 3 118
+  ddLogBoundCQ red8U dd2EtaP dd2Eta (2 * dd2Eta) (2 * dd2Eta) dd2Eta l E pos a b δ dd2Phi d ddlPhi 3 118
 
 /-- the mirror of `C` of a case at `(E, b, δ)` -/
 def ddlCQ (pos : Bool) (d : ℕ) (a E b δ : ℚ) : ℚ :=
-  ddLogCCQ red8U dd2Eta (2 * dd2Eta) (2 * dd2Eta) E pos a b δ dd2Phi d 118
+  ddLogCCQ red8U dd2EtaP dd2Eta (2 * dd2Eta) (2 * dd2Eta) E pos a b δ dd2Phi d 118
 
 /-- an end of a chord: the sizes for the enclosures and `C < 1` -/
 def DDLEnd (pos : Bool) (d : ℕ) (a l E b δ : ℚ) : Prop :=
-  DDLogEnd red8U dd2Eta (2 * dd2Eta) (2 * dd2Eta) l E pos a b δ dd2Phi d 118
+  DDLogEnd red8U dd2EtaP dd2Eta (2 * dd2Eta) (2 * dd2Eta) l E pos a b δ dd2Phi d 118
 
 instance (pos : Bool) (d : ℕ) (a l E b δ : ℚ) : Decidable (DDLEnd pos d a l E b δ) := by
   unfold DDLEnd
@@ -93,7 +93,7 @@ instance (pos : Bool) (d : ℕ) (a l E b δ : ℚ) : Decidable (DDLEnd pos d a l
 
 /-- the floor of EXP's scaling back, at the largest `b` of the case and the convex mode's `t̄` -/
 def DDLFloor (pos : Bool) (d : ℕ) (a b : ℚ) : Prop :=
-  d ≠ 1 → dd2Floor * (1 + red8U) ≤ a / (1 + a) - ddCoreEQ red8U (ddTbCQ pos b) 0 b dd2Phi d
+  d ≠ 1 → dd2Floor * (1 + red8U) ≤ a / (1 + a) - ddCoreEQ red8U dd2EtaP (ddTbCQ pos b) 0 b dd2Phi d
 
 instance (pos : Bool) (d : ℕ) (a b : ℚ) : Decidable (DDLFloor pos d a b) := by
   unfold DDLFloor
@@ -101,7 +101,7 @@ instance (pos : Bool) (d : ℕ) (a b : ℚ) : Decidable (DDLFloor pos d a b) := 
 
 /-- the sizes at the upper end that keep `t` below 1: `b ≤ 1/2` and `E_0 ≤ 1/4` -/
 def DDLSize (pos : Bool) (d : ℕ) (b : ℚ) : Prop :=
-  b ≤ 1 / 2 ∧ ddCoreEQ red8U (ddTbCQ pos b) dd2Eta b dd2Phi d ≤ 1 / 4
+  b ≤ 1 / 2 ∧ ddCoreEQ red8U dd2EtaP (ddTbCQ pos b) dd2Eta b dd2Phi d ≤ 1 / 4
 
 instance (pos : Bool) (d : ℕ) (b : ℚ) : Decidable (DDLSize pos d b) := by
   unfold DDLSize

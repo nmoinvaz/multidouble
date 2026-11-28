@@ -58,6 +58,8 @@ theorem ddlFQ_of_le {i : ℕ} (h : 4 ≤ i) : ddlFQ i = (0, 0) := by
 
 variable (p : ℤ) [Prec_gt_0 p]
 
+variable {ηP T : ℝ}
+
 /-- each `F'_i` is a double word -/
 theorem ddlF_dw (hp : p = 53) (i : ℕ) : DW p (ddlF i) := by
   subst hp
@@ -251,7 +253,7 @@ theorem ddl_red_le (hp : p = 53) (rb : ℚ) :
 /-- the reduction of `(-y_0, 0)` for `|y_0| ≤ ȳ`: `r` is a double word; for `k = 0`, `r = (-y_0, 0)` and
 `|y_0|c_r < 1/2`; for `k ≠ 0`, `|y_0|c_r(1 + u) ≥ 1/2`, `|r|` is at most the bound of `DDLog2/Data.lean`, and `r` is
 within `δ` at `r̄ = b + δ*` of `r_e` for every rational `b ≥ |r|` -/
-theorem ddl_run (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (y0 : ℝ) (hy0 : F p y0)
+theorem ddl_run (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) (y0 : ℝ) (hy0 : F p y0)
     (hyb : |y0| ≤ ((ddlYB : ℚ) : ℝ)) :
     DW p (dd2R p O (-y0, 0)) ∧
       (expK p (-y0) = 0 → dd2R p O (-y0, 0) = (-y0, 0) ∧ |y0| * ((cr8 : ℚ) : ℝ) < 1 / 2) ∧
@@ -374,7 +376,7 @@ theorem ddlLow_le {e : ℤ} (he : -131 ≤ e) : ((ddlLow : ℚ) : ℝ) ≤ (2 : 
 reduction's `r` within `δ` of `r_e`, `a ≤ |r| ≤ b` and its sign, and the facts `DDLAt` of the case at `ℓ = |ln x|`
 with a target `T`, the result is a double word within `T` of `ln x`. The exponents `e_φ`, `e_t` and `e_c` are those
 of step (2)'s `U` for `φ`, `t` and `c` -/
-theorem ddl_core_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_core_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (y0 : ℝ) (hy0 : F p y0) {E : ℝ}
     (hE : |y0 - Real.log (dwVal x)| ≤ E) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p (-y0)) (hk2 : k₂ ≤ 0) {δ b : ℝ}
@@ -383,6 +385,8 @@ theorem ddl_core_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → �
     (ha : (a : ℝ) ≤ |dwVal (dd2R p O (-y0, 0))|) (hb : |dwVal (dd2R p O (-y0, 0))| ≤ b) (pos : Bool)
     (hsgn : if pos then 0 ≤ dwVal (dd2R p O (-y0, 0)) else dwVal (dd2R p O (-y0, 0)) ≤ 0) (e eφ et ec : ℤ)
     (hd : 1 ≤ ddDeg e)
+    (hsel : ((2 : ℝ) ^ e ≤ dd2U p (dd2R p O (-y0, 0)) ∧ dd2U p (dd2R p O (-y0, 0)) < (2 : ℝ) ^ (e + 1)) ∨
+      (dd2U p (dd2R p O (-y0, 0)) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023))
     (hselφ : ((2 : ℝ) ^ eφ ≤ dd2U p (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) ∧
         dd2U p (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) < (2 : ℝ) ^ (eφ + 1)) ∨
       (dd2U p (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ eφ = -1023))
@@ -414,7 +418,7 @@ theorem ddl_core_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → �
   rw [heta] at hEm
   rw [hfl] at hfloor
   obtain ⟨r, hrd⟩ : ∃ r, r = dd2R p O (-y0, 0) := ⟨_, rfl⟩
-  rw [← hrd] at hr hδ ha hb hsgn hselt hselc ⊢
+  rw [← hrd] at hr hδ ha hb hsgn hsel hselt hselc ⊢
   obtain ⟨d', hd'⟩ : ∃ d', d' = ddDeg e := ⟨_, rfl⟩
   rw [← hd'] at hd hselt hselc hB hC0 hCg hfloor hEm ⊢
   have hE0 : 0 ≤ E := (abs_nonneg _).trans hE
@@ -429,9 +433,30 @@ theorem ddl_core_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → �
     push_cast
     exact le_rfl
   have hSg := SclDW.of_grid p hp S hS
+  -- the exponent `e` of a case with `d' ≠ 1` has `2^e ≤ 2b`, as `2^e(1 - 2^{-46}) ≤ |r|`
+  have he : d' ≠ 1 → (2 : ℝ) ^ e ≤ 2 * b := fun hd1 => by
+    have he119 : -119 < e := by
+      by_contra hc
+      exact hd1 (by rw [hd']; exact ddDeg_small (by omega))
+    rcases hsel with ⟨hs, -⟩ | ⟨-, hs⟩
+    · have hl := dd2U_low p hp hr hs
+      have he0 : (0 : ℝ) < (2 : ℝ) ^ e := by positivity
+      have h2 := mul_le_mul_of_nonneg_left (by norm_num : (1 : ℝ) / 2 ≤ 1 - 1 / 2 ^ 46) he0.le
+      linarith only [hl, hb, h2]
+    · omega
+  -- a pair whose exponent is at least `1` is at least `2(1 - 2^{-46})` in magnitude
+  have hlow1 : ∀ {v : ℝ × ℝ} {e' : ℤ}, DW p v → (2 : ℝ) ^ e' ≤ dd2U p v → 1 ≤ e' →
+      2 * (1 - 1 / 2 ^ 46) ≤ |dwVal v| := fun {v e'} hv hs h1 => by
+    have hl := dd2U_low p hp hv hs
+    have h6 : (2 : ℝ) ^ (1 : ℤ) ≤ (2 : ℝ) ^ e' := zpow_le_zpow_right₀ (by norm_num) h1
+    have h8 := mul_le_mul_of_nonneg_right h6 (by norm_num : (0 : ℝ) ≤ 1 - 1 / 2 ^ 46)
+    rw [zpow_one] at h8
+    linarith only [hl, h8]
+  have h1075 : (2 : ℝ) ^ (-1075 : ℤ) ≤ 1 / 16 :=
+    (zpow_le_zpow_right₀ (by norm_num) (by norm_num : (-1075 : ℤ) ≤ -4)).trans_eq (by norm_num)
   -- EXP's core: `t` is a double word below `1` in magnitude
   obtain ⟨c1, c2, c3⟩ := dd_core p hO h4 hSg r hr a b ha0r ha hb e d' hd hbd dd2F (dd2F_dw p hp)
-    (fun k => ((dd2Phi k : ℚ) : ℝ)) hφF pos hsgn hfloor
+    (fun k => ((dd2Phi k : ℚ) : ℝ)) hφF pos hsgn hfloor he
   obtain ⟨t, htd⟩ : ∃ t, t = ddExpT O (fun v => (S v.1, S v.2)) e r dd2F d' := ⟨_, rfl⟩
   rw [← htd] at c1 c2 hselt hselc ⊢
   have hexp : Real.exp (1 / 2) ≤ 17 / 10 := by
@@ -516,14 +541,31 @@ theorem ddl_core_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → �
       rcases hselc with ⟨hs, -⟩ | ⟨-, he⟩
       · exact (ddlLow_le (e := ec) (by omega)).trans (dd2U_low p hp hcdw (by rw [← htd]; exact hs))
       · omega)
-    (lt_of_le_of_lt hCg hCg1)
+    (lt_of_le_of_lt hCg hCg1) he
+    (fun _ hφdw hφ1 => by
+      -- `|φ| ≤ e - 1 + 4η_0 < 2(1 - 2^{-46})`, so `e_φ ≤ 0`
+      have heφ : eφ ≤ 0 := by
+        by_contra hcon
+        rcases hselφ with ⟨hs, -⟩ | ⟨-, hs⟩
+        · have hl := hlow1 hφdw hs (by omega)
+          have h9 : Real.exp (E + b + δ) ≤ Real.exp 1 := Real.exp_le_exp.mpr hsum
+          linarith only [hl, hφ1, h9, Real.exp_one_lt_d9, h1075]
+        · omega
+      omega)
+    (fun _ hcdw hc1 => by
+      by_contra hcon
+      rcases hselc with ⟨hs, -⟩ | ⟨-, hs⟩
+      · have hl := hlow1 hcdw (by rw [← htd]; exact hs) (by omega)
+        linarith only [hl, hc1]
+      · omega)
+    hfl.le
   rw [← htd] at hthm
   exact ⟨hthm.1, hthm.2.trans hB⟩
 
 /-- `DD::ln` for a run whose case is known: with the start within `E` of `ln x`, the reduction's `r` within `δ` of
 `r_e`, `a ≤ |r| ≤ b` and its sign, and the facts `DDLAt` of the case at `ℓ = |ln x|` with a target `T`, the result
 is within `T` of `ln x`. The exponents `e_φ`, `e_t` and `e_c` are those of step (2)'s `U` for `φ`, `t` and `c` -/
-theorem ddl_core (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
+theorem ddl_core (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) ((dd2Floor : ℚ) : ℝ)) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hX0 : 0 < dwVal x) (y0 : ℝ) (hy0 : F p y0) {E : ℝ}
     (hE : |y0 - Real.log (dwVal x)| ≤ E) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p (-y0)) (hk2 : k₂ ≤ 0) {δ b : ℝ}
@@ -532,6 +574,8 @@ theorem ddl_core (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
     (ha : (a : ℝ) ≤ |dwVal (dd2R p O (-y0, 0))|) (hb : |dwVal (dd2R p O (-y0, 0))| ≤ b) (pos : Bool)
     (hsgn : if pos then 0 ≤ dwVal (dd2R p O (-y0, 0)) else dwVal (dd2R p O (-y0, 0)) ≤ 0) (e eφ et ec : ℤ)
     (hd : 1 ≤ ddDeg e)
+    (hsel : ((2 : ℝ) ^ e ≤ dd2U p (dd2R p O (-y0, 0)) ∧ dd2U p (dd2R p O (-y0, 0)) < (2 : ℝ) ^ (e + 1)) ∨
+      (dd2U p (dd2R p O (-y0, 0)) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023))
     (hselφ : ((2 : ℝ) ^ eφ ≤ dd2U p (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) ∧
         dd2U p (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) < (2 : ℝ) ^ (eφ + 1)) ∨
       (dd2U p (ddLogPhi O (ddS2 S k₂) (k₁ + k₂) x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ eφ = -1023))
@@ -551,7 +595,7 @@ theorem ddl_core (hp : p = 53) {O : DWOps} (hO : DWSpec p O) (S : ℝ → ℝ)
     |dwVal (ddLogOp O (ddS2 S k₂) (ddS2 S et) (fun v => (S v.1, S v.2)) y0 x (k₁ + k₂)
         (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O (-y0, 0)) dd2F (ddDeg e)) 118 eφ et ec ddlF 3) -
       Real.log (dwVal x)| ≤ T :=
-  (ddl_core_both p hp hO S hS x hx hX0 y0 hy0 hE k₁ k₂ hk hk2 hr hδ ha0 ha hb pos hsgn e eφ et ec hd hselφ hselt
-    hselc hφex hat).2
+  (ddl_core_both p hp hO S hS x hx hX0 y0 hy0 hE k₁ k₂ hk hk2 hr hδ ha0 ha hb pos hsgn e eφ et ec hd hsel hselφ
+    hselt hselc hφex hat).2
 
 end ExpansionBounds

@@ -26,6 +26,7 @@ S, DEG = 1, 27                       # the squaring threshold 2^-s and the large
 B = 53 * 2 + 12
 ETA0 = Fr(1, 2 ** 1075)
 FLOOR = Fr(1, 2 ** 967)              # the scaling back keeps a double word whose high part is at least this
+ETAP = Fr(1, 2 ** 1070)              # eta_P: binary64's DWTimesDW2 is within e_P|xy| + eta_P (dd2EtaP)
 XMAX = Fr(7452, 10)
 BOUND = Fr(5465, 1000)
 SUB = 8                              # intervals of |r| in a group where |r| exceeds 2^-12
@@ -117,13 +118,13 @@ def horner_b(zb, D, phi, v, d, j):
 
 
 def core_e(T0, eta, b, d):
-    """Lean's ddCoreEQ"""
+    """Lean's ddCoreEQ, each MUL within e_P|xy| + ETAP"""
     if d == 1:
         return etr(b, 1)
-    e2 = horner_b(b, 0, PHI, lambda k: core_v(b, d, k), d, d - 2)
+    e2 = horner_b(b, ETAP, PHI, lambda k: core_v(b, d, k), d, d - 2)
     Zw = b * (core_v(b, d, 2) + e2)
-    e1 = E_P * Zw
-    Em = E_P * (b * (Zw + e1)) + b * (e1 + b * e2) + etr(b, d)
+    e1 = E_P * Zw + ETAP
+    Em = E_P * (b * (Zw + e1)) + 2 * b * ETAP + b * (e1 + b * e2) + etr(b, d)
     return Em + E_A * (T0 + Em) + 2 * eta
 
 
@@ -257,6 +258,10 @@ def lean_modules(cs):
     wa, wbb = wc['bins'][wb]
     weps = exp_eps(ETA0, ws, wa, wbb, DELTA, wc['d'])[0]
     assert weps > Fr(5464, 1000) * U ** 2
+    global ETAP
+    ETAP, keep = Fr(1, 2 ** 100), ETAP     # the control of eta_P: a slack near u^2 breaks the bound
+    assert exp_eps(ETA0, ws, wa, wbb, DELTA, wc['d'])[0] > Fr(5465, 1000) * U ** 2
+    ETAP = keep
     g2 = next(c for c in grp if c['d'] == 2)
     a2, b2 = g2['bins'][0]
     assert not Fr(1, 2 ** 100) * (1 + U) <= a2 / (1 + a2) - core_e(t0(True, b2), Fr(0), b2, 2)
@@ -268,8 +273,11 @@ def lean_modules(cs):
            HEAD,
            '-/', '', 'namespace ExpansionBounds', '',
            'set_option maxHeartbeats 4000000 in', '/-- the worst case\'s bound is not within `5.464u²` -/',
-           f'example : ¬ ddExpEpsQ red8U dd2Eta {"true" if ws else "false"} (dyQ {dy(wa)}) (dyQ {dy(wbb)})',
+           f'example : ¬ ddExpEpsQ red8U dd2EtaP dd2Eta {"true" if ws else "false"} (dyQ {dy(wa)}) (dyQ {dy(wbb)})',
            f'    (dyQ dd2DeltaS) dd2Phi {wc["d"]} ≤ 5464 / 1000 * red8U ^ 2 := by decide +kernel', '',
+           'set_option maxHeartbeats 4000000 in', '/-- with `η_P = 2^{-100}` the worst case is not within `5.465u²` -/',
+           f'example : ¬ ddExpEpsQ red8U (1 / 2 ^ 100) dd2Eta {"true" if ws else "false"} (dyQ {dy(wa)}) (dyQ {dy(wbb)})',
+           f'    (dyQ dd2DeltaS) dd2Phi {wc["d"]} ≤ 5465 / 1000 * red8U ^ 2 := by decide +kernel', '',
            'set_option maxHeartbeats 4000000 in', '/-- a group with the wrong degree is not accepted -/',
            f'example : ¬ DD2Group false ({wc["d"] - 1}, {wc["e_lo"]}, {wc["e_hi"]}, dd2G{wi}.2.2.2) := by',
            '  decide +kernel', '', 'set_option maxHeartbeats 4000000 in',
@@ -283,7 +291,7 @@ def lean_modules(cs):
            'example : ¬ dyQ dd2TopS < (2 : ℚ) ^ (-2 : ℤ) * (1 - 1 / 2 ^ 46) := by decide +kernel', '',
            '/-- the floor `2^{-100}` of the scaling back is not met at the least `|r|` of degree 2 -/',
            f'example : ¬ (1 / 2 ^ 100 : ℚ) * (1 + red8U) ≤ dyQ {dy(a2)} / (1 + dyQ {dy(a2)}) -',
-           f'    ddCoreEQ red8U (ddT0Q true (dyQ {dy(b2)})) 0 (dyQ {dy(b2)}) dd2Phi 2 := by',
+           f'    ddCoreEQ red8U dd2EtaP (ddT0Q true (dyQ {dy(b2)})) 0 (dyQ {dy(b2)}) dd2Phi 2 := by',
            '  decide +kernel', '',
            'set_option maxHeartbeats 4000000 in', '/-- the bound of `δ*` one unit lower is not one -/',
            'example : ¬ dd2Delta dd2RMax ≤ dyQ (dd2DeltaS.1 - 1, dd2DeltaS.2) := by decide +kernel', '',
