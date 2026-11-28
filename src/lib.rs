@@ -27,6 +27,10 @@
 //!   ([`precision::Quad`]) and octo-double ([`precision::Octo`]), naming each kind of type once and delegating to
 //!   each precision's own methods, so code written once gives bitwise the results of the code written for one
 //!   precision.
+//! * [`real`]: one number trait, [`real::Real`], over `f64`, [`dd::DD`], [`qd::QD`] and [`od::OD`] (zero, one,
+//!   `from_f64`, `recip`, `sqrt`, `exp`, `ln`, correctly rounded `recip_int` and `from_ratio`, the Cauchy sum through
+//!   the type's accumulator, decimal parsing and printing, the unit roundoff under each of its three conventions),
+//!   separate from [`precision::Precision`], whose scalar has only the four operations.
 //! * [`dual`]: forward-mode dual numbers over these lanes ([`dual::Du`] double-double value and tangent,
 //!   [`dual::Dtn`] a double-double value with N f64 tangents, [`dual::Qu`] quad-double value and tangent,
 //!   [`dual::Ou`] octo-double value and tangent, [`dual::Dc`] a double-double value with a complex tangent, and f64
@@ -92,6 +96,7 @@ pub mod pack;
 pub mod precision;
 pub mod qd;
 pub mod qv;
+pub mod real;
 pub mod recip;
 pub mod series;
 pub mod simd;

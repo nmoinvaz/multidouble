@@ -134,11 +134,18 @@ from side 512 in double-double, 64 in quad-double and 16 in octo-double, and at 
 | Type | What it is |
 |---|---|
 | `precision::Precision`, `precision::Double`, `precision::Quad`, `precision::Octo` | one trait over double-double, quad-double and octo-double |
+| `real::Real` | one number trait over `f64`, double-double, quad-double and octo-double |
 | `exact` | exact dyadic and decimal arithmetic, the reference the tests compare against |
 
 `Precision` gathers one precision's scalar, lane, dual, jet and LU types, and the operations whose names or arity
 differ between them (`new`, `load_field`, `coef`, `field_dual`, `lu_factor`, `dot`, ...), each delegating to the
 precision's own. Code written once over `Precision` gives bitwise the results of the code written for one precision.
+
+`Real` is the arithmetic of one number of any of the four types: `ZERO`, `ONE`, `from_f64`, `to_f64`, `recip`, `sqrt`,
+`exp`, `ln`, the correctly rounded `recip_int` and `from_ratio`, the Cauchy sum `cauchy` through the type's accumulator,
+`parse` and `to_sci`, and the unit roundoff under the three names the crates that use these types carry (`ROUNDOFF`,
+`UNIT`, `EPSILON`; the table is in the module's documentation). It is separate from `Precision`, whose scalar has only
+`+`, `-`, `*` and `-x`.
 
 ## Installation
 
