@@ -15,6 +15,8 @@
 //! comparisons `ne`, `eq`, `gt`, `ge`, with per-lane select `sel`: the quad-double lanes (`qv`) run QD's
 //! data-dependent branches with them.
 
+#[allow(unused_imports)]
+use crate::lane32::{Crt2, Dot, Mw, R as R32};
 use crate::simd::{backend, Simd};
 
 #[cfg(target_arch = "x86_64")]
@@ -1038,6 +1040,33 @@ macro_rules! simd {
     };
 }
 
+/// the NTT row operations of `crate::lane32`, from the module m of its forms
+#[allow(unused_macros)]
+macro_rules! ntt_ops {
+    ($($m:ident)::+) => {
+        #[inline(always)]
+        fn ntt_mulw(a: &R32, w: Mw, p: u32) -> R32 {
+            $($m)::+::mulw(a, w, p)
+        }
+        #[inline(always)]
+        fn ntt_add(a: &R32, b: &R32, p: u32) -> R32 {
+            $($m)::+::add(a, b, p)
+        }
+        #[inline(always)]
+        fn ntt_sub(a: &R32, b: &R32, p: u32) -> R32 {
+            $($m)::+::sub(a, b, p)
+        }
+        #[inline(always)]
+        fn ntt_dot(x: &[R32], yl: &[R32], yh: &[R32], lo: usize, hi: usize, q: usize, k: &Dot) -> R32 {
+            $($m)::+::dot(x, yl, yh, lo, hi, q, k)
+        }
+        #[inline(always)]
+        fn ntt_crt2(x0: &R32, x1: &R32, c: &Crt2) -> [i64; 8] {
+            $($m)::+::crt2(x0, x1, c)
+        }
+    };
+}
+
 #[cfg(target_arch = "x86_64")]
 simd!(backend::Avx512, avx512, always, "avx512f,avx2,fma" {
     type D = avx512::D;
@@ -1061,9 +1090,21 @@ simd!(backend::Avx512, avx512, always, "avx512f,avx2,fma" {
     fn and_ne(m: avx512::M8, a: avx512::V8, b: avx512::V8) -> avx512::M8 {
         m.and_ne(a, b)
     }
+    ntt_ops!(crate::lane32::avx2);
 });
 #[cfg(target_arch = "x86_64")]
-simd!(backend::Avx2, avx2, always, "avx2,fma");
+simd!(backend::Avx2, avx2, always, "avx2,fma" {
+    type D = avx2::V8;
+    #[inline(always)]
+    fn divisor(b: avx2::V8) -> avx2::V8 {
+        b
+    }
+    #[inline(always)]
+    fn div_by(a: avx2::V8, b: avx2::V8) -> avx2::V8 {
+        a.div(b)
+    }
+    ntt_ops!(crate::lane32::avx2);
+});
 #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), target_feature = "sse2"))]
 simd!(backend::Sse2, sse2, hint);
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
@@ -1085,6 +1126,7 @@ simd!(backend::Neon, neon, hint {
     fn hot_renorm<T>(f: impl FnOnce() -> T) -> T {
         f()
     }
+    ntt_ops!(neon::ntt);
 });
 simd!(backend::Portable, portable, hint);
 
@@ -1391,6 +1433,135 @@ mod neon_model {
     pub fn vgetq_lane_u64<const LANE: i32>(v: uint64x2_t) -> u64 {
         v.0[LANE as usize]
     }
+
+    // the 32-bit integer intrinsics of the NTT's row operations
+    #[derive(Clone, Copy, Debug)]
+    pub struct uint32x4_t(pub [u32; 4]);
+    #[derive(Clone, Copy, Debug)]
+    pub struct uint32x2_t(pub [u32; 2]);
+
+    fn w4(a: uint32x4_t, b: uint32x4_t, f: impl Fn(u32, u32) -> u32) -> uint32x4_t {
+        uint32x4_t(std::array::from_fn(|i| f(a.0[i], b.0[i])))
+    }
+    fn w2(a: uint32x2_t, b: uint32x2_t, f: impl Fn(u32, u32) -> u32) -> uint32x2_t {
+        uint32x2_t(std::array::from_fn(|i| f(a.0[i], b.0[i])))
+    }
+    fn mask32(c: bool) -> u32 {
+        if c {
+            u32::MAX
+        } else {
+            0
+        }
+    }
+
+    pub fn vdupq_n_u32(x: u32) -> uint32x4_t {
+        uint32x4_t([x; 4])
+    }
+    pub fn vdup_n_u32(x: u32) -> uint32x2_t {
+        uint32x2_t([x; 2])
+    }
+    pub unsafe fn vld1q_u32(p: *const u32) -> uint32x4_t {
+        unsafe { uint32x4_t(std::array::from_fn(|i| *p.add(i))) }
+    }
+    pub unsafe fn vst1q_u32(p: *mut u32, a: uint32x4_t) {
+        unsafe {
+            for i in 0..4 {
+                *p.add(i) = a.0[i];
+            }
+        }
+    }
+    pub unsafe fn vst1q_u64(p: *mut u64, a: uint64x2_t) {
+        unsafe {
+            *p = a.0[0];
+            *p.add(1) = a.0[1];
+        }
+    }
+    pub fn vget_low_u32(a: uint32x4_t) -> uint32x2_t {
+        uint32x2_t([a.0[0], a.0[1]])
+    }
+    pub fn vcombine_u32(a: uint32x2_t, b: uint32x2_t) -> uint32x4_t {
+        uint32x4_t([a.0[0], a.0[1], b.0[0], b.0[1]])
+    }
+    /// the 32-bit lanes of a 64-bit vector, low half first
+    pub fn vreinterpretq_u32_u64(a: uint64x2_t) -> uint32x4_t {
+        uint32x4_t([
+            a.0[0] as u32,
+            (a.0[0] >> 32) as u32,
+            a.0[1] as u32,
+            (a.0[1] >> 32) as u32,
+        ])
+    }
+    /// the odd lanes of a, then of b
+    pub fn vuzp2q_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        uint32x4_t([a.0[1], a.0[3], b.0[1], b.0[3]])
+    }
+    pub fn vaddq_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        w4(a, b, u32::wrapping_add)
+    }
+    pub fn vsubq_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        w4(a, b, u32::wrapping_sub)
+    }
+    pub fn vmulq_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        w4(a, b, u32::wrapping_mul)
+    }
+    pub fn vandq_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        w4(a, b, |x, y| x & y)
+    }
+    pub fn vcltq_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        w4(a, b, |x, y| mask32(x < y))
+    }
+    pub fn vadd_u32(a: uint32x2_t, b: uint32x2_t) -> uint32x2_t {
+        w2(a, b, u32::wrapping_add)
+    }
+    pub fn vsub_u32(a: uint32x2_t, b: uint32x2_t) -> uint32x2_t {
+        w2(a, b, u32::wrapping_sub)
+    }
+    pub fn vmul_u32(a: uint32x2_t, b: uint32x2_t) -> uint32x2_t {
+        w2(a, b, u32::wrapping_mul)
+    }
+    pub fn vand_u32(a: uint32x2_t, b: uint32x2_t) -> uint32x2_t {
+        w2(a, b, |x, y| x & y)
+    }
+    pub fn vclt_u32(a: uint32x2_t, b: uint32x2_t) -> uint32x2_t {
+        w2(a, b, |x, y| mask32(x < y))
+    }
+    /// the 64-bit products of the lanes
+    pub fn vmull_u32(a: uint32x2_t, b: uint32x2_t) -> uint64x2_t {
+        uint64x2_t([a.0[0] as u64 * b.0[0] as u64, a.0[1] as u64 * b.0[1] as u64])
+    }
+    /// the products of the high two lanes
+    pub fn vmull_high_u32(a: uint32x4_t, b: uint32x4_t) -> uint64x2_t {
+        uint64x2_t([a.0[2] as u64 * b.0[2] as u64, a.0[3] as u64 * b.0[3] as u64])
+    }
+    /// acc + the products
+    pub fn vmlal_u32(acc: uint64x2_t, a: uint32x2_t, b: uint32x2_t) -> uint64x2_t {
+        let p = vmull_u32(a, b);
+        uint64x2_t([acc.0[0].wrapping_add(p.0[0]), acc.0[1].wrapping_add(p.0[1])])
+    }
+    pub fn vmlal_high_u32(acc: uint64x2_t, a: uint32x4_t, b: uint32x4_t) -> uint64x2_t {
+        let p = vmull_high_u32(a, b);
+        uint64x2_t([acc.0[0].wrapping_add(p.0[0]), acc.0[1].wrapping_add(p.0[1])])
+    }
+    /// each 64-bit lane shifted right by N, narrowed to its low 32 bits
+    pub fn vshrn_n_u64<const N: i32>(a: uint64x2_t) -> uint32x2_t {
+        uint32x2_t([(a.0[0] >> N) as u32, (a.0[1] >> N) as u32])
+    }
+    pub fn vmovn_u64(a: uint64x2_t) -> uint32x2_t {
+        uint32x2_t([a.0[0] as u32, a.0[1] as u32])
+    }
+    /// a + the zero-extended lanes of b
+    pub fn vaddw_u32(a: uint64x2_t, b: uint32x2_t) -> uint64x2_t {
+        uint64x2_t([a.0[0].wrapping_add(b.0[0] as u64), a.0[1].wrapping_add(b.0[1] as u64)])
+    }
+    pub fn vaddw_high_u32(a: uint64x2_t, b: uint32x4_t) -> uint64x2_t {
+        uint64x2_t([a.0[0].wrapping_add(b.0[2] as u64), a.0[1].wrapping_add(b.0[3] as u64)])
+    }
+    pub fn vsubq_u64(a: uint64x2_t, b: uint64x2_t) -> uint64x2_t {
+        u2(a, b, u64::wrapping_sub)
+    }
+    pub fn vcgeq_u64(a: uint64x2_t, b: uint64x2_t) -> uint64x2_t {
+        u2(a, b, |x, y| if x >= y { u64::MAX } else { 0 })
+    }
 }
 
 #[cfg(all(test, not(target_arch = "aarch64")))]
@@ -1461,6 +1632,38 @@ mod neon_check {
             assert!(out.iter().all(|&x| same(x, 0.0)));
             assert_eq!(V8::ISA, "neon");
         }
+    }
+
+    /// The NTT's row operations of the NEON body, against the portable forms.
+    fn ntt_mismatches(wrong: bool) -> usize {
+        use crate::lane32::{check::cases, portable};
+        let mut bad = 0;
+        for c in cases(4000) {
+            let want = c.want();
+            let p = c.pr.p;
+            let mut dot = ntt::dot(&c.x, &c.yl, &c.yh, c.lo, c.hi, c.q, &c.k);
+            if wrong {
+                dot[3] ^= 1;
+            }
+            bad += (ntt::mulw(&c.a, c.w, p) != want.mulw) as usize
+                + (ntt::add(&c.a, &c.b, p) != want.add) as usize
+                + (ntt::sub(&c.a, &c.b, p) != want.sub) as usize
+                + (dot != want.dot) as usize
+                + (ntt::crt2(&c.x0, &c.x1, &c.c) != want.crt2) as usize;
+            assert_eq!(portable::mulw(&c.a, c.w, p), want.mulw);
+        }
+        bad
+    }
+
+    #[test]
+    fn neon_ntt_matches_portable() {
+        assert_eq!(ntt_mismatches(false), 0);
+    }
+
+    /// Control: a result off by one bit is caught by the same comparison.
+    #[test]
+    fn control_neon_ntt_wrong_dot_is_caught() {
+        assert!(ntt_mismatches(true) > 0);
     }
 
     /// Control: a model whose fused multiply-add rounds twice is caught by the same comparison.
