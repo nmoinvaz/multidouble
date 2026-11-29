@@ -575,21 +575,26 @@ fn ntt_dit(x: &mut [R], twi: &[Mw], pr: &Prime) {
     }
 }
 
-/// a block's digits [i t + r] as t slabs of L rows of residues, each slab transformed
-fn load(dig: &[V8], len: usize, t: usize, l: usize, xs: &mut Vec<R>, pr: &Prime, tw: &[Mw]) {
-    xs.clear();
-    xs.resize(t * l, [0; 8]);
-    let p = pr.p as i64;
+/// a block's digits [i t + r] as t slabs of len signed rows, the part the primes share
+fn split(dig: &[V8], len: usize, t: usize, ds: &mut Vec<[i32; 8]>) {
+    ds.clear();
+    ds.resize(t * len, [0; 8]);
     for i in 0..len {
         for r in 0..t {
             let a = dig[i * t + r].to_array();
-            xs[r * l + i] = std::array::from_fn(|ln| {
-                let v = a[ln] as i64;
-                (if v < 0 { v + p } else { v }) as u32
-            });
+            ds[r * len + i] = std::array::from_fn(|ln| a[ln] as i32);
         }
     }
-    for slab in xs.chunks_exact_mut(l) {
+}
+
+/// the slabs' residues mod p (rows len.. zero), each transformed
+fn load(ds: &[[i32; 8]], len: usize, t: usize, l: usize, xs: &mut Vec<R>, pr: &Prime, tw: &[Mw]) {
+    xs.clear();
+    xs.resize(t * l, [0; 8]);
+    for (slab, d) in xs.chunks_exact_mut(l).zip(ds.chunks_exact(len)) {
+        for (x, d) in slab.iter_mut().zip(d) {
+            *x = std::array::from_fn(|ln| (d[ln] as u32).wrapping_add(if d[ln] < 0 { pr.p } else { 0 }));
+        }
         ntt_dif(slab, tw, pr, len);
     }
 }
@@ -623,6 +628,8 @@ pub struct Ntt32 {
     xs: Vec<R>,
     ys: Vec<R>,
     vs: Vec<R>,
+    da: Vec<[i32; 8]>,
+    db: Vec<[i32; 8]>,
     res: Vec<Vec<R>>,
 }
 
@@ -635,6 +642,8 @@ impl Ntt32 {
             xs: Vec::new(),
             ys: Vec::new(),
             vs: Vec::new(),
+            da: Vec::new(),
+            db: Vec::new(),
             res: vec![Vec::new(); np],
         }
     }
@@ -718,13 +727,16 @@ impl Engine for Ntt32 {
     fn conv(&mut self, p: &Plan, a: &[V8], b: &[V8], out: &mut Vec<[i64; LN]>, st: &mut Stages) -> f64 {
         let (t, l, nq) = (p.t, p.l, p.nq);
         let m = l.trailing_zeros() as usize;
-        let (mut tf, mut tp, mut ti) = (0.0, 0.0, 0.0);
+        let t0 = cpu();
+        split(a, p.la, t, &mut self.da);
+        split(b, p.lb, t, &mut self.db);
+        let (mut tf, mut tp, mut ti) = (cpu() - t0, 0.0, 0.0);
         for pi in 0..self.np {
             let pr = self.pr[pi];
             let tw = twiddles(pi, m);
             let t0 = cpu();
-            load(a, p.la, t, l, &mut self.xs, &pr, &tw.f);
-            load(b, p.lb, t, l, &mut self.ys, &pr, &tw.f);
+            load(&self.da, p.la, t, l, &mut self.xs, &pr, &tw.f);
+            load(&self.db, p.lb, t, l, &mut self.ys, &pr, &tw.f);
             let t1 = cpu();
             pointwise(&self.xs, &self.ys, &mut self.vs, p, &pr);
             let t2 = cpu();
