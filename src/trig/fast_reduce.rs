@@ -69,59 +69,59 @@ pub(crate) trait Fl: Copy {
 
 impl Fl for f64 {
     type M = bool;
-    #[inline(always)]
+    #[inline]
     fn splat(x: f64) -> f64 {
         x
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, o: f64) -> f64 {
         self + o
     }
-    #[inline(always)]
+    #[inline]
     fn sub(self, o: f64) -> f64 {
         self - o
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, o: f64) -> f64 {
         self * o
     }
-    #[inline(always)]
+    #[inline]
     fn abs(self) -> f64 {
         f64::abs(self)
     }
-    #[inline(always)]
+    #[inline]
     fn neg(self) -> f64 {
         -self
     }
-    #[inline(always)]
+    #[inline]
     fn pow2_floor(self) -> f64 {
         f64::from_bits(self.to_bits() & 0x7ff0_0000_0000_0000)
     }
-    #[inline(always)]
+    #[inline]
     fn gt(self, o: f64) -> bool {
         self > o
     }
-    #[inline(always)]
+    #[inline]
     fn ge(self, o: f64) -> bool {
         self >= o
     }
-    #[inline(always)]
+    #[inline]
     fn eq(self, o: f64) -> bool {
         self == o
     }
-    #[inline(always)]
+    #[inline]
     fn and(m: bool, n: bool) -> bool {
         m && n
     }
-    #[inline(always)]
+    #[inline]
     fn or(m: bool, n: bool) -> bool {
         m || n
     }
-    #[inline(always)]
+    #[inline]
     fn any(m: bool) -> bool {
         m
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: bool, a: f64, b: f64) -> f64 {
         if m {
             a
@@ -133,59 +133,59 @@ impl Fl for f64 {
 
 impl<S: Simd> Fl for V8<S> {
     type M = M8<S>;
-    #[inline(always)]
+    #[inline]
     fn splat(x: f64) -> Self {
         V8::splat(x)
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, o: Self) -> Self {
         V8::add(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn sub(self, o: Self) -> Self {
         V8::sub(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, o: Self) -> Self {
         V8::mul(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn abs(self) -> Self {
         V8::abs(self)
     }
-    #[inline(always)]
+    #[inline]
     fn neg(self) -> Self {
         V8::neg(self)
     }
-    #[inline(always)]
+    #[inline]
     fn pow2_floor(self) -> Self {
         V8::pow2_floor(self)
     }
-    #[inline(always)]
+    #[inline]
     fn gt(self, o: Self) -> M8<S> {
         V8::gt(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn ge(self, o: Self) -> M8<S> {
         V8::ge(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn eq(self, o: Self) -> M8<S> {
         V8::eq(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn and(m: M8<S>, n: M8<S>) -> M8<S> {
         m.and(n)
     }
-    #[inline(always)]
+    #[inline]
     fn or(m: M8<S>, n: M8<S>) -> M8<S> {
         m.or(n)
     }
-    #[inline(always)]
+    #[inline]
     fn any(m: M8<S>) -> bool {
         m.bits() != 0
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         m.sel(a, b)
     }
@@ -260,7 +260,7 @@ const fn digits<const L: usize>(cut: usize) -> ([f64; L], [f64; L]) {
 }
 
 /// (h, y - h), h = y rounded to a multiple of 2^e, ties to even: exact for |y| <= 2^(51+e)
-#[inline(always)]
+#[inline]
 fn split<T: Fl>(y: T, e: i32) -> (T, T) {
     let s = T::splat(1.5 * p2(52 + e));
     let h = y.add(s).sub(s);
@@ -268,14 +268,14 @@ fn split<T: Fl>(y: T, e: i32) -> (T, T) {
 }
 
 /// (s, e) with s = RN(a + b) and a + b = s + e, for a = 0 or |a| >= |b|
-#[inline(always)]
+#[inline]
 fn fast_two_sum<T: Fl>(a: T, b: T) -> (T, T) {
     let s = a.add(b);
     (s, b.sub(s.sub(a)))
 }
 
 /// (s, e) with s = RN(a + b) and a + b = s + e
-#[inline(always)]
+#[inline]
 fn two_sum<T: Fl>(a: T, b: T) -> (T, T) {
     let s = a.add(b);
     let bb = s.sub(a);
@@ -283,7 +283,7 @@ fn two_sum<T: Fl>(a: T, b: T) -> (T, T) {
 }
 
 /// round(t), halves away from zero, as `f64::round`, for |t| < 2^52 (a zero's sign aside)
-#[inline(always)]
+#[inline]
 pub(crate) fn round_away<T: Fl>(t: T) -> T {
     let a = t.abs();
     let big = T::splat(p2(52));
@@ -294,7 +294,7 @@ pub(crate) fn round_away<T: Fl>(t: T) -> T {
 }
 
 /// k mod 4 in [0, 4), for an integer |k| < 2^52
-#[inline(always)]
+#[inline]
 pub(crate) fn mod4<T: Fl>(k: T) -> T {
     let s = T::splat(1.5 * p2(52));
     // the nearest integer to k/4, and k minus four times it, in [-2, 2]
@@ -312,7 +312,7 @@ const X_LOW: f64 = p2(20);
 /// The fast reduction of x by k pi/2 for k = round(RN(x_0 RN(2/pi))) != 0 and finite parts with |x_0| <= 2^52, on L
 /// limbs: (k', r, ok), where ok is set k' the multiple of pi/2 that `reduce` removes, k or k corrected, and r the n
 /// greedy parts it returns (see the module's comment); elsewhere k' and r are to be discarded.
-#[inline(always)]
+#[inline]
 pub(crate) fn fast<T: Fl, const N: usize, const L: usize>(x: &[T; N], k: T) -> (T, [T; N], T::M) {
     let (a, b) = if mutate::on(mutate::REDUCE_FAST_PI) {
         const { digits::<L>(2) }
@@ -410,7 +410,7 @@ pub(crate) fn fast<T: Fl, const N: usize, const L: usize>(x: &[T; N], k: T) -> (
 }
 
 /// the carries of the limbs: |D_j| <= U_(j-1)/2 for j >= 1, exactly, for |D_j| < 2^53 U_j
-#[inline(always)]
+#[inline]
 fn carries<T: Fl, const L: usize>(d: &mut [T; L]) {
     for j in (1..L).rev() {
         let (h, r) = split(d[j], -26 * j as i32);

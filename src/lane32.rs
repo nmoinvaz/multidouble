@@ -80,7 +80,7 @@ impl Prime {
 }
 
 /// t 2^-32 mod p for t < p 2^32, in [0, p)
-#[inline(always)]
+#[inline]
 pub fn redc(t: u64, p: u32, pinv: u32) -> u32 {
     let m = (t as u32).wrapping_mul(pinv);
     let mp = (m as u64) * (p as u64);
@@ -141,7 +141,7 @@ pub mod portable {
     use super::{redc, Crt2, Dot, Mw, R};
 
     /// a w 2^-32 mod p, for w as a Montgomery constant
-    #[inline(always)]
+    #[inline]
     pub fn mulw(a: &R, w: Mw, p: u32) -> R {
         std::array::from_fn(|l| {
             let t = a[l] as u64 * w[0] as u64;
@@ -155,7 +155,7 @@ pub mod portable {
         })
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn add(a: &R, b: &R, p: u32) -> R {
         std::array::from_fn(|l| {
             let (s, c) = a[l].overflowing_add(b[l]);
@@ -167,7 +167,7 @@ pub mod portable {
         })
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn sub(a: &R, b: &R, p: u32) -> R {
         std::array::from_fn(|l| {
             let (d, c) = a[l].overflowing_sub(b[l]);
@@ -181,7 +181,7 @@ pub mod portable {
 
     /// sum_(r = lo..=hi) x[r] y[q - r] 2^-32 mod p, with y split into 16-bit halves (yl + 2^16 yh), so that the sums
     /// of products stay under p 2^32 (t < 2^16 terms)
-    #[inline(always)]
+    #[inline]
     pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
         let (p, pinv, c16) = (k.p, k.pinv, k.c16);
         let (mut a, mut b) = ([0u64; 8], [0u64; 8]);
@@ -198,7 +198,7 @@ pub mod portable {
     }
 
     /// the centered integer of the residues (x0 mod p0, x1 mod p1) by Garner's formula
-    #[inline(always)]
+    #[inline]
     pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
         let v1 = mulw(&sub(x1, x0, c.p1), c.inv01, c.p1);
         std::array::from_fn(|l| {
@@ -214,7 +214,7 @@ pub mod avx2 {
     use super::{Crt2, Dot, Mw, R};
     use core::arch::x86_64::*;
 
-    #[inline(always)]
+    #[inline]
     unsafe fn mul8(a: __m256i, w: __m256i, wq: __m256i, p: __m256i) -> __m256i {
         let te = _mm256_mul_epu32(a, w);
         let to = _mm256_mul_epu32(_mm256_srli_epi64(a, 32), w);
@@ -227,25 +227,25 @@ pub mod avx2 {
     }
 
     /// a - b mod p
-    #[inline(always)]
+    #[inline]
     unsafe fn sub8(a: __m256i, b: __m256i, p: __m256i) -> __m256i {
         let ge = _mm256_cmpeq_epi32(_mm256_max_epu32(a, b), a);
         _mm256_add_epi32(_mm256_sub_epi32(a, b), _mm256_andnot_si256(ge, p))
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn ld(a: &R) -> __m256i {
         _mm256_loadu_si256(a.as_ptr() as *const __m256i)
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn st(x: __m256i) -> R {
         let mut r = [0u32; 8];
         _mm256_storeu_si256(r.as_mut_ptr() as *mut __m256i, x);
         r
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn mulw(a: &R, w: Mw, p: u32) -> R {
         unsafe {
             st(mul8(
@@ -257,7 +257,7 @@ pub mod avx2 {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn add(a: &R, b: &R, p: u32) -> R {
         unsafe {
             let pv = _mm256_set1_epi32(p as i32);
@@ -266,20 +266,20 @@ pub mod avx2 {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn sub(a: &R, b: &R, p: u32) -> R {
         unsafe { st(sub8(ld(a), ld(b), _mm256_set1_epi32(p as i32))) }
     }
 
     /// a 64-bit sum's t 2^-32 mod p, t < p 2^32, in the low half of each of 4 lanes
-    #[inline(always)]
+    #[inline]
     unsafe fn redc4(t: __m256i, p: __m256i, pinv: __m256i) -> __m256i {
         let m = _mm256_mul_epu32(t, pinv);
         let mhi = _mm256_srli_epi64(_mm256_mul_epu32(m, p), 32);
         sub8(_mm256_srli_epi64(t, 32), mhi, p)
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
         let (p, pinv, c16) = (k.p, k.pinv, k.c16);
         unsafe {
@@ -308,7 +308,7 @@ pub mod avx2 {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
         unsafe {
             let (a, b) = (ld(x0), ld(x1));
@@ -489,7 +489,7 @@ mod tests {
 
     impl Kernel for Same {
         type Output = usize;
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> usize {
             let mut bad = 0;
             for c in cases(4000) {

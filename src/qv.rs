@@ -40,7 +40,7 @@ pub struct QV<S: Simd> {
     pub c: [V8<S>; 4],
 }
 
-#[inline(always)]
+#[inline]
 fn three_sum<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> (V8<S>, V8<S>, V8<S>) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
@@ -48,23 +48,23 @@ fn three_sum<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> (V8<S>, V8<S>, V8<S>) {
     (a, b, c)
 }
 
-#[inline(always)]
+#[inline]
 fn three_sum2<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> (V8<S>, V8<S>) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
     (a, t2.add(t3))
 }
 
-#[inline(always)]
+#[inline]
 fn is_inf<S: Simd>(x: V8<S>) -> M8<S> {
     x.abs().eq(V8::splat(f64::INFINITY))
 }
 
 /// QD's renormalization of four parts, all lanes (see the module doc)
-#[inline(always)]
+#[inline]
 pub fn renorm4<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S>; 4] {
     S::hot_renorm(
-        #[inline(always)]
+        #[inline]
         || {
             let z = V8::zero();
             let inf = is_inf(c0);
@@ -104,7 +104,7 @@ pub fn renorm4<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S>; 4
 }
 
 /// `qd::grow_expansion` on all lanes
-#[inline(always)]
+#[inline]
 fn grow_expansion<S: Simd>(e: &mut [V8<S>; 8], m: usize, b: V8<S>) {
     let mut q = b;
     for x in e.iter_mut().take(m) {
@@ -117,7 +117,7 @@ fn grow_expansion<S: Simd>(e: &mut [V8<S>; 8], m: usize, b: V8<S>) {
 
 /// `qd::renorm4_any` on all lanes, bitwise the same per lane: `renorm4` of the parts where that is exact and normalized
 /// or the parts are not all finite, `renorm4` of their Grow-Expansion elsewhere
-#[inline(always)]
+#[inline]
 pub fn renorm4_any<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S>; 4] {
     let r = renorm4(c0, c1, c2, c3);
     let inf = V8::splat(f64::INFINITY);
@@ -144,10 +144,10 @@ pub fn renorm4_any<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S
 }
 
 /// QD's renormalization of five parts to four, all lanes (see the module doc)
-#[inline(always)]
+#[inline]
 pub fn renorm5<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>, c4: V8<S>) -> [V8<S>; 4] {
     S::hot_renorm(
-        #[inline(always)]
+        #[inline]
         || {
             let z = V8::zero();
             let inf = is_inf(c0);
@@ -195,34 +195,34 @@ pub fn renorm5<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>, c4: V8<S>) -
 }
 
 /// a0 b3 + a1 b2 + a2 b1 + a3 b0 by FMA in QD's order (as qd::eps3)
-#[inline(always)]
+#[inline]
 fn eps3<S: Simd>(a: &[V8<S>; 4], b: &[V8<S>; 4]) -> V8<S> {
     a[3].fma(b[0], a[2].fma(b[1], a[1].fma(b[2], a[0].mul(b[3]))))
 }
 
 /// a1 b3 + a2 b2 + a3 b1 by FMA in QD's order (as qd::eps4)
-#[inline(always)]
+#[inline]
 fn eps4<S: Simd>(a: &[V8<S>; 4], b: &[V8<S>; 4]) -> V8<S> {
     a[3].fma(b[1], a[2].fma(b[2], a[1].mul(b[3])))
 }
 
 impl<S: Simd> QV<S> {
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         QV { c: [V8::zero(); 4] }
     }
-    #[inline(always)]
+    #[inline]
     pub fn splat(x: QD) -> Self {
         QV { c: x.x.map(V8::splat) }
     }
-    #[inline(always)]
+    #[inline]
     pub fn splat_f(x: f64) -> Self {
         let z = V8::zero();
         QV {
             c: [V8::splat(x), z, z, z],
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn splat_dd(x: DD) -> Self {
         let z = V8::zero();
         QV {
@@ -230,39 +230,39 @@ impl<S: Simd> QV<S> {
         }
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_dv(x: DV<S>) -> Self {
         let z = V8::zero();
         QV { c: [x.hi, x.lo, z, z] }
     }
     /// double-double, to about 2^-106 relative (as QD::to_dd)
-    #[inline(always)]
+    #[inline]
     pub fn to_dv(self) -> DV<S> {
         let (h, l) = quick_two_sum(self.c[0], self.c[1].add(self.c[2].add(self.c[3])));
         DV { hi: h, lo: l }
     }
     /// nearest f64 (as QD::to_f64: a zero tail leaves the leading part as it is, so a zero keeps its sign)
-    #[inline(always)]
+    #[inline]
     pub fn to_v8(self) -> V8<S> {
         let t = self.c[1].add(self.c[2].add(self.c[3]));
         t.eq(V8::zero()).sel(self.c[0], self.c[0].add(t))
     }
     /// from the four parts' arrays (8 values each), the parts as they are: largest first, as the arithmetic returns
     /// them (`QD::new` takes them in any order)
-    #[inline(always)]
+    #[inline]
     pub fn load(c0: &[f64], c1: &[f64], c2: &[f64], c3: &[f64]) -> Self {
         QV {
             c: [V8::load(c0), V8::load(c1), V8::load(c2), V8::load(c3)],
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn store(self, c0: &mut [f64], c1: &mut [f64], c2: &mut [f64], c3: &mut [f64]) {
         self.c[0].store(c0);
         self.c[1].store(c1);
         self.c[2].store(c2);
         self.c[3].store(c3);
     }
-    #[inline(always)]
+    #[inline]
     pub fn from_lanes(x: &[QD; 8]) -> Self {
         let mut c = [[0.0f64; 8]; 4];
         for (j, q) in x.iter().enumerate() {
@@ -279,7 +279,7 @@ impl<S: Simd> QV<S> {
             ],
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn lane(self, j: usize) -> QD {
         QD {
             x: [
@@ -302,21 +302,21 @@ impl<S: Simd> QV<S> {
         })
     }
     /// all lanes = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bcast(self, j: usize) -> Self {
         QV {
             c: self.c.map(|v| v.bcast(j)),
         }
     }
     /// |leading part|
-    #[inline(always)]
+    #[inline]
     pub fn abs_hi(self) -> V8<S> {
         self.c[0].abs()
     }
     #[inline]
     pub fn abs(self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let neg = V8::zero().gt(self.c[0]);
                 let n = -self;
@@ -327,7 +327,7 @@ impl<S: Simd> QV<S> {
         )
     }
     /// times a power of two b (`dd::is_pwr2`): every part scaled, exact barring overflow and underflow
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2(self, b: f64) -> Self {
         debug_assert!(crate::dd::is_pwr2(b), "mul_pwr2: {b} is not a power of two");
         let b = V8::splat(b);
@@ -341,10 +341,10 @@ impl<S: Simd> QV<S> {
     // ---------------------------------------------------------------------------------------------------------
 
     /// the sloppy add (the default `+`), as QD::sloppy_add
-    #[inline(always)]
+    #[inline]
     pub fn sloppy_add(self, b: Self) -> Self {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || {
                 let (a, b) = (self.c, b.c);
                 let (s0, t0) = two_sum(a[0], b[0]);
@@ -372,7 +372,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn ieee_add(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let (a, b) = (self.c, b.c);
                 let z = V8::zero();
@@ -492,10 +492,10 @@ impl<S: Simd> QV<S> {
     }
 
     /// qd + exact f64 vector, as QD::add_f
-    #[inline(always)]
+    #[inline]
     pub fn add_v(self, b: V8<S>) -> Self {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || {
                 let a = self.c;
                 let (c0, e) = two_sum(a[0], b);
@@ -509,7 +509,7 @@ impl<S: Simd> QV<S> {
             },
         )
     }
-    #[inline(always)]
+    #[inline]
     pub fn add_f(self, b: f64) -> Self {
         self.add_v(V8::splat(b))
     }
@@ -518,7 +518,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn add_dv(self, b: DV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let a = self.c;
                 let (s0, t0) = two_sum(a[0], b.hi);
@@ -540,10 +540,10 @@ impl<S: Simd> QV<S> {
     // ---------------------------------------------------------------------------------------------------------
 
     /// times an exact f64 vector, as QD::mul_f
-    #[inline(always)]
+    #[inline]
     pub fn mul_v(self, b: V8<S>) -> Self {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || {
                 let a = self.c;
                 let (p0, q0) = two_prod(a[0], b);
@@ -563,7 +563,7 @@ impl<S: Simd> QV<S> {
             },
         )
     }
-    #[inline(always)]
+    #[inline]
     pub fn mul_f(self, b: f64) -> Self {
         self.mul_v(V8::splat(b))
     }
@@ -572,7 +572,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn mul_dv(self, b: DV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let a = self.c;
                 let (p0, q0) = two_prod(a[0], b.hi);
@@ -600,10 +600,10 @@ impl<S: Simd> QV<S> {
     }
 
     /// the sloppy multiply (the default `*`), as QD::sloppy_mul
-    #[inline(always)]
+    #[inline]
     pub fn sloppy_mul(self, b: Self) -> Self {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || {
                 let (a, b) = (self.c, b.c);
                 let (p0, q0) = two_prod(a[0], b[0]);
@@ -643,7 +643,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn accurate_mul(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let (a, b) = (self.c, b.c);
                 let (p0, q0) = two_prod(a[0], b[0]);
@@ -694,7 +694,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn sqr(self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let a = self.c;
                 let two = V8::splat(2.0);
@@ -736,7 +736,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn sloppy_div(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let q0 = self.c[0].div(b.c[0]);
                 let r = self - b.mul_v(q0);
@@ -757,7 +757,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn div_by(self, b: Self, r: Divisor<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let q0 = self.c[0].div_by(r);
                 let t = self - b.mul_v(q0);
@@ -777,7 +777,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn accurate_div(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let q0 = self.c[0].div(b.c[0]);
                 let r = self - b.mul_v(q0);
@@ -804,7 +804,7 @@ impl<S: Simd> QV<S> {
     #[inline]
     pub fn sqrt(self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let z = V8::zero();
                 let one = V8::splat(1.0);
@@ -839,7 +839,7 @@ impl<S: Simd> QV<S> {
 
 impl<S: Simd> Neg for QV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     /// as QD's: the leading part's sign bit flipped, the lower three as -x + 0 (a zero lower part is +0)
     fn neg(self) -> Self {
         let z = V8::zero();
@@ -852,7 +852,7 @@ impl<S: Simd> Neg for QV<S> {
 
 impl<S: Simd> Add for QV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn add(self, b: Self) -> Self {
         self.sloppy_add(b)
     }
@@ -860,7 +860,7 @@ impl<S: Simd> Add for QV<S> {
 
 impl<S: Simd> Sub for QV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn sub(self, b: Self) -> Self {
         self.sloppy_add(-b)
     }
@@ -868,7 +868,7 @@ impl<S: Simd> Sub for QV<S> {
 
 impl<S: Simd> Mul for QV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: Self) -> Self {
         self.sloppy_mul(b)
     }
@@ -876,7 +876,7 @@ impl<S: Simd> Mul for QV<S> {
 
 impl<S: Simd> Div for QV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn div(self, b: Self) -> Self {
         self.sloppy_div(b)
     }
@@ -889,15 +889,15 @@ pub struct QDotAcc<S: Simd> {
 }
 
 impl<S: Simd> QDotAcc<S> {
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         QDotAcc { s: [V8::zero(); 5] }
     }
     /// self + a b
-    #[inline(always)]
+    #[inline]
     pub fn add_prod(self, a: QV<S>, b: QV<S>) -> Self {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || self.plus_prod(&a, &b),
         )
     }
@@ -905,16 +905,16 @@ impl<S: Simd> QDotAcc<S> {
     /// the three references captured, so that where the compiler keeps it out of line (NEON, SSE2, portable) the call
     /// copies nothing. Around an out-of-line `add_prod` the accumulator is copied in and the result out, 640 bytes per
     /// product (NEON).
-    #[inline(always)]
+    #[inline]
     pub fn add_prod_mut(&mut self, a: &QV<S>, b: &QV<S>) {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || *self = self.plus_prod(a, b),
         )
     }
     /// self + a b, the step of `add_prod` and `add_prod_mut`, inlined where it is used (`crate::jet::QJet`'s
     /// accumulation runs its convolution as one `Simd::hot` step around it)
-    #[inline(always)]
+    #[inline]
     pub(crate) fn plus_prod(&self, a: &QV<S>, b: &QV<S>) -> Self {
         let (a, b) = (a.c, b.c);
         let (p00, e00) = two_prod(a[0], b[0]);
@@ -951,10 +951,10 @@ impl<S: Simd> QDotAcc<S> {
         }
     }
     /// self + a
-    #[inline(always)]
+    #[inline]
     pub fn add(self, a: QV<S>) -> Self {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || {
                 let a = a.c;
                 let (s0, t0) = two_sum(self.s[0], a[0]);
@@ -972,10 +972,10 @@ impl<S: Simd> QDotAcc<S> {
             },
         )
     }
-    #[inline(always)]
+    #[inline]
     pub fn finish(self) -> QV<S> {
         S::hot(
-            #[inline(always)]
+            #[inline]
             || {
                 let z = V8::zero();
                 QV {
@@ -1008,73 +1008,73 @@ impl<S: Simd> crate::dual::Lane for QV<S> {
     dd_param!();
     const TANGENT: bool = false;
     const VAL_QD: bool = true;
-    #[inline(always)]
+    #[inline]
     fn zero() -> Self {
         QV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn cst(c: DV<S>) -> Self {
         QV::from_dv(c)
     }
-    #[inline(always)]
+    #[inline]
     fn mulc(self, c: DV<S>) -> Self {
         self * QV::from_dv(c)
     }
-    #[inline(always)]
+    #[inline]
     fn mulf(self, s: f64) -> Self {
         self.mul_f(s)
     }
-    #[inline(always)]
+    #[inline]
     fn mul_pwr2(self, s: f64) -> Self {
         QV::mul_pwr2(self, s)
     }
-    #[inline(always)]
+    #[inline]
     fn addc(self, c: DV<S>) -> Self {
         self + QV::from_dv(c)
     }
-    #[inline(always)]
+    #[inline]
     fn bcast(self, j: usize) -> Self {
         QV::bcast(self, j)
     }
-    #[inline(always)]
+    #[inline]
     fn val(self) -> DV<S> {
         self.to_dv()
     }
-    #[inline(always)]
+    #[inline]
     fn tan(self) -> DV<S> {
         DV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn from_vt(v: DV<S>, _t: DV<S>) -> Self {
         QV::from_dv(v)
     }
-    #[inline(always)]
+    #[inline]
     fn acc0() -> QDotAcc<S> {
         QDotAcc::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn acc(a: QDotAcc<S>, x: Self, y: Self) -> QDotAcc<S> {
         a.add_prod(x, y)
     }
     /// `acc` in place (`QDotAcc::add_prod_mut`)
-    #[inline(always)]
+    #[inline]
     fn acc_mut(a: &mut QDotAcc<S>, x: &Self, y: &Self) {
         a.add_prod_mut(x, y);
     }
-    #[inline(always)]
+    #[inline]
     fn accc(a: QDotAcc<S>, x: Self, c: DV<S>) -> QDotAcc<S> {
         a.add_prod(x, QV::from_dv(c))
     }
-    #[inline(always)]
+    #[inline]
     fn acc1(a: QDotAcc<S>, x: Self) -> QDotAcc<S> {
         a.add(x)
     }
-    #[inline(always)]
+    #[inline]
     fn fin(a: QDotAcc<S>) -> Self {
         a.finish()
     }
     /// the quad-double value (k = 0), zero past it
-    #[inline(always)]
+    #[inline]
     fn coef_qd(self, k: usize) -> QV<S> {
         if k == 0 {
             self
@@ -1099,7 +1099,7 @@ struct AxpyParts<'a> {
 
 impl Kernel for AxpyParts<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         let n = self.y[0].len();
         let full = n / 8 * 8;

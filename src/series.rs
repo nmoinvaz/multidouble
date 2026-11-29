@@ -122,7 +122,7 @@ impl<S: Simd> Expansion<S> for DV<S> {
     const NP: usize = 2;
     const PROD_S: f64 = 6e-9;
     type Acc = DDotAcc<S>;
-    #[inline(always)]
+    #[inline]
     fn part(&self, i: usize) -> V8<S> {
         if i == 0 {
             self.hi
@@ -130,23 +130,23 @@ impl<S: Simd> Expansion<S> for DV<S> {
             self.lo
         }
     }
-    #[inline(always)]
+    #[inline]
     fn from_parts(p: &[V8<S>]) -> Self {
         DV { hi: p[0], lo: p[1] }
     }
-    #[inline(always)]
+    #[inline]
     fn acc_zero() -> Self::Acc {
         DDotAcc::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn acc_prod(acc: &mut Self::Acc, a: &Self, b: &Self) {
         *acc = acc.add_prod(*a, *b);
     }
-    #[inline(always)]
+    #[inline]
     fn acc_parts(acc: &mut Self::Acc, p: &[V8<S>]) {
         *acc = acc.add(DV { hi: p[0], lo: p[1] });
     }
-    #[inline(always)]
+    #[inline]
     fn acc_fin(acc: &Self::Acc) -> Self {
         acc.finish()
     }
@@ -156,31 +156,31 @@ impl<S: Simd> Expansion<S> for QV<S> {
     const NP: usize = 4;
     const PROD_S: f64 = 50e-9;
     type Acc = QDotAcc<S>;
-    #[inline(always)]
+    #[inline]
     fn part(&self, i: usize) -> V8<S> {
         self.c[i]
     }
-    #[inline(always)]
+    #[inline]
     fn from_parts(p: &[V8<S>]) -> Self {
         QV {
             c: [p[0], p[1], p[2], p[3]],
         }
     }
-    #[inline(always)]
+    #[inline]
     fn acc_zero() -> Self::Acc {
         QDotAcc::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn acc_prod(acc: &mut Self::Acc, a: &Self, b: &Self) {
         acc.add_prod_mut(a, b);
     }
-    #[inline(always)]
+    #[inline]
     fn acc_parts(acc: &mut Self::Acc, p: &[V8<S>]) {
         *acc = acc.add(QV {
             c: [p[0], p[1], p[2], p[3]],
         });
     }
-    #[inline(always)]
+    #[inline]
     fn acc_fin(acc: &Self::Acc) -> Self {
         acc.finish()
     }
@@ -190,31 +190,31 @@ impl<S: Simd> Expansion<S> for OV<S> {
     const NP: usize = 8;
     const PROD_S: f64 = 0.6e-6;
     type Acc = ODotAcc<S>;
-    #[inline(always)]
+    #[inline]
     fn part(&self, i: usize) -> V8<S> {
         self.c[i]
     }
-    #[inline(always)]
+    #[inline]
     fn from_parts(p: &[V8<S>]) -> Self {
         OV {
             c: std::array::from_fn(|i| p[i]),
         }
     }
-    #[inline(always)]
+    #[inline]
     fn acc_zero() -> Self::Acc {
         ODotAcc::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn acc_prod(acc: &mut Self::Acc, a: &Self, b: &Self) {
         acc.add_prod_mut(a, b);
     }
-    #[inline(always)]
+    #[inline]
     fn acc_parts(acc: &mut Self::Acc, p: &[V8<S>]) {
         *acc = acc.add(OV {
             c: std::array::from_fn(|i| p[i]),
         });
     }
-    #[inline(always)]
+    #[inline]
     fn acc_fin(acc: &Self::Acc) -> Self {
         acc.finish()
     }
@@ -979,7 +979,7 @@ const NTT_BFLY_S: f64 = 1.1e-8;
 const NTT_PROD_S: f64 = 6.3e-9;
 
 /// 2^e for e in [-1022, 1023]
-#[inline(always)]
+#[inline]
 fn pow2(e: i32) -> f64 {
     f64::from_bits(((e + 1023) as u64) << 52)
 }
@@ -1015,7 +1015,7 @@ fn scale_lanes<S: Simd, E: Expansion<S>>(v: &E, e: &[i32; LN]) -> E {
 }
 
 /// per-lane factors f1, f2, each a normal power of two, with f1 f2 = 2^e (|e| <= 2044)
-#[inline(always)]
+#[inline]
 fn pow2_split(e: &[i32; LN]) -> (L8, L8) {
     (
         std::array::from_fn(|l| pow2(e[l] / 2)),
@@ -1027,7 +1027,7 @@ fn pow2_split(e: &[i32; LN]) -> (L8, L8) {
 const MAGIC: f64 = 6755399441055744.0;
 
 /// x rounded to an integer on every lane (|x| < 2^51)
-#[inline(always)]
+#[inline]
 fn rnd<S: Simd>(x: V8<S>) -> V8<S> {
     let m = V8::splat(MAGIC);
     x.add(m).sub(m)
@@ -1044,7 +1044,7 @@ pub fn digits<S: Simd, E: Expansion<S>>(x: &E, k: &[i32; LN], t: usize, d: &mut 
 }
 
 /// `digits` of b bits (|d| <= 2^(b-1), b <= 24 so that the digit sums stay exact), as the NTT forms them.
-#[inline(always)]
+#[inline]
 fn digits_b<S: Simd, E: Expansion<S>>(x: &E, k: &[i32; LN], t: usize, d: &mut [V8<S>], b: i32) {
     let (f1, f2) = pow2_split(k);
     let (f1, f2) = (V8::from_array(f1), V8::from_array(f2));
@@ -1210,7 +1210,7 @@ fn tables(m: usize) -> &'static Tables {
 /// a row of a slab: 8 lanes' real parts, then their imaginary parts
 type C8<S> = [V8<S>; 2];
 
-#[inline(always)]
+#[inline]
 fn c0<S: Simd>() -> C8<S> {
     [V8::zero(), V8::zero()]
 }
@@ -1338,7 +1338,7 @@ fn load<S: Simd, E: Expansion<S>>(
 
 /// the spectra (twice them) of digits 2u and 2u + 1 at frequency f from slab rows f (z) and -f (w): z + conj w, and
 /// -i (z - conj w), each as (re, im, -im)
-#[inline(always)]
+#[inline]
 fn unpack3<S: Simd>(z: &C8<S>, w: &C8<S>) -> ([V8<S>; 3], [V8<S>; 3]) {
     let (zr, zi, wr, wi) = (z[0], z[1], w[0], w[1]);
     let (ei, oi) = (zi.sub(wi), wr.sub(zr));
@@ -1346,14 +1346,14 @@ fn unpack3<S: Simd>(z: &C8<S>, w: &C8<S>) -> ([V8<S>; 3], [V8<S>; 3]) {
 }
 
 /// `unpack3` without the negated imaginary parts
-#[inline(always)]
+#[inline]
 fn unpack2<S: Simd>(z: &C8<S>, w: &C8<S>) -> ([V8<S>; 2], [V8<S>; 2]) {
     let (zr, zi, wr, wi) = (z[0], z[1], w[0], w[1]);
     ([zr.add(wr), zi.sub(wi)], [zi.add(wi), wr.sub(zr)])
 }
 
 /// (ar, ai) += x y, x = (re, im, -im), y = (re, im)
-#[inline(always)]
+#[inline]
 fn cmac<S: Simd>(ar: &mut V8<S>, ai: &mut V8<S>, x: &[V8<S>; 3], y: &[V8<S>; 2]) {
     *ar = x[0].fma(y[0], x[2].fma(y[1], *ar));
     *ai = x[0].fma(y[1], x[1].fma(y[0], *ai));
@@ -1362,7 +1362,7 @@ fn cmac<S: Simd>(ar: &mut V8<S>, ai: &mut V8<S>, x: &[V8<S>; 3], y: &[V8<S>; 2])
 /// C_q = sum_(r + r' = q) X_r Y_r' for q = q0..=2t-2 at one frequency, x\[r\] holding (re, im, -im) of digit r and
 /// y\[r\] (re, im); C_q into c\[2(q - q0)\] (re), c\[2(q - q0) + 1\] (im). Weights in pairs q, q + 1, which share
 /// each x_r, and y_(q+1-r) is the y_(q-r') of the step before.
-#[inline(always)]
+#[inline]
 fn conv<S: Simd>(x: &[[V8<S>; 3]], y: &[[V8<S>; 2]], t: usize, q0: usize, c: &mut [V8<S>]) {
     let qe = 2 * t - 2;
     let mut q = q0;
@@ -1586,7 +1586,7 @@ struct NttSource<'a, S: Simd, E: Expansion<S>> {
 }
 
 impl<S: Simd, E: Expansion<S>> ntt::Source for NttSource<'_, S, E> {
-    #[inline(always)]
+    #[inline]
     fn digits(&self, which: usize, i0: usize, i1: usize, put: &mut dyn FnMut(usize, &[[i32; LN]])) {
         let (a, blk) = if which == 0 {
             (self.x, self.xa)
@@ -1655,7 +1655,7 @@ impl<S: Simd, E: Expansion<S>> ntt::Sink for NttSink<'_, S, E> {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     fn row(&self, local: &mut NttLocal, mi: usize, wq: &[[i64; LN]]) {
         let NttPlan { w, b, q0, .. } = *self.np;
         let (nq, cfg) = (self.nq, self.cfg);
@@ -1735,12 +1735,12 @@ fn pair_ntt<S: Simd, E: Expansion<S>>(
     np: &NttPlan,
 ) {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         || pair_ntt_in::<S, E>(x, y, xa, xb, s, nout, o, cfg, e2, acc, st, np),
     )
 }
 
-#[inline(always)]
+#[inline]
 #[allow(clippy::too_many_arguments)]
 fn pair_ntt_in<S: Simd, E: Expansion<S>>(
     x: &[E],

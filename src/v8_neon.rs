@@ -26,24 +26,24 @@ macro_rules! four_mask {
 #[allow(unused_unsafe)]
 impl V8 {
     pub const ISA: &'static str = "neon";
-    #[inline(always)]
+    #[inline]
     pub fn splat(x: f64) -> Self {
         unsafe {
             let v = vdupq_n_f64(x);
             V8([v, v, v, v])
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         Self::splat(0.0)
     }
-    #[inline(always)]
+    #[inline]
     pub fn load(s: &[f64]) -> Self {
         assert!(s.len() >= 8);
         let p = s.as_ptr();
         unsafe { V8([vld1q_f64(p), vld1q_f64(p.add(2)), vld1q_f64(p.add(4)), vld1q_f64(p.add(6))]) }
     }
-    #[inline(always)]
+    #[inline]
     pub fn store(self, s: &mut [f64]) {
         assert!(s.len() >= 8);
         let p = s.as_mut_ptr();
@@ -54,24 +54,24 @@ impl V8 {
             vst1q_f64(p.add(6), self.0[3]);
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn add(self, o: Self) -> Self {
         four!(vaddq_f64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn sub(self, o: Self) -> Self {
         four!(vsubq_f64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn mul(self, o: Self) -> Self {
         four!(vmulq_f64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn div(self, o: Self) -> Self {
         four!(vdivq_f64, self, o)
     }
     /// self * b + c with one rounding (vfmaq_f64(c, a, b) = c + a b)
-    #[inline(always)]
+    #[inline]
     pub fn fma(self, b: Self, c: Self) -> Self {
         unsafe {
             V8([
@@ -83,7 +83,7 @@ impl V8 {
         }
     }
     /// self * b - c with one rounding: -c + a b, the negation being exact
-    #[inline(always)]
+    #[inline]
     pub fn fms(self, b: Self, c: Self) -> Self {
         unsafe {
             V8([
@@ -94,31 +94,31 @@ impl V8 {
             ])
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn neg(self) -> Self {
         four!(vnegq_f64, self)
     }
-    #[inline(always)]
+    #[inline]
     pub fn abs(self) -> Self {
         four!(vabsq_f64, self)
     }
-    #[inline(always)]
+    #[inline]
     pub fn max(self, o: Self) -> Self {
         four!(vmaxq_f64, self, o)
     }
     /// all lanes = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bcast(self, j: usize) -> Self {
         let mut a = [0.0; 8];
         self.store(&mut a);
         Self::splat(a[j])
     }
-    #[inline(always)]
+    #[inline]
     pub fn sqrt(self) -> Self {
         four!(vsqrtq_f64, self)
     }
     /// the exponent bits only: 2^floor(log2 |x|) for normal x
-    #[inline(always)]
+    #[inline]
     pub fn pow2_floor(self) -> Self {
         unsafe {
             let m = vdupq_n_u64(0x7ff0_0000_0000_0000);
@@ -127,22 +127,22 @@ impl V8 {
         }
     }
     /// self != o (true when either is NaN, as C's !=): the complement of the ordered equality
-    #[inline(always)]
+    #[inline]
     pub fn ne(self, o: Self) -> M8 {
         self.eq(o).not()
     }
     /// self == o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn eq(self, o: Self) -> M8 {
         four_mask!(vceqq_f64, self, o)
     }
     /// self > o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn gt(self, o: Self) -> M8 {
         four_mask!(vcgtq_f64, self, o)
     }
     /// self >= o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn ge(self, o: Self) -> M8 {
         four_mask!(vcgeq_f64, self, o)
     }
@@ -155,19 +155,19 @@ pub struct M8(pub [uint64x2_t; 4]);
 #[allow(unused_unsafe)]
 impl M8 {
     /// self, hidden from the optimizer as a comparison's result (`opaque`)
-    #[inline(always)]
+    #[inline]
     pub fn opaque(self) -> Self {
         M8(opaque(self.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn and(self, o: Self) -> Self {
         four_mask!(vandq_u64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn or(self, o: Self) -> Self {
         four_mask!(vorrq_u64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn not(self) -> Self {
         unsafe {
             let ones = vdupq_n_u64(u64::MAX);
@@ -180,7 +180,7 @@ impl M8 {
         }
     }
     /// per lane: t where set, f elsewhere
-    #[inline(always)]
+    #[inline]
     pub fn sel(self, t: V8, f: V8) -> V8 {
         unsafe {
             V8([
@@ -192,7 +192,7 @@ impl M8 {
         }
     }
     /// bit j = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bits(self) -> u8 {
         let mut b = 0u8;
         for k in 0..4 {
@@ -210,7 +210,7 @@ pub mod ntt {
     use crate::lane32::{Crt2, Dot, Mw, R};
 
     /// a w 2^-32 mod p on 4 lanes: wq = w pinv
-    #[inline(always)]
+    #[inline]
     unsafe fn mul4(a: uint32x4_t, w: uint32x4_t, wq: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
         let tl = vmull_u32(vget_low_u32(a), vget_low_u32(w));
         let th = vmull_high_u32(a, w);
@@ -223,23 +223,23 @@ pub mod ntt {
     }
 
     /// a - b mod p
-    #[inline(always)]
+    #[inline]
     unsafe fn sub4(a: uint32x4_t, b: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
         vaddq_u32(vsubq_u32(a, b), vandq_u32(vcltq_u32(a, b), p))
     }
 
     /// a + b mod p = a - (p - b) mod p
-    #[inline(always)]
+    #[inline]
     unsafe fn add4(a: uint32x4_t, b: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
         sub4(a, vsubq_u32(p, b), p)
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn ld(a: &R) -> (uint32x4_t, uint32x4_t) {
         (vld1q_u32(a.as_ptr()), vld1q_u32(a.as_ptr().add(4)))
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn st(x: uint32x4_t, y: uint32x4_t) -> R {
         let mut r = [0u32; 8];
         vst1q_u32(r.as_mut_ptr(), x);
@@ -247,7 +247,7 @@ pub mod ntt {
         r
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn mulw(a: &R, w: Mw, p: u32) -> R {
         unsafe {
             let (x, y) = ld(a);
@@ -256,7 +256,7 @@ pub mod ntt {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn add(a: &R, b: &R, p: u32) -> R {
         unsafe {
             let ((x, y), (u, v), pv) = (ld(a), ld(b), vdupq_n_u32(p));
@@ -264,7 +264,7 @@ pub mod ntt {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn sub(a: &R, b: &R, p: u32) -> R {
         unsafe {
             let ((x, y), (u, v), pv) = (ld(a), ld(b), vdupq_n_u32(p));
@@ -273,7 +273,7 @@ pub mod ntt {
     }
 
     /// a 64-bit sum's t 2^-32 mod p, t < p 2^32, two lanes
-    #[inline(always)]
+    #[inline]
     unsafe fn redc2(t: uint64x2_t, p: uint32x2_t, pinv: uint32x2_t) -> uint32x2_t {
         let hi = vshrn_n_u64::<32>(t);
         let m = vmul_u32(vmovn_u64(t), pinv);
@@ -281,7 +281,7 @@ pub mod ntt {
         vadd_u32(vsub_u32(hi, mhi), vand_u32(vclt_u32(hi, mhi), p))
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
         let (p, pinv, c16) = (k.p, k.pinv, k.c16);
         unsafe {
@@ -313,7 +313,7 @@ pub mod ntt {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     unsafe fn crt4(x0: uint32x4_t, x1: uint32x4_t, c: &Crt2) -> (uint64x2_t, uint64x2_t) {
         let p1 = vdupq_n_u32(c.p1);
         let v1 = mul4(sub4(x1, x0, p1), vdupq_n_u32(c.inv01[0]), vdupq_n_u32(c.inv01[1]), p1);
@@ -327,7 +327,7 @@ pub mod ntt {
         )
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
         unsafe {
             let ((a0, a1), (b0, b1)) = (ld(x0), ld(x1));

@@ -117,14 +117,14 @@ impl Rows {
     ///
     /// # Safety
     /// i is within the buffer, and no other thread uses the row at the same time.
-    #[inline(always)]
+    #[inline]
     unsafe fn at(self, i: usize) -> *mut R {
         unsafe { self.0.add(i) }
     }
 }
 
 /// the items i, i + 1, ... taken from the counter until n
-#[inline(always)]
+#[inline]
 fn drain(next: &AtomicUsize, n: usize, f: &impl Fn(usize)) {
     loop {
         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -136,7 +136,7 @@ fn drain(next: &AtomicUsize, n: usize, f: &impl Fn(usize)) {
 }
 
 /// f(i) for every i < n, on up to `threads` threads, this one included, each taking the next item as it finishes one
-#[inline(always)]
+#[inline]
 fn par_for<S: Simd>(threads: usize, n: usize, f: impl Fn(usize) + Sync) {
     let next = AtomicUsize::new(0);
     let h = threads.min(n);
@@ -147,7 +147,7 @@ fn par_for<S: Simd>(threads: usize, n: usize, f: impl Fn(usize) + Sync) {
         for _ in 1..h {
             sc.spawn(|| {
                 S::vectorize(
-                    #[inline(always)]
+                    #[inline]
                     || drain(&next, n, &f),
                 )
             });
@@ -163,7 +163,7 @@ const FREQ_ITEM: usize = 256;
 const ROWS_ITEM: usize = 512;
 
 /// One forward butterfly stage of half-width h.
-#[inline(always)]
+#[inline]
 fn dif_stage<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, h: usize) {
     let step = x.len() / (2 * h);
     for g in x.chunks_exact_mut(2 * h) {
@@ -177,7 +177,7 @@ fn dif_stage<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, h: usize) {
 }
 
 /// Forward DIF NTT of one slab of L rows (rows nz.. zero on input), output in bit-reversed order.
-#[inline(always)]
+#[inline]
 fn ntt_dif<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, nz: usize) {
     let l = x.len();
     // the first stage: b = a w where the partner row is zero, nothing where both are
@@ -202,7 +202,7 @@ fn ntt_dif<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, nz: usize) {
 }
 
 /// Inverse DIT NTT (unnormalized) of one slab, bit-reversed rows to natural rows.
-#[inline(always)]
+#[inline]
 fn ntt_dit<S: Simd>(x: &mut [R], twi: &[Mw], p: u32) {
     let l = x.len();
     let mut h = 1;
@@ -237,7 +237,7 @@ pub(super) struct Ctl {
 /// slab is transformed, the spectra of the weights replace them (frequency by frequency, after the inputs at that
 /// frequency are read), and each is transformed back. The first prime's weights are kept in `res`. All of it on up to
 /// `threads` threads, one convolution at a time.
-#[inline(always)]
+#[inline]
 pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, src: &impl Source, sink: &impl Sink) {
     let (t, l, nq) = (sh.t, sh.l, sh.nq());
     let m = l.trailing_zeros() as usize;
@@ -270,7 +270,7 @@ pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, s
         par_for::<S>(
             threads,
             chunks[0] + chunks[1],
-            #[inline(always)]
+            #[inline]
             |c| {
                 let which = (c >= chunks[0]) as usize;
                 let i0 = (c - which * chunks[0]) * DIGITS_ITEM;
@@ -287,7 +287,7 @@ pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, s
         par_for::<S>(
             threads,
             2 * t,
-            #[inline(always)]
+            #[inline]
             |s| {
                 let len = lens[s / t];
                 // SAFETY: slab s belongs to this item
@@ -307,7 +307,7 @@ pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, s
         par_for::<S>(
             threads,
             l.div_ceil(FREQ_ITEM),
-            #[inline(always)]
+            #[inline]
             |c| {
                 let mut xr = [[0u32; 8]; super::T_MAX];
                 let mut yl = [[0u32; 8]; super::T_MAX];
@@ -337,7 +337,7 @@ pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, s
         par_for::<S>(
             threads,
             nq,
-            #[inline(always)]
+            #[inline]
             |qi| {
                 // SAFETY: slab qi of the weights belongs to this item
                 let slab = unsafe { std::slice::from_raw_parts_mut(out.at(qi * l), l) };
@@ -356,7 +356,7 @@ pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, s
     par_for::<S>(
         threads,
         rows.div_ceil(ROWS_ITEM),
-        #[inline(always)]
+        #[inline]
         |ch| {
             let mut local = sink.local();
             let mut wq = [[0i64; 8]; 2 * super::T_MAX];
@@ -505,7 +505,7 @@ mod tests {
 
     impl Kernel for Mismatches {
         type Output = (usize, Vec<u64>);
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> (usize, Vec<u64>) {
             let sh = self.sh;
             let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (sh.l as u64) << 8 ^ sh.t as u64);
