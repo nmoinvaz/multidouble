@@ -90,6 +90,7 @@ pub mod exact;
 pub mod explog;
 pub mod field;
 pub mod jet;
+pub(crate) mod lane32;
 pub mod linalg;
 pub mod od;
 pub mod ov;

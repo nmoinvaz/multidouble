@@ -66,6 +66,9 @@ use crate::simd::Simd;
 use crate::v8::V8;
 use std::sync::OnceLock;
 
+#[allow(dead_code)]
+mod ntt;
+
 /// lanes of a vector
 const LN: usize = 8;
 /// bits of a digit
