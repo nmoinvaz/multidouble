@@ -52,7 +52,10 @@
 //! To order n a product forms about 2n/s squares of side s for each of the O(log n) sides s >= s0, which cost
 //! O(n M(s) / s) each with M(s) the cost of an s-term product by `mullow`, and 2d direct terms per order: O(M(n) log n)
 //! and O(s0 n) in all, where `mullow`'s pairs are convolved (a pair of more than 8192 terms, s > 4096, by tiles of
-//! 4096 terms per factor, so a square of side s > 4096 costs O(s^2 / 4096), not O(M(s))). J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34, 479-542 (2002),
+//! 4096 terms per factor, so a square of side s > 4096 costs O(s^2 / 4096), not O(M(s))). The squares' sums are held
+//! for the orders from the last released ([`Relaxed::release_below`]) to the furthest a square has reached, not for all
+//! n: about 0.6 n at most for a recurrence that reads each order as it goes.
+//! J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34, 479-542 (2002),
 //! doi:10.1006/jsco.2002.0562.
 use crate::dual::{Du, Lane, Ou, Qu};
 use crate::dv::{DDotAcc, DV};
@@ -1446,8 +1449,13 @@ pub const RELAXED_MUT_DROP: u8 = 1;
 /// The squares' products are `Lane::block_mul`'s. On lanes without a fast one (`Lane::BLOCK_MIN` 0) there are no
 /// squares, and `sum` is bitwise `field::cs_range`.
 pub struct Relaxed<T: Lane, const B: usize> {
-    /// acc\[b\]\[k\]: lane vector b's sum of the squares' terms of order k
+    /// acc\[b\]\[k - base\]: lane vector b's sum of the squares' terms of order k, for the orders from base up to those
+    /// the squares have reached (the later ones are `T::acc0()`); grown as the squares reach further
     acc: Vec<Vec<T::Acc>>,
+    /// the order of acc\[b\]\[0\]: the orders below it are dropped (`release_below`)
+    base: usize,
+    /// the orders below it are released: `sum` refuses those it would read from the squares' sums
+    floor: usize,
     /// the smallest square's side, a power of two; 0, none
     s0: usize,
     /// the next step to form
@@ -1472,10 +1480,12 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
         let acc = if s0 == 0 {
             Vec::new()
         } else {
-            (0..B).map(|_| vec![T::acc0(); len]).collect()
+            (0..B).map(|_| Vec::new()).collect()
         };
         Relaxed {
             acc,
+            base: 0,
+            floor: 0,
             s0,
             next: 0,
             len,
@@ -1537,13 +1547,33 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
         self.squares += sq.len();
         self.terms += sq.iter().map(|&(_, _, s)| (s * s) as u64).sum::<u64>();
         let work: usize = sq.iter().map(|&(_, _, s)| s).sum();
+        // the squares' orders from the first to the last they reach, held from base
+        let base = self.base;
+        let (first, last) = sq.iter().fold((usize::MAX, 0), |(f, l), &(i0, j0, s)| {
+            (f.min(i0 + j0), l.max(i0 + j0 + (2 * s - 1).min(len - i0 - j0)))
+        });
+        assert!(
+            first >= self.floor,
+            "Relaxed::step: a square at order {first} below the released {}",
+            self.floor
+        );
+        // grown by 1/64 of the product at a time, so that a window kept by `release_below` is not more than that
+        // above the orders it holds
+        let grow = (len / 64).max(32);
+        let want = (last.saturating_sub(base).div_ceil(grow) * grow).min(len - base);
+        for a in self.acc.iter_mut() {
+            if a.len() < want {
+                a.reserve_exact(want - a.len());
+                a.resize(want, T::acc0());
+            }
+        }
         let form = |b: usize, acc: &mut Vec<T::Acc>| {
             for &(i0, j0, s) in &sq {
                 let o = i0 + j0;
                 let n = (2 * s - 1).min(len - o);
                 let xs: Vec<T> = x[i0..i0 + s].iter().map(|f| f.0[b]).collect();
                 let ys: Vec<T> = y[j0..j0 + s].iter().map(|f| f.0[b]).collect();
-                T::block_mul(&xs, &ys, &mut acc[o..o + n]);
+                T::block_mul(&xs, &ys, &mut acc[o - base..o - base + n]);
             }
         };
         if B > 1 && work >= 64 {
@@ -1554,6 +1584,33 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
                 form(b, a);
             }
         }
+    }
+    /// The orders below k are read no more, and the squares' sums of those orders are dropped (in moves of 1/16 of the
+    /// product), so that a recurrence that reads each order once or a few times holds about 0.6 of the product's
+    /// orders, not all of them. `sum` refuses an order below k that it would read from the squares' sums; an order it
+    /// forms from x and y alone (k < 2 d, or no squares) does not use them and stays valid. A square formed at step e
+    /// starts at order e + 1, so k <= e + 1 is safe before it; `step` refuses one that starts below k. The sums read
+    /// are bitwise those of an unreleased product.
+    pub fn release_below(&mut self, k: usize) {
+        let k = k.min(self.len);
+        if k <= self.floor {
+            return;
+        }
+        self.floor = k;
+        if k - self.base < (self.len / 16).max(128) {
+            return;
+        }
+        let grow = (self.len / 64).max(32);
+        for a in self.acc.iter_mut() {
+            let cut = (k - self.base).min(a.len());
+            a.drain(..cut);
+            a.shrink_to(a.len() + grow);
+        }
+        self.base = k;
+    }
+    /// the number of orders of the squares' sums held (per lane vector), for the memory of a product
+    pub fn held(&self) -> usize {
+        self.acc.first().map_or(0, |a| a.capacity())
     }
     /// sum_(i=lo..=hi) x_i y_(k-i): the squares' terms of order k (all of those with i, k - i >= d lie in lo..=hi)
     /// and the others from x and y as they are now
@@ -1578,10 +1635,15 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
             lo <= d && hi + d >= k,
             "Relaxed::sum: range {lo}..={hi} at order {k} cuts the squares' terms"
         );
+        assert!(
+            k >= self.floor,
+            "Relaxed::sum: order {k} below the released {}",
+            self.floor
+        );
         // the terms i < d, then i > k - d
         let (a1, b0) = (hi.min(d - 1), lo.max(k + 1 - d));
         for (b, o) in out.0.iter_mut().enumerate() {
-            let mut a = self.acc[b][k];
+            let mut a = self.acc[b].get(k - self.base).copied().unwrap_or_else(T::acc0);
             for i in lo..=a1 {
                 T::acc_mut(&mut a, &x[i].0[b], &y[k - i].0[b]);
             }
