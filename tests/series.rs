@@ -1030,9 +1030,14 @@ fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase], flag: u8) -> bool {
             st.digits
         );
         let route = if flag == 0 {
-            // one pair (blocks 1 x 1) of more than 2^17 terms is in NTT tiles, any other pair is one transform
+            // one pair (blocks 1 x 1) of more than 2^17 terms is in NTT tiles, any other pair is one transform; the
+            // planner may also cut a decaying case into blocks whose pairs are all within the f64 FFT's tables
             let one = st.blocks == (1, 1);
-            st.ntt > 0 && (st.tiles > 0) == (one && len.0.min(n) + len.1.min(n) - 1 > 1 << 17)
+            if st.ntt == 0 {
+                !one && st.tiles == 0
+            } else {
+                (st.tiles > 0) == (one && len.0.min(n) + len.1.min(n) - 1 > 1 << 17)
+            }
         } else {
             st.tiles > 0 && st.ntt == 0 && st.max_frac < 0.25
         };
