@@ -984,9 +984,10 @@ fn ntt_cost<S: Simd, E: Expansion<S>>(np: &NttPlan, la: usize, lb: usize, nout: 
         + 1.1e-6 * npf * lc as f64
 }
 
-/// the cost model's seconds per butterfly of a slab (both primes) and per digit product at a frequency (both primes)
-const NTT_BFLY_S: f64 = 6.0e-9;
-const NTT_PROD_S: f64 = 4.0e-9;
+/// the cost model's seconds per butterfly of a slab (both primes) and per digit product at a frequency (both primes):
+/// the fit of `calibrate_ntt` on the M5 (NEON, one thread, best of three runs), within 15% of all 15 rows
+const NTT_BFLY_S: f64 = 1.1e-8;
+const NTT_PROD_S: f64 = 6.3e-9;
 
 /// 2^e for e in [-1022, 1023]
 #[inline(always)]
@@ -2270,5 +2271,83 @@ mod tile_tests {
         assert_eq!(big, sum);
         assert!(tiled_ntt(la, la));
         assert!(!tiled_ntt(NTT_TILE + 1, NTT_TILE));
+    }
+
+    /// Prints the terms of the NTT cost model against the measured seconds of one flat pair per case (best of several
+    /// runs, one thread): `cargo test --release --lib calibrate_ntt -- --ignored --nocapture`, then NTT_BFLY_S and
+    /// NTT_PROD_S are the least-squares fit of (seconds - fixed) on (bfly, prod)
+    #[test]
+    #[ignore]
+    fn calibrate_ntt() {
+        fn rows<E: Expansion<Native>>(name: &str) {
+            let mut s = 0x5eed_u64;
+            let mut next = move || {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (s >> 11) as f64 / (1u64 << 53) as f64
+            };
+            // 4097 terms is the smallest flat pair past 2^13; the others are the powers of two up to one NTT tile
+            for la in [4097usize, 8192, 16384, 32768, 65536] {
+                let lg = (2 * la - 1).next_power_of_two().trailing_zeros();
+                let n = 2 * la - 1;
+                let mut mk = || -> Vec<E> {
+                    (0..la)
+                        .map(|_| {
+                            let p: Vec<V8<Native>> = (0..E::NP)
+                                .map(|q| {
+                                    V8::from_array(std::array::from_fn(|_| {
+                                        let sg = if next() < 0.5 { 1.0 } else { -1.0 };
+                                        sg * (1.0 + next()) * (next() - 4.0 - 53.0 * q as f64).exp2()
+                                    }))
+                                })
+                                .collect();
+                            E::from_parts(&p)
+                        })
+                        .collect()
+                };
+                let (a, b) = (mk(), mk());
+                let cfg = Cfg::default();
+                let mut best = f64::INFINITY;
+                let mut st = Stats::default();
+                for _ in 0..(if lg < 16 { 9 } else { 5 }) {
+                    let mut acc = vec![E::acc_zero(); n];
+                    let t0 = std::time::Instant::now();
+                    st = mullow(&a, &b, n, &cfg, &mut acc);
+                    best = best.min(t0.elapsed().as_secs_f64());
+                }
+                assert!(st.ntt > 0 && st.pairs == 1);
+                let cp = cfg.prec_of::<Native, E>();
+                // the spread the plan took: the smallest whose digits match
+                let h = (0..64)
+                    .find(|&h| ntt_plan(&cp, h, h, la, la).is_some_and(|p| p.t == st.digits))
+                    .unwrap();
+                let np = ntt_plan(&cp, h, h, la, la).unwrap();
+                let (t, nq) = (np.t, 2 * np.t - 1 - np.q0);
+                let l = (2 * la - 1).next_power_of_two();
+                let prods: usize = (np.q0..=2 * t - 2)
+                    .map(|q| q.min(t - 1) - q.saturating_sub(t - 1) + 1)
+                    .sum();
+                let bfly = (l / 2) as f64 * (l as f64).log2();
+                let npf = E::NP as f64 / 8.0;
+                let fixed = 0.76e-6 * npf * (2 * la) as f64 + 1.1e-6 * npf * n as f64;
+                println!(
+                    "cal {name} la {la} lg {lg} h {h} t {t} nq {nq} b {} secs {best:.6e} fixed {fixed:.6e} bfly {:.6e} prod {:.6e}",
+                    np.b,
+                    (2 * t + nq) as f64 * bfly,
+                    l as f64 * prods as f64
+                );
+            }
+        }
+        // the timed calls run on one thread whatever the global pool's size
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap()
+            .install(|| {
+                rows::<DV<Native>>("dd");
+                rows::<QV<Native>>("qd");
+                rows::<OV>("od");
+            });
     }
 }
