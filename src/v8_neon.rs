@@ -202,3 +202,144 @@ impl M8 {
         b
     }
 }
+
+/// The integer row operations of the NTT (`crate::lane32`), on 8 lanes of u32 in two 128-bit registers.
+#[allow(unused_unsafe, dead_code)]
+pub mod ntt {
+    use super::*;
+    use crate::lane32::{Crt2, Dot, Mw, R};
+
+    /// a w 2^-32 mod p on 4 lanes: wq = w pinv
+    #[inline(always)]
+    unsafe fn mul4(a: uint32x4_t, w: uint32x4_t, wq: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
+        let tl = vmull_u32(vget_low_u32(a), vget_low_u32(w));
+        let th = vmull_high_u32(a, w);
+        let hi = vuzp2q_u32(vreinterpretq_u32_u64(tl), vreinterpretq_u32_u64(th));
+        let m = vmulq_u32(a, wq);
+        let ml = vmull_u32(vget_low_u32(m), vget_low_u32(p));
+        let mh = vmull_high_u32(m, p);
+        let mhi = vuzp2q_u32(vreinterpretq_u32_u64(ml), vreinterpretq_u32_u64(mh));
+        vaddq_u32(vsubq_u32(hi, mhi), vandq_u32(vcltq_u32(hi, mhi), p))
+    }
+
+    /// a - b mod p
+    #[inline(always)]
+    unsafe fn sub4(a: uint32x4_t, b: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
+        vaddq_u32(vsubq_u32(a, b), vandq_u32(vcltq_u32(a, b), p))
+    }
+
+    /// a + b mod p = a - (p - b) mod p
+    #[inline(always)]
+    unsafe fn add4(a: uint32x4_t, b: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
+        sub4(a, vsubq_u32(p, b), p)
+    }
+
+    #[inline(always)]
+    unsafe fn ld(a: &R) -> (uint32x4_t, uint32x4_t) {
+        (vld1q_u32(a.as_ptr()), vld1q_u32(a.as_ptr().add(4)))
+    }
+
+    #[inline(always)]
+    unsafe fn st(x: uint32x4_t, y: uint32x4_t) -> R {
+        let mut r = [0u32; 8];
+        vst1q_u32(r.as_mut_ptr(), x);
+        vst1q_u32(r.as_mut_ptr().add(4), y);
+        r
+    }
+
+    #[inline(always)]
+    pub fn mulw(a: &R, w: Mw, p: u32) -> R {
+        unsafe {
+            let (x, y) = ld(a);
+            let (wv, wq, pv) = (vdupq_n_u32(w[0]), vdupq_n_u32(w[1]), vdupq_n_u32(p));
+            st(mul4(x, wv, wq, pv), mul4(y, wv, wq, pv))
+        }
+    }
+
+    #[inline(always)]
+    pub fn add(a: &R, b: &R, p: u32) -> R {
+        unsafe {
+            let ((x, y), (u, v), pv) = (ld(a), ld(b), vdupq_n_u32(p));
+            st(add4(x, u, pv), add4(y, v, pv))
+        }
+    }
+
+    #[inline(always)]
+    pub fn sub(a: &R, b: &R, p: u32) -> R {
+        unsafe {
+            let ((x, y), (u, v), pv) = (ld(a), ld(b), vdupq_n_u32(p));
+            st(sub4(x, u, pv), sub4(y, v, pv))
+        }
+    }
+
+    /// a 64-bit sum's t 2^-32 mod p, t < p 2^32, two lanes
+    #[inline(always)]
+    unsafe fn redc2(t: uint64x2_t, p: uint32x2_t, pinv: uint32x2_t) -> uint32x2_t {
+        let hi = vshrn_n_u64::<32>(t);
+        let m = vmul_u32(vmovn_u64(t), pinv);
+        let mhi = vshrn_n_u64::<32>(vmull_u32(m, p));
+        vadd_u32(vsub_u32(hi, mhi), vand_u32(vclt_u32(hi, mhi), p))
+    }
+
+    #[inline(always)]
+    pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
+        let (p, pinv, c16) = (k.p, k.pinv, k.c16);
+        unsafe {
+            let z = vdupq_n_u64(0);
+            let (mut a0, mut a1, mut a2, mut a3, mut b0, mut b1, mut b2, mut b3) = (z, z, z, z, z, z, z, z);
+            for r in lo..=hi {
+                let (x0, x1) = ld(&x[r]);
+                let (l0, l1) = ld(&yl[q - r]);
+                let (h0, h1) = ld(&yh[q - r]);
+                a0 = vmlal_u32(a0, vget_low_u32(x0), vget_low_u32(l0));
+                a1 = vmlal_high_u32(a1, x0, l0);
+                a2 = vmlal_u32(a2, vget_low_u32(x1), vget_low_u32(l1));
+                a3 = vmlal_high_u32(a3, x1, l1);
+                b0 = vmlal_u32(b0, vget_low_u32(x0), vget_low_u32(h0));
+                b1 = vmlal_high_u32(b1, x0, h0);
+                b2 = vmlal_u32(b2, vget_low_u32(x1), vget_low_u32(h1));
+                b3 = vmlal_high_u32(b3, x1, h1);
+            }
+            let (pd, qd, pq) = (vdup_n_u32(p), vdup_n_u32(pinv), vdupq_n_u32(p));
+            let (wv, wq) = (vdupq_n_u32(c16[0]), vdupq_n_u32(c16[1]));
+            let ra0 = vcombine_u32(redc2(a0, pd, qd), redc2(a1, pd, qd));
+            let ra1 = vcombine_u32(redc2(a2, pd, qd), redc2(a3, pd, qd));
+            let rb0 = vcombine_u32(redc2(b0, pd, qd), redc2(b1, pd, qd));
+            let rb1 = vcombine_u32(redc2(b2, pd, qd), redc2(b3, pd, qd));
+            st(
+                add4(ra0, mul4(rb0, wv, wq, pq), pq),
+                add4(ra1, mul4(rb1, wv, wq, pq), pq),
+            )
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn crt4(x0: uint32x4_t, x1: uint32x4_t, c: &Crt2) -> (uint64x2_t, uint64x2_t) {
+        let p1 = vdupq_n_u32(c.p1);
+        let v1 = mul4(sub4(x1, x0, p1), vdupq_n_u32(c.inv01[0]), vdupq_n_u32(c.inv01[1]), p1);
+        let p0 = vdupq_n_u32(c.p0);
+        let (half, m) = (vdupq_n_u64(c.half), vdupq_n_u64(c.m));
+        let a = vaddw_u32(vmull_u32(vget_low_u32(v1), vget_low_u32(p0)), vget_low_u32(x0));
+        let b = vaddw_high_u32(vmull_high_u32(v1, p0), x0);
+        (
+            vsubq_u64(a, vandq_u64(vcgeq_u64(a, half), m)),
+            vsubq_u64(b, vandq_u64(vcgeq_u64(b, half), m)),
+        )
+    }
+
+    #[inline(always)]
+    pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
+        unsafe {
+            let ((a0, a1), (b0, b1)) = (ld(x0), ld(x1));
+            let (r0, r1) = crt4(a0, b0, c);
+            let (r2, r3) = crt4(a1, b1, c);
+            let mut out = [0i64; 8];
+            let o = out.as_mut_ptr() as *mut u64;
+            vst1q_u64(o, r0);
+            vst1q_u64(o.add(2), r1);
+            vst1q_u64(o.add(4), r2);
+            vst1q_u64(o.add(6), r3);
+            out
+        }
+    }
+}
