@@ -500,40 +500,69 @@ pub trait Engine {
 
 // ---- timers ----
 
+#[cfg(unix)]
 #[repr(C)]
 struct Timespec {
     sec: i64,
     nsec: i64,
 }
 
-extern "C" {
-    fn clock_gettime(clk: i32, ts: *mut Timespec) -> i32;
+#[cfg(unix)]
+mod clock {
+    extern "C" {
+        fn clock_gettime(clk: i32, ts: *mut super::Timespec) -> i32;
+    }
+
+    #[cfg(target_os = "macos")]
+    const CLOCK_THREAD_CPUTIME_ID: i32 = 16;
+    #[cfg(not(target_os = "macos"))]
+    const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
+    #[cfg(target_os = "macos")]
+    const CLOCK_MONOTONIC: i32 = 6;
+    #[cfg(not(target_os = "macos"))]
+    const CLOCK_MONOTONIC: i32 = 1;
+
+    fn now(clk: i32) -> f64 {
+        let mut ts = super::Timespec { sec: 0, nsec: 0 };
+        // SAFETY: ts is a valid timespec and clk a clock of the platform
+        unsafe { clock_gettime(clk, &mut ts) };
+        ts.sec as f64 + ts.nsec as f64 * 1e-9
+    }
+
+    pub fn cpu() -> f64 {
+        now(CLOCK_THREAD_CPUTIME_ID)
+    }
+
+    pub fn wall() -> f64 {
+        now(CLOCK_MONOTONIC)
+    }
 }
 
-#[cfg(target_os = "macos")]
-const CLOCK_THREAD_CPUTIME_ID: i32 = 16;
-#[cfg(not(target_os = "macos"))]
-const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
-#[cfg(target_os = "macos")]
-const CLOCK_MONOTONIC: i32 = 6;
-#[cfg(not(target_os = "macos"))]
-const CLOCK_MONOTONIC: i32 = 1;
+/// Windows has no fine thread CPU clock (GetThreadTimes ticks at 15.6 ms): both clocks are the performance counter, so
+/// the runs are pinned to one core and the load is recorded.
+#[cfg(not(unix))]
+mod clock {
+    use std::sync::OnceLock;
+    use std::time::Instant;
 
-fn now(clk: i32) -> f64 {
-    let mut ts = Timespec { sec: 0, nsec: 0 };
-    // SAFETY: ts is a valid timespec and clk a clock of the platform
-    unsafe { clock_gettime(clk, &mut ts) };
-    ts.sec as f64 + ts.nsec as f64 * 1e-9
+    pub fn wall() -> f64 {
+        static T0: OnceLock<Instant> = OnceLock::new();
+        T0.get_or_init(Instant::now).elapsed().as_secs_f64()
+    }
+
+    pub fn cpu() -> f64 {
+        wall()
+    }
 }
 
-/// thread CPU time, seconds
+/// thread CPU time, seconds (wall time on Windows)
 pub fn cpu() -> f64 {
-    now(CLOCK_THREAD_CPUTIME_ID)
+    clock::cpu()
 }
 
 /// wall time, seconds
 pub fn wall() -> f64 {
-    now(CLOCK_MONOTONIC)
+    clock::wall()
 }
 
 /// the median and the coefficient of variation (stddev / mean) of a sample

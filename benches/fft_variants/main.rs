@@ -202,14 +202,16 @@ fn main() {
         k => panic!("--kind {k}"),
     };
     let full = get("--weights", "truncated") == "all";
+    // the load to record where `uptime` is not available
+    let load = get("--load", "");
 
     println!("{}", header());
     for &prec in &precs {
         for &lg in &lens {
             match prec {
-                Prec::Dd => sweep::<DV>(&machine, prec, lg, &specs, reps, check, kind, full),
-                Prec::Qd => sweep::<QV>(&machine, prec, lg, &specs, reps, check, kind, full),
-                Prec::Od => sweep::<OV>(&machine, prec, lg, &specs, reps, check, kind, full),
+                Prec::Dd => sweep::<DV>(&machine, prec, lg, &specs, reps, check, kind, full, &load),
+                Prec::Qd => sweep::<QV>(&machine, prec, lg, &specs, reps, check, kind, full, &load),
+                Prec::Od => sweep::<OV>(&machine, prec, lg, &specs, reps, check, kind, full, &load),
             }
         }
     }
@@ -225,6 +227,7 @@ fn sweep<E: Make>(
     check: usize,
     kind: Kind,
     full: bool,
+    load_arg: &str,
 ) {
     let (la, lb) = (1usize << (lg - 1), 1usize << (lg - 1));
     let a = operand::<E>(la, prec, kind, 0x1120_0001);
@@ -250,7 +253,10 @@ fn sweep<E: Make>(
             eprintln!("{} {} b {} lg {}: out of range", prec.name(), spec.name, pl.b, lg);
             continue;
         }
-        let l0 = load1();
+        let l0 = match load1() {
+            l if l.is_empty() => load_arg.to_string(),
+            l => l,
+        };
         let r = run::<E>(eng.as_mut(), &a, &b, &pl, prec, reps, check, kind);
         let (mc, cc) = med_cv(&r.cpu_ns);
         let (mw, cw) = med_cv(&r.wall_ns);
