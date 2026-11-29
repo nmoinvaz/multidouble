@@ -8,6 +8,7 @@
 //! [`Native`] is the backend the build's target features select at compile time, the one the aliases in
 //! [`crate::native`] use. The others can be named only inside [`Kernel::run`], which [`dispatch`] and
 //! [`for_each_available`] call only with a backend this CPU supports.
+use crate::lane32::{self, Crt2, Dot, Mw, R as R32};
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -103,6 +104,38 @@ pub trait Simd: Copy + Send + Sync + Debug + 'static + sealed::Sealed {
     /// steps of the octo-double operations (`od`, `ov`), each hundreds to a thousand lane operations, and for
     /// `pack`'s decoders, so that each is compiled once rather than in every operation that uses it.
     fn outline<T>(f: impl FnOnce() -> T) -> T;
+
+    /// a w 2^-32 mod p on 8 lanes of residues in [0, p), w a Montgomery constant. The `ntt_` operations are those of
+    /// the NTT of the relaxed series products; the portable form is the definition and the others give its bits.
+    #[doc(hidden)]
+    #[inline(always)]
+    fn ntt_mulw(a: &R32, w: Mw, p: u32) -> R32 {
+        lane32::portable::mulw(a, w, p)
+    }
+    /// a + b mod p
+    #[doc(hidden)]
+    #[inline(always)]
+    fn ntt_add(a: &R32, b: &R32, p: u32) -> R32 {
+        lane32::portable::add(a, b, p)
+    }
+    /// a - b mod p
+    #[doc(hidden)]
+    #[inline(always)]
+    fn ntt_sub(a: &R32, b: &R32, p: u32) -> R32 {
+        lane32::portable::sub(a, b, p)
+    }
+    /// sum_(r = lo..=hi) x[r] y[q - r] 2^-32 mod p, y given as its 16-bit halves yl and yh
+    #[doc(hidden)]
+    #[inline(always)]
+    fn ntt_dot(x: &[R32], yl: &[R32], yh: &[R32], lo: usize, hi: usize, q: usize, k: &Dot) -> R32 {
+        lane32::portable::dot(x, yl, yh, lo, hi, q, k)
+    }
+    /// the centered integer of the residues (x0 mod p0, x1 mod p1) by Garner's formula
+    #[doc(hidden)]
+    #[inline(always)]
+    fn ntt_crt2(x0: &R32, x1: &R32, c: &Crt2) -> [i64; 8] {
+        lane32::portable::crt2(x0, x1, c)
+    }
 }
 
 /// The backends, one zero-sized type each. Not exported, so that outside the crate only [`Native`] can be named.
