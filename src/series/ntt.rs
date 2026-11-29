@@ -11,7 +11,6 @@
 //! check of the result and no fallback.
 use crate::lane32::{Crt2, Dot, Mw, Prime, PRIMES, R};
 use crate::simd::Simd;
-use crate::v8::V8;
 use std::sync::OnceLock;
 
 /// largest transform length: a pair of up to 2^LMAX_LOG2 terms, or an NTT tile pair
@@ -79,8 +78,11 @@ pub(super) struct Scratch {
     ys: Vec<R>,
     vs: Vec<R>,
     res: Vec<R>,
-    da: Vec<[i32; 8]>,
-    db: Vec<[i32; 8]>,
+    /// the digits of the two factors, t slabs of la and lb rows
+    pub da: Vec<[i32; 8]>,
+    pub db: Vec<[i32; 8]>,
+    /// the weights of one output row
+    wq: Vec<[i64; 8]>,
 }
 
 /// One forward butterfly stage of half-width h.
@@ -142,20 +144,6 @@ fn ntt_dit<S: Simd>(x: &mut [R], twi: &[Mw], p: u32) {
     }
 }
 
-/// The digits [i t + r] of a block's coefficients as t slabs of len rows of i32 (integers below 2^31).
-#[inline(always)]
-pub(super) fn split<S: Simd>(dig: &[V8<S>], len: usize, t: usize, ds: &mut Vec<[i32; 8]>) {
-    ds.clear();
-    ds.resize(t * len, [0; 8]);
-    for i in 0..len {
-        for r in 0..t {
-            let a = dig[i * t + r].to_array();
-            // adding 1.5 2^52 leaves an integer in the low mantissa bits
-            ds[r * len + i] = std::array::from_fn(|ln| (a[ln] + 6755399441055744.0).to_bits() as u32 as i32);
-        }
-    }
-}
-
 /// The slabs' residues mod p (rows len.. zero), each transformed.
 #[inline(always)]
 fn load<S: Simd>(ds: &[[i32; 8]], len: usize, t: usize, l: usize, xs: &mut Vec<R>, p: u32, tw: &[Mw]) {
@@ -199,14 +187,20 @@ pub(super) struct Ctl {
     pub no_garner: bool,
 }
 
-/// The weights C_q\[k\] = sum_(r + r' = q) sum_(i + j = k) a_r\[i\] b_r'\[j\] for q = q0..=2t-2 and k < la + lb - 1 as
-/// centered integers, into out\[k nq + (q - q0)\]. The digits da and db are t slabs of la and lb rows, the integers
-/// of at most 2^(b-1) in magnitude with t min(la, lb) 2^(2b-2) < 2^62.
+/// The weights C_q\[k\] = sum_(r + r' = q) sum_(i + j = k) a_r\[i\] b_r'\[j\] for q = q0..=2t-2 as centered integers, row
+/// by row: `emit(k, w)` for k < rows, w\[q - q0\] the weights of output row k. The digits sc.da and sc.db are t slabs of
+/// la and lb rows, the integers of at most 2^(b-1) in magnitude with t min(la, lb) 2^(2b-2) <= 2^62.
 #[inline(always)]
-pub(super) fn conv<S: Simd>(sc: &mut Scratch, sh: &Shape, ctl: Ctl, out: &mut Vec<[i64; 8]>) {
+pub(super) fn conv<S: Simd>(
+    sc: &mut Scratch,
+    sh: &Shape,
+    ctl: Ctl,
+    rows: usize,
+    mut emit: impl FnMut(usize, &[[i64; 8]]),
+) {
     let (t, l, nq) = (sh.t, sh.l, sh.nq());
     let m = l.trailing_zeros() as usize;
-    assert!(l >= sh.lc() && l.is_power_of_two() && m <= LMAX_LOG2 && t <= super::T_MAX);
+    assert!(l >= sh.lc() && l.is_power_of_two() && m <= LMAX_LOG2 && t <= super::T_MAX && rows <= sh.lc());
     let pr = primes();
     let Scratch {
         xs,
@@ -215,6 +209,7 @@ pub(super) fn conv<S: Simd>(sc: &mut Scratch, sh: &Shape, ctl: Ctl, out: &mut Ve
         res,
         da,
         db,
+        wq,
     } = sc;
     for pi in 0..2 {
         let (p, tw) = (pr[pi].p, twiddles(pi, m));
@@ -247,12 +242,13 @@ pub(super) fn conv<S: Simd>(sc: &mut Scratch, sh: &Shape, ctl: Ctl, out: &mut Ve
     if ctl.no_garner {
         c.inv01 = [0, 0];
     }
-    out.clear();
-    out.resize(sh.lc() * nq, [0; 8]);
-    for k in 0..sh.lc() {
-        for qi in 0..nq {
-            out[k * nq + qi] = S::ntt_crt2(&res[qi * l + k], &vs[qi * l + k], &c);
+    wq.clear();
+    wq.resize(nq, [0; 8]);
+    for k in 0..rows {
+        for (qi, w) in wq.iter_mut().enumerate() {
+            *w = S::ntt_crt2(&res[qi * l + k], &vs[qi * l + k], &c);
         }
+        emit(k, wq);
     }
 }
 
@@ -335,8 +331,9 @@ mod tests {
             sc.da = digits(&mut rng, sh.la, sh.t, self.b, self.worst);
             // worst case: the same sign everywhere, so the weights reach their bound
             sc.db = digits(&mut rng, sh.lb, sh.t, self.b, self.worst);
-            let mut out = Vec::new();
-            conv::<S>(&mut sc, &sh, self.ctl, &mut out);
+            let nq = sh.nq();
+            let mut out = vec![[0i64; 8]; sh.lc() * nq];
+            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| out[k * nq..(k + 1) * nq].copy_from_slice(w));
             let mut bad = 0;
             for k in sample(&mut rng, &sh) {
                 let want = reference(&sc.da, &sc.db, &sh, k);
