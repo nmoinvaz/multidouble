@@ -480,6 +480,8 @@ pub struct Stages {
     pub fwd: f64,
     pub pw: f64,
     pub inv: f64,
+    /// the weights out of the transform's output: scale and round (float), CRT (ntt32), center (ntt64)
+    pub post: f64,
 }
 
 pub trait Engine {

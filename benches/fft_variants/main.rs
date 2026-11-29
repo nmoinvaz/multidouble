@@ -88,7 +88,7 @@ fn load1() -> String {
 struct Row {
     cpu_ns: Vec<f64>,
     wall_ns: Vec<f64>,
-    st: [Vec<f64>; 5],
+    st: [Vec<f64>; 6],
     frac: f64,
     mism: usize,
     checked: usize,
@@ -145,7 +145,11 @@ fn run<E: Make>(
         let ns = |s: f64| s * 1e9 / terms;
         row.cpu_ns.push(ns(c3 - c0));
         row.wall_ns.push(ns(w3 - w0));
-        for (v, x) in row.st.iter_mut().zip([c1 - c0, st.fwd, st.pw, st.inv, c3 - c2]) {
+        for (v, x) in row
+            .st
+            .iter_mut()
+            .zip([c1 - c0, st.fwd, st.pw, st.inv, st.post, c3 - c2])
+        {
             v.push(ns(x));
         }
         row.frac = row.frac.max(fr);
@@ -161,7 +165,7 @@ fn run<E: Make>(
 }
 
 fn header() -> &'static str {
-    "machine,prec,variant,b,lg,t,q0,nq,reps,ns_cpu,cv_cpu,ns_wall,cv_wall,ns_digits,ns_fwd,ns_pointwise,ns_inv,ns_recover,\
+    "machine,prec,variant,b,lg,t,q0,nq,reps,ns_cpu,cv_cpu,ns_wall,cv_wall,ns_digits,ns_fwd,ns_pointwise,ns_inv,ns_post,ns_recover,\
      max_frac,class,checked_terms,mismatches,carry_ok,load1"
 }
 
@@ -254,7 +258,7 @@ fn sweep<E: Make>(
         let cls = if is_float { class(lg, pl.b) } else { "exact" };
         let name = if is_float { spec.name.clone() } else { eng.name() };
         println!(
-            "{machine},{},{name},{},{lg},{},{},{},{reps},{mc:.1},{cc:.4},{mw:.1},{cw:.4},{:.1},{:.1},{:.1},{:.1},{:.1},{:.4},{cls},{},{},{},{l0}",
+            "{machine},{},{name},{},{lg},{},{},{},{reps},{mc:.1},{cc:.4},{mw:.1},{cw:.4},{:.1},{:.1},{:.1},{:.1},{:.1},{:.1},{:.4},{cls},{},{},{},{l0}",
             prec.name(),
             pl.b,
             pl.t,
@@ -265,6 +269,7 @@ fn sweep<E: Make>(
             sm[2],
             sm[3],
             sm[4],
+            sm[5],
             r.frac,
             r.checked,
             r.mism,

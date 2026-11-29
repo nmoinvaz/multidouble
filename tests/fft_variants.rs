@@ -198,3 +198,71 @@ fn lane_ops() {
         }
     }
 }
+
+/// the sums of products and the two-prime CRT against u128 arithmetic, at the extremes of the residues and random
+/// ones, each with a control
+#[test]
+fn lane_dot_crt() {
+    let pr = [ntt32::PRIMES[0], ntt32::PRIMES[1]].map(ntt32::Prime::new);
+    for p in pr {
+        let pp = p.p as u128;
+        let k = ntt32::Dot::new(&p);
+        // 2^-32 mod p
+        let inv32 = {
+            let (mut r, mut b, mut e) = (1u128, (1u128 << 32) % pp, pp - 2);
+            while e > 0 {
+                if e & 1 == 1 {
+                    r = r * b % pp;
+                }
+                b = b * b % pp;
+                e >>= 1;
+            }
+            r
+        };
+        let mut rng = Rng(5);
+        for case in 0..40usize {
+            let t = 1 + case % 9;
+            let mk = |rng: &mut Rng, rows: usize| -> Vec<[u32; 8]> {
+                (0..rows)
+                    .map(|_| {
+                        std::array::from_fn(|_| match case % 4 {
+                            0 => p.p - 1,
+                            1 => 0,
+                            _ => (rng.next() % p.p as u64) as u32,
+                        })
+                    })
+                    .collect()
+            };
+            let (x, y) = (mk(&mut rng, t), mk(&mut rng, t));
+            let yl: Vec<[u32; 8]> = y.iter().map(|r| r.map(|v| v & 0xffff)).collect();
+            let yh: Vec<[u32; 8]> = y.iter().map(|r| r.map(|v| v >> 16)).collect();
+            let q = t - 1;
+            let got = ntt32::lane::dot(&x, &yl, &yh, 0, q, q, &k);
+            let want: [u32; 8] = std::array::from_fn(|l| {
+                let s: u128 = (0..=q).map(|r| x[r][l] as u128 * y[q - r][l] as u128 % pp).sum();
+                (s % pp * inv32 % pp) as u32
+            });
+            assert_eq!(got, want, "dot p {} case {case}", p.p);
+            let mut bad = got;
+            bad[5] ^= 1;
+            assert_ne!(bad, want, "control");
+        }
+    }
+    let c = ntt32::Crt2::new(&pr);
+    let m = c.m as i128;
+    let mut rng = Rng(9);
+    let mut vs: Vec<i128> = vec![0, 1, -1, m / 2, -(m / 2), m / 2 - 1, -(m / 2) + 1, 1 << 40, -(1 << 40)];
+    vs.extend((0..64).map(|_| (rng.next() as i128 % m) - m / 2));
+    for chunk in vs.chunks(8) {
+        let mut v = [0i128; 8];
+        v[..chunk.len()].copy_from_slice(chunk);
+        let x0: [u32; 8] = std::array::from_fn(|l| v[l].rem_euclid(pr[0].p as i128) as u32);
+        let x1: [u32; 8] = std::array::from_fn(|l| v[l].rem_euclid(pr[1].p as i128) as u32);
+        let got = ntt32::lane::crt2(&x0, &x1, &c);
+        let want: [i64; 8] = std::array::from_fn(|l| v[l] as i64);
+        assert_eq!(got, want);
+        let mut bad = got;
+        bad[2] += 1;
+        assert_ne!(bad, want, "control");
+    }
+}

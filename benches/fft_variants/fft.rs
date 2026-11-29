@@ -293,7 +293,8 @@ impl Engine for Float {
         let t4 = cpu();
         st.fwd += t1 - t0;
         st.pw += t2 - t1;
-        st.inv += (t3 - t2) + (t4 - t3);
+        st.inv += t3 - t2;
+        st.post += t4 - t3;
         fr
     }
 }

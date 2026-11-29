@@ -22,8 +22,6 @@ pub struct Prime {
     /// 2^64 mod p
     pub r2: u32,
     pub g: u32,
-    /// floor(2^42 / p)
-    pub mu: u64,
 }
 
 fn pow_mod(mut a: u64, mut e: u64, p: u64) -> u64 {
@@ -76,7 +74,6 @@ impl Prime {
             pinv: inv,
             r2: ((1u128 << 64) % p as u128) as u32,
             g,
-            mu: (1u64 << 42) / p as u64,
         }
     }
 }
@@ -103,11 +100,56 @@ pub fn mont(w: u64, pr: &Prime) -> Mw {
     [wm, wm.wrapping_mul(pr.pinv)]
 }
 
+/// the modulus of a sum of products and the Montgomery constant of 2^16
+#[derive(Clone, Copy)]
+pub struct Dot {
+    pub p: u32,
+    pub pinv: u32,
+    pub c16: Mw,
+}
+
+impl Dot {
+    pub fn new(pr: &Prime) -> Dot {
+        Dot {
+            p: pr.p,
+            pinv: pr.pinv,
+            c16: mont(1 << 16, pr),
+        }
+    }
+}
+
+/// Garner's CRT of two primes p0 < p1: constants of the centered integer x0 + p0 ((x1 - x0) / p0 mod p1)
+#[derive(Clone, Copy)]
+pub struct Crt2 {
+    pub p0: u32,
+    pub p1: u32,
+    /// p0^-1 mod p1, Montgomery
+    pub inv01: Mw,
+    pub m: u64,
+    /// the first residue above the centered range: (m + 1) / 2
+    pub half: u64,
+}
+
+impl Crt2 {
+    pub fn new(pr: &[Prime]) -> Crt2 {
+        let (p0, p1) = (pr[0], pr[1]);
+        assert!(p0.p < p1.p);
+        let m = p0.p as u64 * p1.p as u64;
+        Crt2 {
+            p0: p0.p,
+            p1: p1.p,
+            inv01: mont(pow_mod(p0.p as u64 % p1.p as u64, p1.p as u64 - 2, p1.p as u64), &p1),
+            m,
+            half: m / 2 + 1,
+        }
+    }
+}
+
 /// The row operations on 8 lanes of u32 residues in [0, p): the portable form, which the compiler may vectorize, and
 /// NEON and AVX2 forms (the latter when the build enables avx2).
 #[cfg(not(any(target_arch = "aarch64", all(target_arch = "x86_64", target_feature = "avx2"))))]
 pub mod lane {
-    use super::{Mw, R};
+    use super::{Crt2, Dot, Mw, R};
 
     #[inline(always)]
     pub fn mulw(a: &R, w: Mw, p: u32) -> R {
@@ -146,11 +188,39 @@ pub mod lane {
             }
         })
     }
+
+    /// sum_(r = lo..=hi) x[r] y[q - r] 2^-32 mod p, with y split into 16-bit halves (yl + 2^16 yh), so the sums of
+    /// products stay under p 2^32
+    #[inline(always)]
+    pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
+        let (p, pinv, c16) = (k.p, k.pinv, k.c16);
+        let (mut a, mut b) = ([0u64; 8], [0u64; 8]);
+        for r in lo..=hi {
+            let (xv, l, h) = (&x[r], &yl[q - r], &yh[q - r]);
+            for ln in 0..8 {
+                a[ln] += xv[ln] as u64 * l[ln] as u64;
+                b[ln] += xv[ln] as u64 * h[ln] as u64;
+            }
+        }
+        let ra: R = std::array::from_fn(|l| super::redc(a[l], p, pinv));
+        let rb: R = std::array::from_fn(|l| super::redc(b[l], p, pinv));
+        add(&ra, &mulw(&rb, c16, p), p)
+    }
+
+    /// the centered integer of the residues (x0 mod p0, x1 mod p1) by Garner's formula
+    #[inline(always)]
+    pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
+        let v1 = mulw(&sub(x1, x0, c.p1), c.inv01, c.p1);
+        std::array::from_fn(|l| {
+            let s = x0[l] as u64 + v1[l] as u64 * c.p0 as u64;
+            (if s >= c.half { s.wrapping_sub(c.m) } else { s }) as i64
+        })
+    }
 }
 
 #[cfg(target_arch = "aarch64")]
 pub mod lane {
-    use super::{Mw, R};
+    use super::{Crt2, Dot, Mw, R};
     use core::arch::aarch64::*;
 
     #[inline(always)]
@@ -213,11 +283,85 @@ pub mod lane {
             st(sub4(x, u, pv), sub4(y, v, pv))
         }
     }
+
+    /// a 64-bit sum's t 2^-32 mod p, t < p 2^32, two lanes
+    #[inline(always)]
+    unsafe fn redc2(t: uint64x2_t, p: uint32x2_t, pinv: uint32x2_t) -> uint32x2_t {
+        let hi = vshrn_n_u64::<32>(t);
+        let m = vmul_u32(vmovn_u64(t), pinv);
+        let mhi = vshrn_n_u64::<32>(vmull_u32(m, p));
+        vadd_u32(vsub_u32(hi, mhi), vand_u32(vclt_u32(hi, mhi), p))
+    }
+
+    /// sum_(r = lo..=hi) x[r] y[q - r] 2^-32 mod p, with y split into 16-bit halves (yl + 2^16 yh), so the sums of
+    /// products stay under p 2^32
+    #[inline(always)]
+    pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
+        let (p, pinv, c16) = (k.p, k.pinv, k.c16);
+        unsafe {
+            let z = vdupq_n_u64(0);
+            let (mut a0, mut a1, mut a2, mut a3, mut b0, mut b1, mut b2, mut b3) = (z, z, z, z, z, z, z, z);
+            for r in lo..=hi {
+                let (x0, x1) = ld(&x[r]);
+                let (l0, l1) = ld(&yl[q - r]);
+                let (h0, h1) = ld(&yh[q - r]);
+                a0 = vmlal_u32(a0, vget_low_u32(x0), vget_low_u32(l0));
+                a1 = vmlal_high_u32(a1, x0, l0);
+                a2 = vmlal_u32(a2, vget_low_u32(x1), vget_low_u32(l1));
+                a3 = vmlal_high_u32(a3, x1, l1);
+                b0 = vmlal_u32(b0, vget_low_u32(x0), vget_low_u32(h0));
+                b1 = vmlal_high_u32(b1, x0, h0);
+                b2 = vmlal_u32(b2, vget_low_u32(x1), vget_low_u32(h1));
+                b3 = vmlal_high_u32(b3, x1, h1);
+            }
+            let (pd, qd, pq) = (vdup_n_u32(p), vdup_n_u32(pinv), vdupq_n_u32(p));
+            let (wv, wq) = (vdupq_n_u32(c16[0]), vdupq_n_u32(c16[1]));
+            let ra0 = vcombine_u32(redc2(a0, pd, qd), redc2(a1, pd, qd));
+            let ra1 = vcombine_u32(redc2(a2, pd, qd), redc2(a3, pd, qd));
+            let rb0 = vcombine_u32(redc2(b0, pd, qd), redc2(b1, pd, qd));
+            let rb1 = vcombine_u32(redc2(b2, pd, qd), redc2(b3, pd, qd));
+            st(
+                add4(ra0, mul4(rb0, wv, wq, pq), pq),
+                add4(ra1, mul4(rb1, wv, wq, pq), pq),
+            )
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn crt4(x0: uint32x4_t, x1: uint32x4_t, c: &Crt2) -> (uint64x2_t, uint64x2_t) {
+        let p1 = vdupq_n_u32(c.p1);
+        let v1 = mul4(sub4(x1, x0, p1), vdupq_n_u32(c.inv01[0]), vdupq_n_u32(c.inv01[1]), p1);
+        let p0 = vdupq_n_u32(c.p0);
+        let (half, m) = (vdupq_n_u64(c.half), vdupq_n_u64(c.m));
+        let a = vaddw_u32(vmull_u32(vget_low_u32(v1), vget_low_u32(p0)), vget_low_u32(x0));
+        let b = vaddw_high_u32(vmull_high_u32(v1, p0), x0);
+        (
+            vsubq_u64(a, vandq_u64(vcgeq_u64(a, half), m)),
+            vsubq_u64(b, vandq_u64(vcgeq_u64(b, half), m)),
+        )
+    }
+
+    /// the centered integer of the residues (x0 mod p0, x1 mod p1) by Garner's formula
+    #[inline(always)]
+    pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
+        unsafe {
+            let ((a0, a1), (b0, b1)) = (ld(x0), ld(x1));
+            let (r0, r1) = crt4(a0, b0, c);
+            let (r2, r3) = crt4(a1, b1, c);
+            let mut out = [0i64; 8];
+            let o = out.as_mut_ptr() as *mut u64;
+            vst1q_u64(o, r0);
+            vst1q_u64(o.add(2), r1);
+            vst1q_u64(o.add(4), r2);
+            vst1q_u64(o.add(6), r3);
+            out
+        }
+    }
 }
 
 #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
 pub mod lane {
-    use super::{Mw, R};
+    use super::{Crt2, Dot, Mw, R};
     use core::arch::x86_64::*;
 
     #[inline(always)]
@@ -273,6 +417,81 @@ pub mod lane {
     #[inline(always)]
     pub fn sub(a: &R, b: &R, p: u32) -> R {
         unsafe { st(sub8(ld(a), ld(b), _mm256_set1_epi32(p as i32))) }
+    }
+
+    /// a 64-bit sum's t 2^-32 mod p, t < p 2^32, in the low half of each of 4 lanes
+    #[inline(always)]
+    unsafe fn redc4(t: __m256i, p: __m256i, pinv: __m256i) -> __m256i {
+        let m = _mm256_mul_epu32(t, pinv);
+        let mhi = _mm256_srli_epi64(_mm256_mul_epu32(m, p), 32);
+        sub8(_mm256_srli_epi64(t, 32), mhi, p)
+    }
+
+    /// sum_(r = lo..=hi) x[r] y[q - r] 2^-32 mod p, with y split into 16-bit halves (yl + 2^16 yh), so the sums of
+    /// products stay under p 2^32
+    #[inline(always)]
+    pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
+        let (p, pinv, c16) = (k.p, k.pinv, k.c16);
+        unsafe {
+            let z = _mm256_setzero_si256();
+            let (mut ae, mut ao, mut be, mut bo) = (z, z, z, z);
+            for r in lo..=hi {
+                let (xv, l, h) = (ld(&x[r]), ld(&yl[q - r]), ld(&yh[q - r]));
+                let (xo, lo_, ho) = (
+                    _mm256_shuffle_epi32::<0xF5>(xv),
+                    _mm256_shuffle_epi32::<0xF5>(l),
+                    _mm256_shuffle_epi32::<0xF5>(h),
+                );
+                ae = _mm256_add_epi64(ae, _mm256_mul_epu32(xv, l));
+                ao = _mm256_add_epi64(ao, _mm256_mul_epu32(xo, lo_));
+                be = _mm256_add_epi64(be, _mm256_mul_epu32(xv, h));
+                bo = _mm256_add_epi64(bo, _mm256_mul_epu32(xo, ho));
+            }
+            let (pv, qv) = (_mm256_set1_epi32(p as i32), _mm256_set1_epi32(pinv as i32));
+            let join = |e: __m256i, o: __m256i| {
+                _mm256_blend_epi32(redc4(e, pv, qv), _mm256_slli_epi64(redc4(o, pv, qv), 32), 0xAA)
+            };
+            let (ra, rb) = (join(ae, ao), join(be, bo));
+            let (wv, wq) = (_mm256_set1_epi32(c16[0] as i32), _mm256_set1_epi32(c16[1] as i32));
+            let prod = mul8(rb, wv, wq, pv);
+            st(sub8(ra, _mm256_sub_epi32(pv, prod), pv))
+        }
+    }
+
+    /// the centered integer of the residues (x0 mod p0, x1 mod p1) by Garner's formula
+    #[inline(always)]
+    pub fn crt2(x0: &R, x1: &R, c: &Crt2) -> [i64; 8] {
+        unsafe {
+            let (a, b) = (ld(x0), ld(x1));
+            let p1 = _mm256_set1_epi32(c.p1 as i32);
+            let v1 = mul8(
+                sub8(b, a, p1),
+                _mm256_set1_epi32(c.inv01[0] as i32),
+                _mm256_set1_epi32(c.inv01[1] as i32),
+                p1,
+            );
+            let p0 = _mm256_set1_epi32(c.p0 as i32);
+            let (m, bias) = (_mm256_set1_epi64x(c.m as i64), _mm256_set1_epi64x(i64::MIN));
+            let half = _mm256_xor_si256(_mm256_set1_epi64x(c.half as i64), bias);
+            let mask = _mm256_set1_epi64x(0xFFFF_FFFF);
+            let centered = |s: __m256i| {
+                // unsigned s >= half
+                let ge = _mm256_cmpgt_epi64(_mm256_xor_si256(s, bias), _mm256_sub_epi64(half, _mm256_set1_epi64x(1)));
+                _mm256_sub_epi64(s, _mm256_and_si256(ge, m))
+            };
+            let e = _mm256_add_epi64(_mm256_mul_epu32(v1, p0), _mm256_and_si256(a, mask));
+            let o = _mm256_add_epi64(
+                _mm256_mul_epu32(_mm256_shuffle_epi32::<0xF5>(v1), p0),
+                _mm256_srli_epi64(a, 32),
+            );
+            let (e, o) = (centered(e), centered(o));
+            let (lo, hi) = (_mm256_unpacklo_epi64(e, o), _mm256_unpackhi_epi64(e, o));
+            let mut out = [0i64; 8];
+            let q = out.as_mut_ptr() as *mut __m256i;
+            _mm256_storeu_si256(q, _mm256_permute2x128_si256::<0x20>(lo, hi));
+            _mm256_storeu_si256(q.add(1), _mm256_permute2x128_si256::<0x31>(lo, hi));
+            out
+        }
     }
 }
 
@@ -375,41 +594,25 @@ fn load(dig: &[V8], len: usize, t: usize, l: usize, xs: &mut Vec<R>, pr: &Prime,
     }
 }
 
-/// a lazily accumulated sum (the products' high and low halves) reduced: (sh 2^32 + sl) 2^-32 mod p
-#[inline(always)]
-fn reduce_acc(sh: u64, sl: u64, pr: &Prime) -> u32 {
-    let q = (sh * pr.mu) >> 42;
-    let h = sh - q * pr.p as u64;
-    let r = h + redc(sl, pr.p, pr.pinv) as u64;
-    let p = pr.p as u64;
-    let r = if r >= p { r - p } else { r };
-    (if r >= p { r - p } else { r }) as u32
-}
-
 /// the weights' spectra: vs[(q - q0) L + f] = sum_(r + r' = q) X_r\[f\] Y_r'\[f\] 2^-32 (all frequencies)
 fn pointwise(xs: &[R], ys: &[R], vs: &mut Vec<R>, p: &Plan, pr: &Prime) {
     let (t, q0, l) = (p.t, p.q0, p.l);
     vs.clear();
     vs.resize(p.nq * l, [0; 8]);
+    let k = Dot::new(pr);
     let mut xr = [[0u32; 8]; 64];
-    let mut yr = [[0u32; 8]; 64];
+    let mut yl = [[0u32; 8]; 64];
+    let mut yh = [[0u32; 8]; 64];
     for f in 0..l {
         for r in 0..t {
             xr[r] = xs[r * l + f];
-            yr[r] = ys[r * l + f];
+            let y = ys[r * l + f];
+            yl[r] = std::array::from_fn(|ln| y[ln] & 0xffff);
+            yh[r] = std::array::from_fn(|ln| y[ln] >> 16);
         }
         for q in q0..=2 * t - 2 {
             let (lo, hi) = (q.saturating_sub(t - 1), q.min(t - 1));
-            let (mut sh, mut sl) = ([0u64; 8], [0u64; 8]);
-            for r in lo..=hi {
-                let (x, y) = (&xr[r], &yr[q - r]);
-                for ln in 0..8 {
-                    let pd = x[ln] as u64 * y[ln] as u64;
-                    sh[ln] += pd >> 32;
-                    sl[ln] += pd & 0xffff_ffff;
-                }
-            }
-            vs[(q - q0) * l + f] = std::array::from_fn(|ln| reduce_acc(sh[ln], sl[ln], pr));
+            vs[(q - q0) * l + f] = lane::dot(&xr, &yl, &yh, lo, hi, q, &k);
         }
     }
 }
@@ -542,14 +745,23 @@ impl Engine for Ntt32 {
         }
         let t0 = cpu();
         out.resize(p.lc * nq, [0; LN]);
-        let crt = Crt::new(&self.pr);
-        for k in 0..p.lc {
-            for qi in 0..nq {
-                let rows: [&R; 3] = std::array::from_fn(|pi| &self.res[pi.min(self.np - 1)][qi * l + k]);
-                out[k * nq + qi] = std::array::from_fn(|ln| crt.lane([rows[0][ln], rows[1][ln], rows[2][ln]]));
+        if self.np == 2 {
+            let c = Crt2::new(&self.pr);
+            for k in 0..p.lc {
+                for qi in 0..nq {
+                    out[k * nq + qi] = lane::crt2(&self.res[0][qi * l + k], &self.res[1][qi * l + k], &c);
+                }
+            }
+        } else {
+            let crt = Crt::new(&self.pr);
+            for k in 0..p.lc {
+                for qi in 0..nq {
+                    let rows: [&R; 3] = std::array::from_fn(|pi| &self.res[pi][qi * l + k]);
+                    out[k * nq + qi] = std::array::from_fn(|ln| crt.lane([rows[0][ln], rows[1][ln], rows[2][ln]]));
+                }
             }
         }
-        ti += cpu() - t0;
+        st.post += cpu() - t0;
         st.fwd += tf;
         st.pw += tp;
         st.inv += ti;

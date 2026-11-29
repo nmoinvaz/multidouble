@@ -250,6 +250,7 @@ impl Engine for Ntt64 {
             ntt_dit(slab, &tw.i);
         }
         let linv = pow(l as u64, P - 2);
+        let t3 = cpu();
         out.resize(p.lc * nq, [0; LN]);
         for k in 0..p.lc {
             for qi in 0..nq {
@@ -264,10 +265,11 @@ impl Engine for Ntt64 {
                 });
             }
         }
-        let t3 = cpu();
+        let t4 = cpu();
         st.fwd += t1 - t0;
         st.pw += t2 - t1;
         st.inv += t3 - t2;
+        st.post += t4 - t3;
         0.0
     }
 }
