@@ -68,3 +68,7 @@ harness = false
 [[bench]]
 name = "pack_simd"
 harness = false
+
+[[bench]]
+name = "series"
+harness = false
