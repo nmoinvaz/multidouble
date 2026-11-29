@@ -26,13 +26,13 @@ pub struct DDLu {
     pub perm: Vec<usize>,
 }
 
-#[inline(always)]
+#[inline]
 pub fn ld_for(n: usize) -> usize {
     n.div_ceil(8) * 8
 }
 
 /// a - l t on 8 rows (l, a lane vectors; t scalar), as one DD product added with an error-free sum
-#[inline(always)]
+#[inline]
 fn axpy8<S: Simd>(a: DV<S>, l: DV<S>, nt: DV<S>) -> DV<S> {
     let (p, pe) = dv::two_prod(l.hi, nt.hi);
     let pe = l.hi.fma(nt.lo, pe);
@@ -46,7 +46,7 @@ fn axpy8<S: Simd>(a: DV<S>, l: DV<S>, nt: DV<S>) -> DV<S> {
 /// a + l t in double-double, as the LU's updates and solves form it: one double-double product (the hi x hi product
 /// exact, the cross terms by FMA, lo x lo dropped) added to a with an error-free sum. Public for code that works on
 /// these factors itself (a block LU's solves) and must round as the solves here do.
-#[inline(always)]
+#[inline]
 pub fn dd_axpy(a: DD, l: DD, nt: DD) -> DD {
     let (p, pe) = two_prod(l.hi, nt.hi);
     let pe = l.hi.mul_add(nt.lo, pe);
@@ -58,14 +58,14 @@ pub fn dd_axpy(a: DD, l: DD, nt: DD) -> DD {
 }
 
 /// the lanes of rows i0..i0 + 8 that lie in lo..hi
-#[inline(always)]
+#[inline]
 fn rows_in<S: Simd>(i0: usize, lo: usize, hi: usize) -> M8<S> {
     let idx = V8::<S>::from_array(std::array::from_fn(|r| (i0 + r) as f64));
     idx.ge(V8::splat(lo as f64)).and(V8::splat(hi as f64).gt(idx))
 }
 
 /// u where m is set, a elsewhere
-#[inline(always)]
+#[inline]
 fn sel_dv<S: Simd>(m: M8<S>, u: DV<S>, a: DV<S>) -> DV<S> {
     DV {
         hi: m.sel(u.hi, a.hi),
@@ -75,7 +75,7 @@ fn sel_dv<S: Simd>(m: M8<S>, u: DV<S>, a: DV<S>) -> DV<S> {
 
 /// b[i] = dd_axpy(b[i], l[i], nt) for i in lo..hi, on the 8-row blocks that meet lo..hi; rows outside keep their value
 /// (bitwise the scalar loop). l's low parts are ll, or zero when None. Every slice holds hi rounded up to 8 rows.
-#[inline(always)]
+#[inline]
 fn axpy_rows<S: Simd>(bh: &mut [f64], bl: &mut [f64], lh: &[f64], ll: Option<&[f64]>, lo: usize, hi: usize, nt: DD) {
     let t = DV::<S>::splat(nt);
     let mut i = 8 * (lo / 8);
@@ -97,7 +97,7 @@ fn axpy_rows<S: Simd>(bh: &mut [f64], bl: &mut [f64], lh: &[f64], ll: Option<&[f
 }
 
 /// b[i] = l[i] t + b[i] (one rounding, as `f64::mul_add`) for i in lo..hi, as `axpy_rows` in f64
-#[inline(always)]
+#[inline]
 fn fma_rows<S: Simd>(b: &mut [f64], l: &[f64], lo: usize, hi: usize, t: f64) {
     let tv = V8::<S>::splat(t);
     let mut i = 8 * (lo / 8);
@@ -118,7 +118,7 @@ fn fma_rows<S: Simd>(b: &mut [f64], l: &[f64], lo: usize, hi: usize, t: f64) {
 /// that value, as the scalar search `if |col[i]| > best` from best = |col[k]| finds them: a NaN never wins, and a NaN
 /// at row k leaves k with best NaN. 8 rows at a time, each lane keeping its first maximum; then the largest value
 /// over the lanes, at the smallest row.
-#[inline(always)]
+#[inline]
 fn pivot_search<S: Simd>(col: &[f64], k: usize, n: usize) -> (usize, f64) {
     let a = col[k].abs();
     if a.is_nan() {
@@ -156,7 +156,7 @@ fn pivot_search<S: Simd>(col: &[f64], k: usize, n: usize) -> (usize, f64) {
 
 /// The pivot of column col as `pivot_search` finds it, or row k itself when no_pivot (the controls' breakage
 /// `DdLuControl::NoPivot` and `QdLuControl::NoPivot`)
-#[inline(always)]
+#[inline]
 fn choose_pivot<S: Simd>(col: &[f64], k: usize, n: usize, no_pivot: bool) -> (usize, f64) {
     if no_pivot {
         (k, col[k].abs())
@@ -185,7 +185,7 @@ fn sign_ln_det(perm: &[usize], u: impl Fn(usize) -> f64) -> (f64, f64) {
 }
 
 /// d[i] = q[i].to_dd(), 8 entries at a time (`QV::to_dv`), the remainder scalar
-#[inline(always)]
+#[inline]
 fn to_dd_lanes<S: Simd>(q: &[QD], d: &mut [DD]) {
     let full = q.len() / 8 * 8;
     for i in (0..full).step_by(8) {
@@ -201,7 +201,7 @@ fn to_dd_lanes<S: Simd>(q: &[QD], d: &mut [DD]) {
 }
 
 /// x[i] = x[i] + QD::from_dd(d[i]), 8 entries at a time (`QV + QV`), the remainder scalar
-#[inline(always)]
+#[inline]
 fn add_dd_lanes<S: Simd>(x: &mut [QD], d: &[DD]) {
     let full = x.len() / 8 * 8;
     for i in (0..full).step_by(8) {
@@ -241,7 +241,7 @@ fn panel_getf2<S: Simd>(
     ctl: DdLuControl,
 ) -> Result<(), String> {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             let mut mh = vec![0.0f64; ld];
             let mut ml = vec![0.0f64; ld];
@@ -341,7 +341,7 @@ fn gemm<S: Simd>(
     pl: &[f64],
 ) {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             let mut j = 0;
             while j < cols.len() {
@@ -399,7 +399,7 @@ fn gemm<S: Simd>(
     )
 }
 
-#[inline(always)]
+#[inline]
 #[allow(clippy::too_many_arguments)]
 fn tile_rows<S: Simd, const R: usize, const W: usize>(
     ld: usize,
@@ -516,7 +516,7 @@ impl DDLu {
         ctl: DdLuControl,
     ) -> Result<DDLu, String> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && hi.len() >= ld * n && lo.len() >= ld * n);
                 let mut perm = vec![0usize; n];
@@ -566,7 +566,7 @@ impl DDLu {
                     let ncols = n - k - 1;
                     let upd = |(ch, cl): (&mut [f64], &mut [f64])| {
                         S::vectorize(
-                            #[inline(always)]
+                            #[inline]
                             || {
                                 let nt = DV::<S>::splat(DD { hi: -ch[k], lo: -cl[k] });
                                 let mut i = r0;
@@ -630,7 +630,7 @@ impl DDLu {
         ctl: DdLuControl,
     ) -> Result<DDLu, String> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && hi.len() >= ld * n && lo.len() >= ld * n);
                 let mut perm = vec![0usize; n];
@@ -693,7 +693,7 @@ impl DDLu {
                     let ncols = n - je;
                     let task = |(ch, cl): (&mut [f64], &mut [f64])| {
                         S::vectorize(
-                            #[inline(always)]
+                            #[inline]
                             || {
                                 let w = ch.len() / ld;
                                 // nth / ntl: -(entry (j0 + c, column j)) as read at step k = j0 + c (as getf2 reads it)
@@ -778,7 +778,7 @@ impl DDLu {
 
     fn solve_many_on<S: Simd>(&self, bh: &mut [f64], bl: &mut [f64], nrhs: usize, transpose: bool, par: bool) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let n = self.n;
                 assert!(bh.len() >= nrhs * n && bl.len() >= nrhs * n);
@@ -788,7 +788,7 @@ impl DDLu {
                 let rg = &rg;
                 let group = |g: usize| -> Vec<DV<S>> {
                     S::vectorize(
-                        #[inline(always)]
+                        #[inline]
                         || {
                             let live = (nrhs - 8 * g).min(8);
                             let mut v = vec![DV::<S>::zero(); n];
@@ -852,7 +852,7 @@ impl DDLu {
     /// `solve` lane by lane (padding lanes hold zeros and stay zero).
     fn solve_dv<S: Simd>(&self, b: &mut [DV<S>], rg: &[(usize, usize)]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let n = self.n;
                 for k in 0..n {
@@ -905,7 +905,7 @@ impl DDLu {
     /// `solve_t` lane by lane.
     fn solve_t_dv<S: Simd>(&self, b: &mut [DV<S>], rg: &[(usize, usize)]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let n = self.n;
                 let mut nb = vec![DV::<S>::zero(); n];
@@ -951,7 +951,7 @@ impl DDLu {
         )
     }
 
-    #[inline(always)]
+    #[inline]
     fn at(&self, i: usize, j: usize) -> DD {
         DD {
             hi: self.hi[j * self.ld + i],
@@ -968,7 +968,7 @@ impl DDLu {
 
     fn solve_on<S: Simd>(&self, b: &mut [DD]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let (n, ld) = (self.n, self.ld);
                 assert!(b.len() >= n);
@@ -1031,7 +1031,7 @@ impl DDLu {
 
     fn solve_refine_qd_on<S: Simd>(&self, b: &[QD], steps: usize, mut resid: impl FnMut(&[QD], &mut [QD])) -> Vec<QD> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let n = self.n;
                 assert_eq!(b.len(), n, "solve_refine_qd: b must have n entries");
@@ -1084,7 +1084,7 @@ impl DDLu {
 
     fn solve_hi_on<S: Simd>(&self, b: &mut [f64]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let (n, ld) = (self.n, self.ld);
                 assert!(b.len() >= n);
@@ -1149,7 +1149,7 @@ fn panel_getf2_f64<S: Simd>(
     perm: &mut [usize],
 ) -> Result<(), String> {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             let mut m = vec![0.0f64; ld];
             let mut blocks: Vec<usize> = Vec::with_capacity(ld / 8);
@@ -1214,7 +1214,7 @@ fn panel_getf2_f64<S: Simd>(
     )
 }
 
-#[inline(always)]
+#[inline]
 #[allow(clippy::too_many_arguments)]
 fn tile_rows_f64<S: Simd, const R: usize, const W: usize>(
     ch: &mut [f64],
@@ -1265,7 +1265,7 @@ fn gemm_f64<S: Simd>(
 ) {
     const TR64: usize = 4;
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             let mut j = 0;
             while j < cols.len() {
@@ -1309,7 +1309,7 @@ impl DDLu {
 
     fn factor_f64_on<S: Simd>(n: usize, ld: usize, mut a: Vec<f64>, par: bool) -> Result<DDLu, String> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && a.len() >= ld * n);
                 let mut perm = vec![0usize; n];
@@ -1360,7 +1360,7 @@ impl DDLu {
                     let ncols = n - je;
                     let task = |ch: &mut [f64]| {
                         S::vectorize(
-                            #[inline(always)]
+                            #[inline]
                             || {
                                 let w = ch.len() / ld;
                                 let mut nt = vec![0.0f64; w * jb];
@@ -1460,7 +1460,7 @@ fn lu_rect_f64_on<S: Simd>(
     par: bool,
 ) -> Result<(), String> {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             assert!(
                 ld.is_multiple_of(8) && ld >= nr && np <= nr && np <= ncol && a.len() >= ld * ncol && perm.len() >= np
@@ -1508,7 +1508,7 @@ fn lu_rect_f64_on<S: Simd>(
                 }
                 let task = |ch: &mut [f64]| {
                     S::vectorize(
-                        #[inline(always)]
+                        #[inline]
                         || {
                             let w = ch.len() / ld;
                             let mut nt = vec![0.0f64; w * jb];
@@ -1574,7 +1574,7 @@ fn gram_on<S: Simd>(
 ) -> (Vec<f64>, Vec<f64>, Vec<DD>) {
     let dot = |a: usize, bh2: &[f64], bl2: &[f64]| -> DD {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut acc = dv::DDotAcc::<S>::zero();
                 let mut i = 0;
@@ -1634,7 +1634,7 @@ struct FactorUnblocked {
 
 impl Kernel for FactorUnblocked {
     type Output = Result<DDLu, String>;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         DDLu::factor_unblocked_on::<S>(self.n, self.ld, self.hi, self.lo, self.par, self.ctl)
     }
@@ -1651,7 +1651,7 @@ struct FactorBlocked {
 
 impl Kernel for FactorBlocked {
     type Output = Result<DDLu, String>;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         DDLu::factor_blocked_on::<S>(self.n, self.ld, self.hi, self.lo, self.par, self.ctl)
     }
@@ -1666,7 +1666,7 @@ struct FactorF64 {
 
 impl Kernel for FactorF64 {
     type Output = Result<DDLu, String>;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         DDLu::factor_f64_on::<S>(self.n, self.ld, self.a, self.par)
     }
@@ -1684,7 +1684,7 @@ struct LuRectF64<'a> {
 
 impl Kernel for LuRectF64<'_> {
     type Output = Result<(), String>;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         lu_rect_f64_on::<S>(self.nr, self.ncol, self.np, self.ld, self.a, self.perm, self.par)
     }
@@ -1701,7 +1701,7 @@ struct SolveMany<'a> {
 
 impl Kernel for SolveMany<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu
             .solve_many_on::<S>(self.bh, self.bl, self.nrhs, self.transpose, self.par)
@@ -1715,7 +1715,7 @@ struct Solve<'a> {
 
 impl Kernel for Solve<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu.solve_on::<S>(self.b)
     }
@@ -1730,7 +1730,7 @@ struct RefineQd<'a, F> {
 
 impl<F: FnMut(&[QD], &mut [QD])> Kernel for RefineQd<'_, F> {
     type Output = Vec<QD>;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Vec<QD> {
         self.lu.solve_refine_qd_on::<S>(self.b, self.steps, self.resid)
     }
@@ -1743,7 +1743,7 @@ struct SolveHi<'a> {
 
 impl Kernel for SolveHi<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu.solve_hi_on::<S>(self.b)
     }
@@ -1756,7 +1756,7 @@ struct StairSolve<'a> {
 
 impl Kernel for StairSolve<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu.solve_on::<S>(self.b)
     }
@@ -1773,7 +1773,7 @@ struct StairSolveMany<'a> {
 
 impl Kernel for StairSolveMany<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu
             .solve_many_on::<S>(self.bh, self.bl, self.nrhs, self.transpose, self.par)
@@ -1791,7 +1791,7 @@ struct Gram<'a> {
 
 impl Kernel for Gram<'_> {
     type Output = (Vec<f64>, Vec<f64>, Vec<DD>);
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         gram_on::<S>(self.n, self.ld, self.jh, self.jl, self.bh, self.bl)
     }
@@ -1883,7 +1883,7 @@ pub enum StaircaseControl {
     Link,
 }
 
-#[inline(always)]
+#[inline]
 fn f64dd(x: f64) -> DD {
     DD { hi: x, lo: 0.0 }
 }
@@ -2049,7 +2049,7 @@ impl StaircaseLu {
             .sum()
     }
 
-    #[inline(always)]
+    #[inline]
     fn lu(st: &Step, i: usize, k: usize) -> f64 {
         st.l[k * st.ld + i]
     }
@@ -2077,7 +2077,7 @@ impl StaircaseLu {
 
     fn solve_on<S: Simd>(&self, b: &mut [DD]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 assert_eq!(b.len(), self.n);
                 let ns = self.steps.len();
@@ -2229,7 +2229,7 @@ impl StaircaseLu {
 
     fn solve_many_on<S: Simd>(&self, bh: &mut [f64], bl: &mut [f64], nrhs: usize, transpose: bool, par: bool) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let n = self.n;
                 assert!(bh.len() >= nrhs * n && bl.len() >= nrhs * n);
@@ -2237,7 +2237,7 @@ impl StaircaseLu {
                 let (bh0, bl0): (&[f64], &[f64]) = (bh, bl);
                 let group = |g: usize| -> Vec<DV<S>> {
                     S::vectorize(
-                        #[inline(always)]
+                        #[inline]
                         || {
                             let live = (nrhs - 8 * g).min(8);
                             let mut v = vec![DV::<S>::zero(); n];
@@ -2285,7 +2285,7 @@ impl StaircaseLu {
     /// skips a column whose -y_k has a zero leading part; here those lanes keep their values.
     fn solve_dv<S: Simd>(&self, b: &mut [DV<S>]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let ns = self.steps.len();
                 let z = V8::<S>::zero();
@@ -2362,7 +2362,7 @@ impl StaircaseLu {
     /// `solve_t` lane by lane.
     fn solve_t_dv<S: Simd>(&self, b: &mut [DV<S>]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let ns = self.steps.len();
                 let z = V8::<S>::zero();
@@ -2436,7 +2436,7 @@ impl StaircaseLu {
 }
 
 /// x's parts as two arrays of len (at least x.len(), zero after)
-#[inline(always)]
+#[inline]
 fn split(x: &[DD], len: usize) -> (Vec<f64>, Vec<f64>) {
     let (mut h, mut l) = (vec![0.0f64; len], vec![0.0f64; len]);
     for (i, v) in x.iter().enumerate() {
@@ -2447,7 +2447,7 @@ fn split(x: &[DD], len: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// x from the arrays h and l
-#[inline(always)]
+#[inline]
 fn join(x: &mut [DD], h: &[f64], l: &[f64]) {
     for (i, v) in x.iter_mut().enumerate() {
         *v = DD { hi: h[i], lo: l[i] };
@@ -2487,12 +2487,12 @@ pub struct QDLu {
 /// one column's four parts, as the parallel update zips them
 type Cols4<'a> = (((&'a mut [f64], &'a mut [f64]), &'a mut [f64]), &'a mut [f64]);
 
-#[inline(always)]
+#[inline]
 fn load_qv<S: Simd>(c: [&[f64]; 4], i: usize) -> QV<S> {
     QV::load(&c[0][i..i + 8], &c[1][i..i + 8], &c[2][i..i + 8], &c[3][i..i + 8])
 }
 
-#[inline(always)]
+#[inline]
 fn sel_qv<S: Simd>(m: M8<S>, u: QV<S>, a: QV<S>) -> QV<S> {
     QV {
         c: std::array::from_fn(|q| m.sel(u.c[q], a.c[q])),
@@ -2501,7 +2501,7 @@ fn sel_qv<S: Simd>(m: M8<S>, u: QV<S>, a: QV<S>) -> QV<S> {
 
 /// b[i] += l[i] t for i in lo..hi, on the 8-row blocks that meet lo..hi; rows outside keep their value. Blocks of l
 /// that are exactly zero are skipped. Every slice holds hi rounded up to 8 rows.
-#[inline(always)]
+#[inline]
 fn qd_axpy_rows<S: Simd>(b: [&mut [f64]; 4], l: [&[f64]; 4], lo: usize, hi: usize, t: QD, ctl: QdLuControl) {
     let tv = QV::<S>::splat(t);
     let [b0, b1, b2, b3] = b;
@@ -2545,7 +2545,7 @@ impl QDLu {
         ctl: QdLuControl,
     ) -> Result<QDLu, String> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && c.iter().all(|p| p.len() >= ld * n));
                 let mut perm = vec![0usize; n];
@@ -2602,7 +2602,7 @@ impl QDLu {
                     let ml = [&m[0][..], &m[1][..], &m[2][..], &m[3][..]];
                     let upd = |(((a0, a1), a2), a3): Cols4| {
                         S::vectorize(
-                            #[inline(always)]
+                            #[inline]
                             || {
                                 if a0[k] == 0.0 {
                                     return;
@@ -2634,7 +2634,7 @@ impl QDLu {
     }
 
     /// entry (i, j) of the factors
-    #[inline(always)]
+    #[inline]
     pub fn at(&self, i: usize, j: usize) -> QD {
         let o = j * self.ld + i;
         QD {
@@ -2655,7 +2655,7 @@ impl QDLu {
 
     fn solve_on<S: Simd>(&self, b: &mut [QD]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let (n, ld) = (self.n, self.ld);
                 assert!(b.len() >= n);
@@ -2754,7 +2754,7 @@ struct FactorQd {
 
 impl Kernel for FactorQd {
     type Output = Result<QDLu, String>;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         QDLu::factor_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
     }
@@ -2767,7 +2767,7 @@ struct SolveQd<'a> {
 
 impl Kernel for SolveQd<'_> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu.solve_on::<S>(self.b)
     }
@@ -2810,13 +2810,13 @@ pub struct ODLu {
 }
 
 /// the 8 entries i..i + 8 of an octo-double column, from its eight part arrays
-#[inline(always)]
+#[inline]
 fn load_ov<S: Simd>(c: [&[f64]; 8], i: usize) -> OV<S> {
     OV::load(c.map(|p| &p[i..i + 8]))
 }
 
 /// u where m is set, a elsewhere, in every part
-#[inline(always)]
+#[inline]
 fn sel_ov<S: Simd>(m: M8<S>, u: OV<S>, a: OV<S>) -> OV<S> {
     OV {
         c: std::array::from_fn(|q| m.sel(u.c[q], a.c[q])),
@@ -2826,7 +2826,7 @@ fn sel_ov<S: Simd>(m: M8<S>, u: OV<S>, a: OV<S>) -> OV<S> {
 /// b[i] += l[i] t for i in lo..hi, on the 8-row blocks that meet lo..hi (rows outside keep their value), or with
 /// `OdLuControl::Scalar` row by row in `OD`. Blocks of l that are exactly zero are skipped. Every slice holds hi
 /// rounded up to 8 rows.
-#[inline(always)]
+#[inline]
 fn od_axpy_rows<S: Simd>(b: [&mut [f64]; 8], l: [&[f64]; 8], lo: usize, hi: usize, t: OD, ctl: OdLuControl) {
     let tv = OV::<S>::splat(t);
     let mut b = b;
@@ -2896,7 +2896,7 @@ impl ODLu {
         ctl: OdLuControl,
     ) -> Result<ODLu, String> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && c.iter().all(|p| p.len() >= ld * n));
                 let mut perm = vec![0usize; n];
@@ -2960,7 +2960,7 @@ impl ODLu {
                         .collect();
                     let upd = |a: [&mut [f64]; 8]| {
                         S::vectorize(
-                            #[inline(always)]
+                            #[inline]
                             || {
                                 if a[0][k] == 0.0 {
                                     return;
@@ -2984,7 +2984,7 @@ impl ODLu {
     }
 
     /// entry (i, j) of the factors
-    #[inline(always)]
+    #[inline]
     pub fn at(&self, i: usize, j: usize) -> OD {
         let o = j * self.ld + i;
         OD {
@@ -3007,7 +3007,7 @@ impl ODLu {
     /// `solve` on the backend S
     fn solve_on<S: Simd>(&self, b: &mut [OD]) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             move || {
                 let (n, ld) = (self.n, self.ld);
                 assert!(b.len() >= n);
@@ -3113,7 +3113,7 @@ struct FactorOd {
 impl Kernel for FactorOd {
     type Output = Result<ODLu, String>;
     /// ODLu::factor_control on the backend S
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         ODLu::factor_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
     }
@@ -3127,7 +3127,7 @@ struct SolveOd<'a> {
 impl Kernel for SolveOd<'_> {
     type Output = ();
     /// ODLu::solve on the backend S
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         self.lu.solve_on::<S>(self.b)
     }
@@ -3150,7 +3150,7 @@ mod od_lu_tests {
     impl Kernel for OdOnBackend {
         type Output = Vec<u64>;
         /// the bits of the factors, pivots and solutions on the backend S
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> Vec<u64> {
             let lu = ODLu::factor_on::<S>(self.n, self.ld, self.c, true, OdLuControl::None).unwrap();
             let (mut x, mut y) = (self.b.clone(), self.b);
@@ -3357,7 +3357,7 @@ fn col_normalized(n: usize, ld: usize, j: usize, hi: &[f64], lo: &[f64]) -> bool
 /// outside rows k + 1..n), a -= l t on the 8-row blocks `blocks`, as getf2 makes it (the real and the imaginary part
 /// each through the dot accumulator). A column whose pivot-row entry t has zero hi parts is left as it is, as getf2
 /// leaves it. `dirty` is set when a result is not finite, unless `keep`.
-#[inline(always)]
+#[inline]
 #[allow(clippy::type_complexity)]
 fn clu_update<S: Simd>(
     k: usize,
@@ -3430,7 +3430,7 @@ fn clu_blocked_on<S: Simd>(
     record: bool,
 ) -> CluOutput {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             assert!(ld.is_multiple_of(8) && ld >= n);
             assert!(rh.len() >= ld * n && rl.len() >= ld * n && ih.len() >= ld * n && il.len() >= ld * n);
@@ -3616,7 +3616,7 @@ fn clu_blocked_on<S: Simd>(
                     &mut [bool],
                 )| {
                     S::vectorize(
-                        #[inline(always)]
+                        #[inline]
                         || {
                             for (q, d) in dj.iter_mut().enumerate() {
                                 let o = q * ld;
@@ -3689,7 +3689,7 @@ fn clu_dense_on<S: Simd>(
     record: bool,
 ) -> CluOutput {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         move || {
             assert!(ld.is_multiple_of(8) && ld >= n);
             assert!(rh.len() >= ld * n && rl.len() >= ld * n && ih.len() >= ld * n && il.len() >= ld * n);
@@ -3794,7 +3794,7 @@ fn clu_dense_on<S: Simd>(
                 let (_, ail) = il.split_at_mut((k + 1) * ld);
                 let upd = |(((ch, cl), dh), dl): (((&mut [f64], &mut [f64]), &mut [f64]), &mut [f64])| {
                     S::vectorize(
-                        #[inline(always)]
+                        #[inline]
                         || {
                             let tr = DD { hi: ch[k], lo: cl[k] };
                             let ti = DD { hi: dh[k], lo: dl[k] };
@@ -3871,7 +3871,7 @@ type CluOutput = Result<((f64, f64, f64, f64), Option<CluPivots>), String>;
 
 impl Kernel for CluLogdet {
     type Output = CluOutput;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> Self::Output {
         let (n, ld, par, record) = (self.n, self.ld, self.par, self.record);
         if self.control == CluControl::Dense {
@@ -4148,7 +4148,7 @@ mod tests {
 
     impl Kernel for OnBackend {
         type Output = Vec<f64>;
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> Vec<f64> {
             let (n, ld, k) = (self.n, self.ld, 11);
             let u =
@@ -4234,7 +4234,7 @@ mod tests {
 
     impl Kernel for QdOnBackend {
         type Output = Vec<f64>;
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> Vec<f64> {
             let lu = QDLu::factor_on::<S>(self.n, self.ld, self.c, true, QdLuControl::None).unwrap();
             let (mut x, mut y) = (self.b.clone(), self.b);
@@ -4431,7 +4431,7 @@ mod tests {
 
     impl Kernel for LanesMatchScalar {
         type Output = ();
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) {
             let mut r = 0x9e37_79b9_7f4a_7c15u64;
             let mut next = move || {

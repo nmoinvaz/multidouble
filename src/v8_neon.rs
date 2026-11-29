@@ -26,24 +26,24 @@ macro_rules! four_mask {
 #[allow(unused_unsafe)]
 impl V8 {
     pub const ISA: &'static str = "neon";
-    #[inline(always)]
+    #[inline]
     pub fn splat(x: f64) -> Self {
         unsafe {
             let v = vdupq_n_f64(x);
             V8([v, v, v, v])
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         Self::splat(0.0)
     }
-    #[inline(always)]
+    #[inline]
     pub fn load(s: &[f64]) -> Self {
         assert!(s.len() >= 8);
         let p = s.as_ptr();
         unsafe { V8([vld1q_f64(p), vld1q_f64(p.add(2)), vld1q_f64(p.add(4)), vld1q_f64(p.add(6))]) }
     }
-    #[inline(always)]
+    #[inline]
     pub fn store(self, s: &mut [f64]) {
         assert!(s.len() >= 8);
         let p = s.as_mut_ptr();
@@ -54,24 +54,24 @@ impl V8 {
             vst1q_f64(p.add(6), self.0[3]);
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn add(self, o: Self) -> Self {
         four!(vaddq_f64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn sub(self, o: Self) -> Self {
         four!(vsubq_f64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn mul(self, o: Self) -> Self {
         four!(vmulq_f64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn div(self, o: Self) -> Self {
         four!(vdivq_f64, self, o)
     }
     /// self * b + c with one rounding (vfmaq_f64(c, a, b) = c + a b)
-    #[inline(always)]
+    #[inline]
     pub fn fma(self, b: Self, c: Self) -> Self {
         unsafe {
             V8([
@@ -83,7 +83,7 @@ impl V8 {
         }
     }
     /// self * b - c with one rounding: -c + a b, the negation being exact
-    #[inline(always)]
+    #[inline]
     pub fn fms(self, b: Self, c: Self) -> Self {
         unsafe {
             V8([
@@ -94,31 +94,31 @@ impl V8 {
             ])
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn neg(self) -> Self {
         four!(vnegq_f64, self)
     }
-    #[inline(always)]
+    #[inline]
     pub fn abs(self) -> Self {
         four!(vabsq_f64, self)
     }
-    #[inline(always)]
+    #[inline]
     pub fn max(self, o: Self) -> Self {
         four!(vmaxq_f64, self, o)
     }
     /// all lanes = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bcast(self, j: usize) -> Self {
         let mut a = [0.0; 8];
         self.store(&mut a);
         Self::splat(a[j])
     }
-    #[inline(always)]
+    #[inline]
     pub fn sqrt(self) -> Self {
         four!(vsqrtq_f64, self)
     }
     /// the exponent bits only: 2^floor(log2 |x|) for normal x
-    #[inline(always)]
+    #[inline]
     pub fn pow2_floor(self) -> Self {
         unsafe {
             let m = vdupq_n_u64(0x7ff0_0000_0000_0000);
@@ -127,22 +127,22 @@ impl V8 {
         }
     }
     /// self != o (true when either is NaN, as C's !=): the complement of the ordered equality
-    #[inline(always)]
+    #[inline]
     pub fn ne(self, o: Self) -> M8 {
         self.eq(o).not()
     }
     /// self == o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn eq(self, o: Self) -> M8 {
         four_mask!(vceqq_f64, self, o)
     }
     /// self > o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn gt(self, o: Self) -> M8 {
         four_mask!(vcgtq_f64, self, o)
     }
     /// self >= o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn ge(self, o: Self) -> M8 {
         four_mask!(vcgeq_f64, self, o)
     }
@@ -155,19 +155,19 @@ pub struct M8(pub [uint64x2_t; 4]);
 #[allow(unused_unsafe)]
 impl M8 {
     /// self, hidden from the optimizer as a comparison's result (`opaque`)
-    #[inline(always)]
+    #[inline]
     pub fn opaque(self) -> Self {
         M8(opaque(self.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn and(self, o: Self) -> Self {
         four_mask!(vandq_u64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn or(self, o: Self) -> Self {
         four_mask!(vorrq_u64, self, o)
     }
-    #[inline(always)]
+    #[inline]
     pub fn not(self) -> Self {
         unsafe {
             let ones = vdupq_n_u64(u64::MAX);
@@ -180,7 +180,7 @@ impl M8 {
         }
     }
     /// per lane: t where set, f elsewhere
-    #[inline(always)]
+    #[inline]
     pub fn sel(self, t: V8, f: V8) -> V8 {
         unsafe {
             V8([
@@ -192,7 +192,7 @@ impl M8 {
         }
     }
     /// bit j = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bits(self) -> u8 {
         let mut b = 0u8;
         for k in 0..4 {

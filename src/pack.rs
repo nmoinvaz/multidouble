@@ -90,14 +90,14 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[inline]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[inline]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -259,13 +259,13 @@ impl<const N: usize> Packed<N> {
     }
 
     /// bit offset of block b
-    #[inline(always)]
+    #[inline]
     fn block_at(b: usize) -> usize {
         b * 8 * Self::BITS
     }
 
     /// bit offset of part k's group in a block: the leading parts, then 456 bits per lower part
-    #[inline(always)]
+    #[inline]
     fn group_at(k: usize) -> usize {
         512 + 456 * (k - 1)
     }
@@ -346,7 +346,7 @@ impl<const N: usize> Packed<N> {
 
     /// the bits of value i's parts (inlined, so that the bulk loops that restore escapes make no calls and keep their
     /// registers)
-    #[inline(always)]
+    #[inline]
     fn raw(&self, i: usize) -> [u64; N] {
         let (at, j) = (Self::block_at(i / 8), i % 8);
         let mut p = [0; N];
@@ -474,7 +474,7 @@ impl<const N: usize> Packed<N> {
     /// The decoded blocks of 8 values in order, as N lane vectors each (part k of value 8b + j in lane j of the
     /// k-th), on the backend S: for a [`Kernel`] of one's own. The places of the last block past the last value are
     /// +0.
-    #[inline(always)]
+    #[inline]
     pub fn blocks<S: Simd>(&self) -> Blocks<'_, N, S> {
         Blocks {
             p: self,
@@ -491,7 +491,7 @@ impl<const N: usize> Packed<N> {
     }
 
     /// block b decoded, parts planar, the escapes in it restored from cursor `*e` on
-    #[inline(always)]
+    #[inline]
     fn decode<S: Simd>(&self, b: usize, e: &mut usize, out: &mut [[f64; 8]; N]) {
         dec::block::<N, S>(&self.words, b, out);
         let end = 8 * b + 8;
@@ -525,7 +525,7 @@ pub struct Blocks<'a, const N: usize, S: Simd> {
 
 impl<const N: usize, S: Simd> Iterator for Blocks<'_, N, S> {
     type Item = [V8<S>; N];
-    #[inline(always)]
+    #[inline]
     fn next(&mut self) -> Option<[V8<S>; N]> {
         if self.b == self.nb {
             return None;
@@ -534,7 +534,7 @@ impl<const N: usize, S: Simd> Iterator for Blocks<'_, N, S> {
         self.p.decode::<S>(self.b, &mut self.e, &mut out);
         self.b += 1;
         Some(std::array::from_fn(
-            #[inline(always)]
+            #[inline]
             |k| V8::load(&out[k]),
         ))
     }
@@ -549,19 +549,19 @@ struct Unpack<'a, const N: usize, T> {
 
 impl<const N: usize, T: Parts<N>> Kernel for Unpack<'_, N, T> {
     type Output = ();
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         // its own function on SSE2, NEON and the portable backend (AVX2 and AVX-512 inline it), so that it is not
         // inlined whole into the caller of dispatch there
         S::outline(
-            #[inline(always)]
+            #[inline]
             || self.body::<S>(),
         )
     }
 }
 
 impl<const N: usize, T: Parts<N>> Unpack<'_, N, T> {
-    #[inline(always)]
+    #[inline]
     fn body<S: Simd>(self) {
         let Unpack { p, start, dst } = self;
         let end = start + dst.len();
@@ -614,17 +614,17 @@ struct DotRaw<'a> {
 
 impl Kernel for DotRaw<'_> {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> DD {
         S::outline(
-            #[inline(always)]
+            #[inline]
             || self.body::<S>(),
         )
     }
 }
 
 impl DotRaw<'_> {
-    #[inline(always)]
+    #[inline]
     fn body<S: Simd>(self) -> DD {
         let mut acc = DDotAcc::<S>::zero();
         let (a, b) = (self.a.chunks(8), self.b.chunks(8));
@@ -643,7 +643,7 @@ impl DotRaw<'_> {
     }
 }
 
-#[inline(always)]
+#[inline]
 fn dv<S: Simd>(x: &[[f64; 8]; 2]) -> DV<S> {
     DV {
         hi: V8::load(&x[0]),
@@ -652,7 +652,7 @@ fn dv<S: Simd>(x: &[[f64; 8]; 2]) -> DV<S> {
 }
 
 /// the accumulator's lanes finished and added in order
-#[inline(always)]
+#[inline]
 fn lane_sum<S: Simd>(acc: DDotAcc<S>) -> DD {
     let f = acc.finish();
     let mut s = f.lane(0);
@@ -679,17 +679,17 @@ struct Dot<'a> {
 
 impl Kernel for Dot<'_> {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) -> DD {
         S::outline(
-            #[inline(always)]
+            #[inline]
             || self.body::<S>(),
         )
     }
 }
 
 impl Dot<'_> {
-    #[inline(always)]
+    #[inline]
     fn body<S: Simd>(self) -> DD {
         let mut acc = DDotAcc::<S>::zero();
         for (mut x, y) in self.a.blocks::<S>().zip(self.b.blocks::<S>()) {

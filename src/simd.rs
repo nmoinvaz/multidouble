@@ -61,44 +61,44 @@ pub trait Simd: Copy + Send + Sync + Debug + 'static + sealed::Sealed {
     /// per lane: t where set, f elsewhere
     fn sel(m: Self::M, t: Self::R, f: Self::R) -> Self::R;
     /// per lane: a + b where m is set, a elsewhere (one masked add on AVX-512)
-    #[inline(always)]
+    #[inline]
     fn add_where(m: Self::M, a: Self::R, b: Self::R) -> Self::R {
         Self::sel(m, Self::add(a, b), a)
     }
     /// m and a == b (one masked compare on AVX-512)
-    #[inline(always)]
+    #[inline]
     fn and_eq(m: Self::M, a: Self::R, b: Self::R) -> Self::M {
         Self::and(m, Self::eq(a, b))
     }
     /// m and a != b
-    #[inline(always)]
+    #[inline]
     fn and_ne(m: Self::M, a: Self::R, b: Self::R) -> Self::M {
         Self::and(m, Self::ne(a, b))
     }
     /// m itself, on NEON hidden from the optimizer as a comparison's result, so that its and and or
     /// with other masks stay 128-bit operations (the masks of `qv`'s renormalizations)
     #[doc(hidden)]
-    #[inline(always)]
+    #[inline]
     fn opaque(m: Self::M) -> Self::M {
         m
     }
     /// bit j = lane j
     fn bits(m: Self::M) -> u8;
-    /// f run with this instruction set enabled. f should be an `#[inline(always)]` closure, so that its body is
+    /// f run with this instruction set enabled. f should be an `#[inline]` closure, so that its body is
     /// compiled inside, where the backend's instructions inline.
     fn vectorize<T>(f: impl FnOnce() -> T) -> T;
-    /// f, an `#[inline(always)]` closure, inlined into the caller on AVX2 and AVX-512 and left to the compiler on
+    /// f, an `#[inline]` closure, inlined into the caller on AVX2 and AVX-512 and left to the compiler on
     /// the other backends: for the large hot operations of `qv`. Forced inlining of those on the plain array made the
     /// test build exceed 3 GB of memory and 17 minutes.
     fn hot<T>(f: impl FnOnce() -> T) -> T;
-    /// f, an `#[inline(always)]` closure, as `hot` runs it, and inlined into the caller on NEON as well: for the
+    /// f, an `#[inline]` closure, as `hot` runs it, and inlined into the caller on NEON as well: for the
     /// renormalizations of `qv`, which end most of its operations. Out of line on NEON, their parts, four V8 of four
     /// registers each, go through memory both ways.
-    #[inline(always)]
+    #[inline]
     fn hot_renorm<T>(f: impl FnOnce() -> T) -> T {
         Self::hot(f)
     }
-    /// f, an `#[inline(always)]` closure, inlined into the caller on AVX2 and AVX-512 (whose instructions need the
+    /// f, an `#[inline]` closure, inlined into the caller on AVX2 and AVX-512 (whose instructions need the
     /// caller's target features) and compiled as a function of its own, never inlined, on the other backends: for the
     /// steps of the octo-double operations (`od`, `ov`), each hundreds to a thousand lane operations, and for
     /// `pack`'s decoders, so that each is compiled once rather than in every operation that uses it.
@@ -164,9 +164,9 @@ pub type Native = backend::Portable;
 
 /// Code generic over the backend, run by [`dispatch`] on the best one the CPU has.
 ///
-/// `run` should be `#[inline(always)]`: it is then compiled inside the backend's [`Simd::vectorize`], where its lane
+/// `run` should be `#[inline]`: it is then compiled inside the backend's [`Simd::vectorize`], where its lane
 /// operations become the backend's instructions. Closures it hands to other threads (rayon) leave that context and
-/// should enter it again with `S::vectorize(#[inline(always)] || ...)`.
+/// should enter it again with `S::vectorize(#[inline] || ...)`.
 ///
 /// Loops over lanes in `run` should be plain `for` loops. An iterator adapter that takes the loop body as a closure,
 /// such as `fold` or `for_each`, runs it inside a std function. The compiler may keep that function out of line,
@@ -247,10 +247,10 @@ fn best() -> Level {
     l
 }
 
-#[inline(always)]
+#[inline]
 fn run<S: Simd, K: Kernel>(k: K) -> K::Output {
     S::vectorize(
-        #[inline(always)]
+        #[inline]
         || k.run::<S>(),
     )
 }
@@ -301,7 +301,7 @@ mod tests {
 
     impl Kernel for Name {
         type Output = &'static str;
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> &'static str {
             S::NAME
         }

@@ -8,20 +8,20 @@ pub struct DD {
     pub lo: f64,
 }
 
-#[inline(always)]
+#[inline]
 pub fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     let bb = s - a;
     (s, (a - (s - bb)) + (b - bb))
 }
 
-#[inline(always)]
+#[inline]
 pub fn quick_two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     (s, b - (s - a))
 }
 
-#[inline(always)]
+#[inline]
 pub fn two_prod(a: f64, b: f64) -> (f64, f64) {
     let p = a * b;
     (p, a.mul_add(b, -p))
@@ -47,7 +47,7 @@ pub fn pow2_near(x: f64) -> f64 {
 }
 
 /// b is a normal power of two (positive or negative): the scales `mul_pwr2` accepts
-#[inline(always)]
+#[inline]
 pub fn is_pwr2(b: f64) -> bool {
     let e = (b.to_bits() >> 52) & 0x7ff;
     b.to_bits() & 0x000f_ffff_ffff_ffff == 0 && e != 0 && e != 0x7ff
@@ -83,7 +83,7 @@ impl DD {
     /// hi + lo exactly, the two parts in either order: a two-sum, so `hi` is the sum rounded to nearest and `lo` its
     /// error, at most ulp(hi)/2. Parts in that order already keep their bits, except that a zero low part is +0 (the
     /// two-sum's error is never a negative zero). An infinite or NaN part gives a NaN low part.
-    #[inline(always)]
+    #[inline]
     pub fn new(hi: f64, lo: f64) -> DD {
         let (h, l) = if crate::any_order::mutate::on(crate::any_order::mutate::AS_GIVEN) {
             quick_two_sum(hi, lo)
@@ -92,12 +92,12 @@ impl DD {
         };
         DD { hi: h, lo: l }
     }
-    #[inline(always)]
+    #[inline]
     pub fn from_f64(x: f64) -> DD {
         DD { hi: x, lo: 0.0 }
     }
     /// hi + lo; a zero lo leaves hi as it is, so a zero keeps its sign (-0 + +0 would round to +0)
-    #[inline(always)]
+    #[inline]
     pub fn to_f64(self) -> f64 {
         if self.lo == 0.0 {
             self.hi
@@ -105,7 +105,7 @@ impl DD {
             self.hi + self.lo
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn abs(self) -> DD {
         if self.hi < 0.0 {
             -self
@@ -113,7 +113,7 @@ impl DD {
             self
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn recip(self) -> DD {
         DD::ONE / self
     }
@@ -125,7 +125,7 @@ impl DD {
     /// measures about 2 u^2.
     /// Barring underflow and overflow; a zero or non-finite divisor gives whatever its steps give. The low part is
     /// never a negative zero (`Neg`'s canonical form).
-    #[inline(always)]
+    #[inline]
     pub fn fast_div(self, b: DD) -> DD {
         let th = self.hi / b.hi;
         // (rh, rl) ~ (b.hi + b.lo) th
@@ -138,7 +138,7 @@ impl DD {
         DD { hi: h, lo: l + 0.0 }
     }
     /// the square: the two-product of hi, and 2 hi lo by one fused multiply-add, one rounding fewer than `self * self`
-    #[inline(always)]
+    #[inline]
     pub fn sqr(self) -> DD {
         let (p, e) = two_prod(self.hi, self.hi);
         let e = (self.hi + self.hi).mul_add(self.lo, e);
@@ -207,7 +207,7 @@ impl DD {
         }
         s
     }
-    #[inline(always)]
+    #[inline]
     pub fn mul_f(self, b: f64) -> DD {
         let (p, e) = two_prod(self.hi, b);
         let e = self.lo.mul_add(b, e);
@@ -217,7 +217,7 @@ impl DD {
     /// times a power of two b (`is_pwr2`): both parts scaled, exact barring overflow and underflow, so `mul_f(b)`
     /// without its rounding steps, bit for bit except a zero lo, which takes the sign of lo b where `mul_f` gives +0;
     /// for computing in a variable rescaled by 2^k
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2(self, b: f64) -> DD {
         debug_assert!(is_pwr2(b), "mul_pwr2: {b} is not a power of two");
         DD {
@@ -230,7 +230,7 @@ impl DD {
 #[cfg(feature = "f128")]
 impl DD {
     /// hi = RN(x), lo = RN(x - hi): the greedy parts, to about 2^-106 relative (x - hi is exact in f128)
-    #[inline(always)]
+    #[inline]
     pub fn from_f128(x: f128) -> DD {
         let hi = x as f64;
         if !hi.is_finite() {
@@ -242,7 +242,7 @@ impl DD {
         }
     }
     /// correctly rounded (hi + lo is rounded once)
-    #[inline(always)]
+    #[inline]
     pub fn to_f128(self) -> f128 {
         self.hi as f128 + self.lo as f128
     }
@@ -250,7 +250,7 @@ impl DD {
 
 impl Add for DD {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     fn add(self, b: DD) -> DD {
         let (s, e) = two_sum(self.hi, b.hi);
         let (t, f) = two_sum(self.lo, b.lo);
@@ -264,7 +264,7 @@ impl Add for DD {
 
 impl Neg for DD {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     /// -hi, and -lo + 0, which is -lo except that a zero lo is +0: the low part of a negation never carries a
     /// negative zero (the canonical form; the value's sign of zero is hi's)
     fn neg(self) -> DD {
@@ -277,7 +277,7 @@ impl Neg for DD {
 
 impl Sub for DD {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     fn sub(self, b: DD) -> DD {
         self + (-b)
     }
@@ -285,7 +285,7 @@ impl Sub for DD {
 
 impl Mul for DD {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: DD) -> DD {
         let (p, e) = two_prod(self.hi, b.hi);
         let e = self.hi.mul_add(b.lo, e);
@@ -297,7 +297,7 @@ impl Mul for DD {
 
 impl Div for DD {
     type Output = DD;
-    #[inline(always)]
+    #[inline]
     fn div(self, b: DD) -> DD {
         let q1 = self.hi / b.hi;
         let r = self - b.mul_f(q1);

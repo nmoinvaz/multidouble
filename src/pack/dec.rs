@@ -15,7 +15,7 @@ const TOP: u64 = 0xfc << 56;
 const ZERO_TOP: u64 = TOP | ZERO << 52;
 
 /// whether S is the backend B
-#[inline(always)]
+#[inline]
 fn is<S: Simd, B: 'static>() -> bool {
     TypeId::of::<S>() == TypeId::of::<B>()
 }
@@ -39,7 +39,7 @@ pub(super) fn name<S: Simd>() -> &'static str {
 }
 
 /// block b of the words, decoded on the backend S (inside its `Simd::vectorize`)
-#[inline(always)]
+#[inline]
 pub(super) fn block<const N: usize, S: Simd>(words: &[u64], b: usize, out: &mut [[f64; 8]; N]) {
     let bytes = Packed::<N>::BITS;
     assert!((b + 1) * bytes <= 8 * words.len(), "block {b} past the words");
@@ -66,7 +66,7 @@ pub(super) fn block<const N: usize, S: Simd>(words: &[u64], b: usize, out: &mut 
 }
 
 /// block b of the words, decoded on the backend S into out (8 N f64), value by value: part k of value j at N j + k
-#[inline(always)]
+#[inline]
 pub(super) fn block_aos<const N: usize, S: Simd>(words: &[u64], b: usize, out: &mut [f64]) {
     assert!(
         out.len() == 8 * N,
@@ -93,13 +93,13 @@ pub(super) fn block_aos<const N: usize, S: Simd>(words: &[u64], b: usize, out: &
 
 /// whether a deliberate breakage of the decoders is selected (never, without the feature `mutate`)
 #[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little"))]
-#[inline(always)]
+#[inline]
 fn any_mutation() -> bool {
     mutate::on(mutate::DEC_SIGN) || mutate::on(mutate::DEC_ZERO) || mutate::on(mutate::DEC_LAST)
 }
 
 /// the decoder's deliberate breakages (feature `mutate`), applied to its output
-#[inline(always)]
+#[inline]
 fn mutations<const N: usize>(out: &mut [[f64; 8]; N]) {
     if mutate::on(mutate::DEC_SIGN) {
         for k in 1..N {
@@ -138,7 +138,7 @@ fn mutations<const N: usize>(out: &mut [[f64; 8]; N]) {
 }
 
 /// plain code, on every target and byte order
-#[inline(always)]
+#[inline]
 fn portable<const N: usize>(words: &[u64], b: usize, out: &mut [[f64; 8]; N]) {
     let at = Packed::<N>::block_at(b);
     for j in 0..8 {
@@ -165,7 +165,7 @@ mod neon {
 
     /// lanes 2r and 2r + 1 of the block at p, all parts: TBX puts each 7-byte field under the top byte 0xfc; the last
     /// pair is loaded from byte 40 of the group, so as not to read past it
-    #[inline(always)]
+    #[inline]
     unsafe fn pair<const N: usize>(p: *const u8, r: usize) -> [uint64x2_t; N] {
         const IDX: [[u8; 16]; 2] = [
             [0, 1, 2, 3, 4, 5, 6, 255, 7, 8, 9, 10, 11, 12, 13, 255],
@@ -200,7 +200,7 @@ mod neon {
     }
 
     /// parts planar
-    #[inline(always)]
+    #[inline]
     pub unsafe fn block<const N: usize>(p: *const u8, out: &mut [[f64; 8]; N]) {
         for r in 0..4 {
             let v = pair::<N>(p, r);
@@ -211,7 +211,7 @@ mod neon {
     }
 
     /// value by value, interleaved by ST2, ST3, ST4 or pairs of parts zipped
-    #[inline(always)]
+    #[inline]
     pub unsafe fn block_aos<const N: usize>(p: *const u8, out: *mut f64) {
         for r in 0..4 {
             let v = pair::<N>(p, r);
@@ -244,7 +244,7 @@ mod avx2 {
 
     /// lanes 4h to 4h + 3 at a time: two 16-byte loads per half, PSHUFB to the low 7 bytes of each lane; the last pair
     /// is loaded from byte 40 of the group, so as not to read past it
-    #[inline(always)]
+    #[inline]
     pub unsafe fn block<const N: usize>(p: *const u8, out: &mut [[f64; 8]; N]) {
         let idx = [
             _mm256_setr_epi8(
@@ -291,7 +291,7 @@ mod avx512 {
 
     /// all 8 lanes at once: lane j's field, at bit 56 j of the group, from the words before and at its own (variable
     /// shifts), the last lane's upper word not loaded, so as not to read past the group
-    #[inline(always)]
+    #[inline]
     pub unsafe fn block<const N: usize>(p: *const u8, out: &mut [[f64; 8]; N]) {
         let rsh = _mm512_setr_epi64(64, 56, 48, 40, 32, 24, 16, 8);
         let lsh = _mm512_setr_epi64(0, 8, 16, 24, 32, 40, 48, 56);

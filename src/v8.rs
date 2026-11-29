@@ -28,52 +28,52 @@ mod avx512 {
     #[allow(unused_unsafe)]
     impl V8 {
         pub const ISA: &'static str = "avx512";
-        #[inline(always)]
+        #[inline]
         pub fn splat(x: f64) -> Self {
             unsafe { V8(_mm512_set1_pd(x)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn zero() -> Self {
             unsafe { V8(_mm512_setzero_pd()) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn load(s: &[f64]) -> Self {
             assert!(s.len() >= 8);
             unsafe { V8(_mm512_loadu_pd(s.as_ptr())) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn store(self, s: &mut [f64]) {
             assert!(s.len() >= 8);
             unsafe { _mm512_storeu_pd(s.as_mut_ptr(), self.0) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn add(self, o: Self) -> Self {
             unsafe { V8(_mm512_add_pd(self.0, o.0)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn sub(self, o: Self) -> Self {
             unsafe { V8(_mm512_sub_pd(self.0, o.0)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn mul(self, o: Self) -> Self {
             unsafe { V8(_mm512_mul_pd(self.0, o.0)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn div(self, o: Self) -> Self {
             unsafe { V8(_mm512_div_pd(self.0, o.0)) }
         }
         /// self * b + c with one rounding
-        #[inline(always)]
+        #[inline]
         pub fn fma(self, b: Self, c: Self) -> Self {
             unsafe { V8(_mm512_fmadd_pd(self.0, b.0, c.0)) }
         }
         /// self * b - c with one rounding
-        #[inline(always)]
+        #[inline]
         pub fn fms(self, b: Self, c: Self) -> Self {
             unsafe { V8(_mm512_fmsub_pd(self.0, b.0, c.0)) }
         }
         /// -self: the sign bit flipped (AVX-512F has no f64 xor; the integer one)
-        #[inline(always)]
+        #[inline]
         pub fn neg(self) -> Self {
             unsafe {
                 V8(_mm512_castsi512_pd(_mm512_xor_si512(
@@ -82,25 +82,25 @@ mod avx512 {
                 )))
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn abs(self) -> Self {
             unsafe { V8(_mm512_abs_pd(self.0)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn max(self, o: Self) -> Self {
             unsafe { V8(_mm512_max_pd(self.0, o.0)) }
         }
         /// all lanes = lane j
-        #[inline(always)]
+        #[inline]
         pub fn bcast(self, j: usize) -> Self {
             unsafe { V8(_mm512_permutexvar_pd(_mm512_set1_epi64(j as i64), self.0)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn sqrt(self) -> Self {
             unsafe { V8(_mm512_sqrt_pd(self.0)) }
         }
         /// the exponent bits only: 2^floor(log2 |x|) for normal x
-        #[inline(always)]
+        #[inline]
         pub fn pow2_floor(self) -> Self {
             unsafe {
                 V8(_mm512_castsi512_pd(_mm512_and_si512(
@@ -110,32 +110,32 @@ mod avx512 {
             }
         }
         /// self != o (true when either is NaN, as C's !=)
-        #[inline(always)]
+        #[inline]
         pub fn ne(self, o: Self) -> M8 {
             unsafe { M8(_mm512_cmp_pd_mask::<_CMP_NEQ_UQ>(self.0, o.0)) }
         }
         /// self == o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn eq(self, o: Self) -> M8 {
             unsafe { M8(_mm512_cmp_pd_mask::<_CMP_EQ_OQ>(self.0, o.0)) }
         }
         /// self > o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn gt(self, o: Self) -> M8 {
             unsafe { M8(_mm512_cmp_pd_mask::<_CMP_GT_OQ>(self.0, o.0)) }
         }
         /// self >= o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn ge(self, o: Self) -> M8 {
             unsafe { M8(_mm512_cmp_pd_mask::<_CMP_GE_OQ>(self.0, o.0)) }
         }
         /// self + o where m is set, self elsewhere
-        #[inline(always)]
+        #[inline]
         pub fn add_where(self, m: M8, o: Self) -> Self {
             unsafe { V8(_mm512_mask_add_pd(self.0, m.0, self.0, o.0)) }
         }
         /// self as a divisor, with y = RN(1/self) on the lanes ok, those with |self| in [LO, HI]
-        #[inline(always)]
+        #[inline]
         pub fn divisor(self) -> D {
             unsafe {
                 let (b, one) = (self.0, _mm512_set1_pd(1.0));
@@ -170,7 +170,7 @@ mod avx512 {
         /// normalized to [1, 2) have a < b, and a / b is at least (2 - a) 2^-54 from every midpoint, while the
         /// corrected value is within 1.75 2^-105 of a / b. It can cross a midpoint only for a within 3.5 ulps of 2,
         /// which the tests check exhaustively. Lanes with |a| or |b| out of [LO, HI] take `div`.
-        #[inline(always)]
+        #[inline]
         pub fn div_by(self, d: D) -> Self {
             unsafe {
                 let a = self.0;
@@ -213,34 +213,34 @@ mod avx512 {
 
     impl M8 {
         /// self and a == b
-        #[inline(always)]
+        #[inline]
         pub fn and_eq(self, a: V8, b: V8) -> Self {
             unsafe { M8(_mm512_mask_cmp_pd_mask::<_CMP_EQ_OQ>(self.0, a.0, b.0)) }
         }
         /// self and a != b
-        #[inline(always)]
+        #[inline]
         pub fn and_ne(self, a: V8, b: V8) -> Self {
             unsafe { M8(_mm512_mask_cmp_pd_mask::<_CMP_NEQ_UQ>(self.0, a.0, b.0)) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn and(self, o: Self) -> Self {
             M8(self.0 & o.0)
         }
-        #[inline(always)]
+        #[inline]
         pub fn or(self, o: Self) -> Self {
             M8(self.0 | o.0)
         }
-        #[inline(always)]
+        #[inline]
         pub fn not(self) -> Self {
             M8(!self.0)
         }
         /// per lane: t where set, f elsewhere
-        #[inline(always)]
+        #[inline]
         pub fn sel(self, t: V8, f: V8) -> V8 {
             unsafe { V8(_mm512_mask_blend_pd(self.0, f.0, t.0)) }
         }
         /// bit j = lane j
-        #[inline(always)]
+        #[inline]
         pub fn bits(self) -> u8 {
             self.0
         }
@@ -263,20 +263,20 @@ mod avx2 {
     #[allow(unused_unsafe)]
     impl V8 {
         pub const ISA: &'static str = "avx2";
-        #[inline(always)]
+        #[inline]
         pub fn splat(x: f64) -> Self {
             unsafe { V8([_mm256_set1_pd(x), _mm256_set1_pd(x)]) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn zero() -> Self {
             unsafe { V8([_mm256_setzero_pd(), _mm256_setzero_pd()]) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn load(s: &[f64]) -> Self {
             assert!(s.len() >= 8);
             unsafe { V8([_mm256_loadu_pd(s.as_ptr()), _mm256_loadu_pd(s.as_ptr().add(4))]) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn store(self, s: &mut [f64]) {
             assert!(s.len() >= 8);
             unsafe {
@@ -284,23 +284,23 @@ mod avx2 {
                 _mm256_storeu_pd(s.as_mut_ptr().add(4), self.0[1]);
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn add(self, o: Self) -> Self {
             two!(_mm256_add_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn sub(self, o: Self) -> Self {
             two!(_mm256_sub_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn mul(self, o: Self) -> Self {
             two!(_mm256_mul_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn div(self, o: Self) -> Self {
             two!(_mm256_div_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn fma(self, b: Self, c: Self) -> Self {
             unsafe {
                 V8([
@@ -309,7 +309,7 @@ mod avx2 {
                 ])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn fms(self, b: Self, c: Self) -> Self {
             unsafe {
                 V8([
@@ -319,36 +319,36 @@ mod avx2 {
             }
         }
         /// -self: the sign bit flipped
-        #[inline(always)]
+        #[inline]
         pub fn neg(self) -> Self {
             unsafe {
                 let m = _mm256_set1_pd(-0.0);
                 V8([_mm256_xor_pd(m, self.0[0]), _mm256_xor_pd(m, self.0[1])])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn abs(self) -> Self {
             unsafe {
                 let m = _mm256_set1_pd(-0.0);
                 V8([_mm256_andnot_pd(m, self.0[0]), _mm256_andnot_pd(m, self.0[1])])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn max(self, o: Self) -> Self {
             two!(_mm256_max_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn bcast(self, j: usize) -> Self {
             let mut a = [0.0; 8];
             self.store(&mut a);
             Self::splat(a[j])
         }
-        #[inline(always)]
+        #[inline]
         pub fn sqrt(self) -> Self {
             unsafe { V8([_mm256_sqrt_pd(self.0[0]), _mm256_sqrt_pd(self.0[1])]) }
         }
         /// the exponent bits only: 2^floor(log2 |x|) for normal x
-        #[inline(always)]
+        #[inline]
         pub fn pow2_floor(self) -> Self {
             unsafe {
                 let m = _mm256_castsi256_pd(_mm256_set1_epi64x(0x7ff0_0000_0000_0000));
@@ -356,7 +356,7 @@ mod avx2 {
             }
         }
         /// self != o (true when either is NaN, as C's !=)
-        #[inline(always)]
+        #[inline]
         pub fn ne(self, o: Self) -> M8 {
             unsafe {
                 M8([
@@ -366,7 +366,7 @@ mod avx2 {
             }
         }
         /// self == o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn eq(self, o: Self) -> M8 {
             unsafe {
                 M8([
@@ -376,7 +376,7 @@ mod avx2 {
             }
         }
         /// self > o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn gt(self, o: Self) -> M8 {
             unsafe {
                 M8([
@@ -386,7 +386,7 @@ mod avx2 {
             }
         }
         /// self >= o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn ge(self, o: Self) -> M8 {
             unsafe {
                 M8([
@@ -403,15 +403,15 @@ mod avx2 {
 
     #[allow(unused_unsafe)]
     impl M8 {
-        #[inline(always)]
+        #[inline]
         pub fn and(self, o: Self) -> Self {
             unsafe { M8([_mm256_and_pd(self.0[0], o.0[0]), _mm256_and_pd(self.0[1], o.0[1])]) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn or(self, o: Self) -> Self {
             unsafe { M8([_mm256_or_pd(self.0[0], o.0[0]), _mm256_or_pd(self.0[1], o.0[1])]) }
         }
-        #[inline(always)]
+        #[inline]
         pub fn not(self) -> Self {
             unsafe {
                 let ones = _mm256_castsi256_pd(_mm256_set1_epi64x(-1));
@@ -419,7 +419,7 @@ mod avx2 {
             }
         }
         /// per lane: t where set, f elsewhere
-        #[inline(always)]
+        #[inline]
         pub fn sel(self, t: V8, f: V8) -> V8 {
             unsafe {
                 V8([
@@ -429,7 +429,7 @@ mod avx2 {
             }
         }
         /// bit j = lane j
-        #[inline(always)]
+        #[inline]
         pub fn bits(self) -> u8 {
             unsafe { (_mm256_movemask_pd(self.0[0]) | (_mm256_movemask_pd(self.0[1]) << 4)) as u8 }
         }
@@ -479,31 +479,31 @@ mod sse2 {
     #[allow(unused_unsafe)]
     impl V8 {
         pub const ISA: &'static str = "sse2";
-        #[inline(always)]
+        #[inline]
         fn to_array(self) -> [f64; 8] {
             let mut a = [0.0; 8];
             self.store(&mut a);
             a
         }
-        #[inline(always)]
+        #[inline]
         fn from_array(a: [f64; 8]) -> Self {
             Self::load(&a)
         }
-        #[inline(always)]
+        #[inline]
         pub fn splat(x: f64) -> Self {
             unsafe {
                 let v = _mm_set1_pd(x);
                 V8([v, v, v, v])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn zero() -> Self {
             unsafe {
                 let v = _mm_setzero_pd();
                 V8([v, v, v, v])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn load(s: &[f64]) -> Self {
             assert!(s.len() >= 8);
             let p = s.as_ptr();
@@ -516,7 +516,7 @@ mod sse2 {
                 ])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn store(self, s: &mut [f64]) {
             assert!(s.len() >= 8);
             let p = s.as_mut_ptr();
@@ -527,36 +527,36 @@ mod sse2 {
                 _mm_storeu_pd(p.add(6), self.0[3]);
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn add(self, o: Self) -> Self {
             four!(_mm_add_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn sub(self, o: Self) -> Self {
             four!(_mm_sub_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn mul(self, o: Self) -> Self {
             four!(_mm_mul_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn div(self, o: Self) -> Self {
             four!(_mm_div_pd, self, o)
         }
         /// self * b + c with one rounding, per lane (`f64::mul_add`: SSE2 has no fused multiply-add)
-        #[inline(always)]
+        #[inline]
         pub fn fma(self, b: Self, c: Self) -> Self {
             let (x, y, z) = (self.to_array(), b.to_array(), c.to_array());
             Self::from_array(std::array::from_fn(|i| x[i].mul_add(y[i], z[i])))
         }
         /// self * b - c with one rounding, per lane
-        #[inline(always)]
+        #[inline]
         pub fn fms(self, b: Self, c: Self) -> Self {
             let (x, y, z) = (self.to_array(), b.to_array(), c.to_array());
             Self::from_array(std::array::from_fn(|i| x[i].mul_add(y[i], -z[i])))
         }
         /// -self: the sign bit flipped
-        #[inline(always)]
+        #[inline]
         pub fn neg(self) -> Self {
             unsafe {
                 let m = _mm_set1_pd(-0.0);
@@ -568,7 +568,7 @@ mod sse2 {
                 ])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn abs(self) -> Self {
             unsafe {
                 let m = _mm_set1_pd(-0.0);
@@ -580,23 +580,23 @@ mod sse2 {
                 ])
             }
         }
-        #[inline(always)]
+        #[inline]
         pub fn max(self, o: Self) -> Self {
             four!(_mm_max_pd, self, o)
         }
         /// all lanes = lane j
-        #[inline(always)]
+        #[inline]
         pub fn bcast(self, j: usize) -> Self {
             let mut a = [0.0; 8];
             self.store(&mut a);
             Self::splat(a[j])
         }
-        #[inline(always)]
+        #[inline]
         pub fn sqrt(self) -> Self {
             four!(_mm_sqrt_pd, self)
         }
         /// the exponent bits only: 2^floor(log2 |x|) for normal x
-        #[inline(always)]
+        #[inline]
         pub fn pow2_floor(self) -> Self {
             unsafe {
                 let m = _mm_castsi128_pd(_mm_set1_epi64x(0x7ff0_0000_0000_0000));
@@ -609,22 +609,22 @@ mod sse2 {
             }
         }
         /// self != o (true when either is NaN, as C's !=)
-        #[inline(always)]
+        #[inline]
         pub fn ne(self, o: Self) -> M8 {
             four_mask!(_mm_cmpneq_pd, self, o)
         }
         /// self == o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn eq(self, o: Self) -> M8 {
             four_mask!(_mm_cmpeq_pd, self, o)
         }
         /// self > o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn gt(self, o: Self) -> M8 {
             four_mask!(_mm_cmpgt_pd, self, o)
         }
         /// self >= o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn ge(self, o: Self) -> M8 {
             four_mask!(_mm_cmpge_pd, self, o)
         }
@@ -636,15 +636,15 @@ mod sse2 {
 
     #[allow(unused_unsafe)]
     impl M8 {
-        #[inline(always)]
+        #[inline]
         pub fn and(self, o: Self) -> Self {
             four_mask!(_mm_and_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn or(self, o: Self) -> Self {
             four_mask!(_mm_or_pd, self, o)
         }
-        #[inline(always)]
+        #[inline]
         pub fn not(self) -> Self {
             unsafe {
                 let ones = _mm_castsi128_pd(_mm_set1_epi64x(-1));
@@ -657,7 +657,7 @@ mod sse2 {
             }
         }
         /// per lane: t where set, f elsewhere (SSE2 has no blend: (m and t) or (not m and f))
-        #[inline(always)]
+        #[inline]
         pub fn sel(self, t: V8, f: V8) -> V8 {
             unsafe {
                 let s = |m: __m128d, a: __m128d, b: __m128d| _mm_or_pd(_mm_and_pd(m, a), _mm_andnot_pd(m, b));
@@ -670,7 +670,7 @@ mod sse2 {
             }
         }
         /// bit j = lane j
-        #[inline(always)]
+        #[inline]
         pub fn bits(self) -> u8 {
             unsafe {
                 (_mm_movemask_pd(self.0[0])
@@ -690,7 +690,7 @@ mod neon {
     /// of two masks become operations on i1 vectors, which aarch64 runs on 32-bit lanes and widens
     /// again for every select. The asm block counts against the inliner's budget, so a caller
     /// hides one mask and builds the others from it.
-    #[inline(always)]
+    #[inline]
     fn opaque(m: [uint64x2_t; 4]) -> [uint64x2_t; 4] {
         let [mut a, mut b, mut c, mut d] = m;
         // SAFETY: an empty template; the registers are read and written in place
@@ -726,41 +726,41 @@ mod portable {
 
     impl V8 {
         pub const ISA: &'static str = "portable";
-        #[inline(always)]
+        #[inline]
         pub fn splat(x: f64) -> Self {
             V8([x; 8])
         }
-        #[inline(always)]
+        #[inline]
         pub fn zero() -> Self {
             V8([0.0; 8])
         }
-        #[inline(always)]
+        #[inline]
         pub fn load(s: &[f64]) -> Self {
             let mut r = [0.0; 8];
             r.copy_from_slice(&s[..8]);
             V8(r)
         }
-        #[inline(always)]
+        #[inline]
         pub fn store(self, s: &mut [f64]) {
             s[..8].copy_from_slice(&self.0);
         }
-        #[inline(always)]
+        #[inline]
         pub fn add(self, o: Self) -> Self {
             lanes!(self, o, +)
         }
-        #[inline(always)]
+        #[inline]
         pub fn sub(self, o: Self) -> Self {
             lanes!(self, o, -)
         }
-        #[inline(always)]
+        #[inline]
         pub fn mul(self, o: Self) -> Self {
             lanes!(self, o, *)
         }
-        #[inline(always)]
+        #[inline]
         pub fn div(self, o: Self) -> Self {
             lanes!(self, o, /)
         }
-        #[inline(always)]
+        #[inline]
         pub fn fma(self, b: Self, c: Self) -> Self {
             let mut r = [0.0; 8];
             for i in 0..8 {
@@ -768,7 +768,7 @@ mod portable {
             }
             V8(r)
         }
-        #[inline(always)]
+        #[inline]
         pub fn fms(self, b: Self, c: Self) -> Self {
             let mut r = [0.0; 8];
             for i in 0..8 {
@@ -776,15 +776,15 @@ mod portable {
             }
             V8(r)
         }
-        #[inline(always)]
+        #[inline]
         pub fn neg(self) -> Self {
             V8(self.0.map(|x| -x))
         }
-        #[inline(always)]
+        #[inline]
         pub fn abs(self) -> Self {
             V8(self.0.map(f64::abs))
         }
-        #[inline(always)]
+        #[inline]
         pub fn max(self, o: Self) -> Self {
             let mut r = [0.0; 8];
             for i in 0..8 {
@@ -792,20 +792,20 @@ mod portable {
             }
             V8(r)
         }
-        #[inline(always)]
+        #[inline]
         pub fn bcast(self, j: usize) -> Self {
             V8([self.0[j]; 8])
         }
-        #[inline(always)]
+        #[inline]
         pub fn sqrt(self) -> Self {
             V8(self.0.map(f64::sqrt))
         }
         /// the exponent bits only: 2^floor(log2 |x|) for normal x
-        #[inline(always)]
+        #[inline]
         pub fn pow2_floor(self) -> Self {
             V8(self.0.map(|x| f64::from_bits(x.to_bits() & 0x7ff0_0000_0000_0000)))
         }
-        #[inline(always)]
+        #[inline]
         fn cmp(self, o: Self, f: impl Fn(f64, f64) -> bool) -> M8 {
             let mut m = 0u8;
             for i in 0..8 {
@@ -816,22 +816,22 @@ mod portable {
             M8(m)
         }
         /// self != o (true when either is NaN, as C's !=)
-        #[inline(always)]
+        #[inline]
         pub fn ne(self, o: Self) -> M8 {
             self.cmp(o, |a, b| a != b)
         }
         /// self == o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn eq(self, o: Self) -> M8 {
             self.cmp(o, |a, b| a == b)
         }
         /// self > o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn gt(self, o: Self) -> M8 {
             self.cmp(o, |a, b| a > b)
         }
         /// self >= o (false when either is NaN)
-        #[inline(always)]
+        #[inline]
         pub fn ge(self, o: Self) -> M8 {
             self.cmp(o, |a, b| a >= b)
         }
@@ -842,20 +842,20 @@ mod portable {
     pub struct M8(pub u8);
 
     impl M8 {
-        #[inline(always)]
+        #[inline]
         pub fn and(self, o: Self) -> Self {
             M8(self.0 & o.0)
         }
-        #[inline(always)]
+        #[inline]
         pub fn or(self, o: Self) -> Self {
             M8(self.0 | o.0)
         }
-        #[inline(always)]
+        #[inline]
         pub fn not(self) -> Self {
             M8(!self.0)
         }
         /// per lane: t where set, f elsewhere
-        #[inline(always)]
+        #[inline]
         pub fn sel(self, t: V8, f: V8) -> V8 {
             let mut r = [0.0; 8];
             for i in 0..8 {
@@ -863,7 +863,7 @@ mod portable {
             }
             V8(r)
         }
-        #[inline(always)]
+        #[inline]
         pub fn bits(self) -> u8 {
             self.0
         }
@@ -877,11 +877,11 @@ macro_rules! simd {
     ($b:ty, $m:ident, $hot:ident $(, $feat:literal)?) => {
         simd!($b, $m, $hot $(, $feat)? {
             type D = $m::V8;
-            #[inline(always)]
+            #[inline]
             fn divisor(b: $m::V8) -> $m::V8 {
                 b
             }
-            #[inline(always)]
+            #[inline]
             fn div_by(a: $m::V8, b: $m::V8) -> $m::V8 {
                 a.div(b)
             }
@@ -893,103 +893,103 @@ macro_rules! simd {
             const NAME: &'static str = $m::V8::ISA;
             type R = $m::V8;
             type M = $m::M8;
-            #[inline(always)]
+            #[inline]
             fn splat(x: f64) -> $m::V8 {
                 $m::V8::splat(x)
             }
-            #[inline(always)]
+            #[inline]
             fn zero() -> $m::V8 {
                 $m::V8::zero()
             }
-            #[inline(always)]
+            #[inline]
             fn load(s: &[f64]) -> $m::V8 {
                 $m::V8::load(s)
             }
-            #[inline(always)]
+            #[inline]
             fn store(a: $m::V8, s: &mut [f64]) {
                 a.store(s)
             }
-            #[inline(always)]
+            #[inline]
             fn add(a: $m::V8, b: $m::V8) -> $m::V8 {
                 a.add(b)
             }
-            #[inline(always)]
+            #[inline]
             fn sub(a: $m::V8, b: $m::V8) -> $m::V8 {
                 a.sub(b)
             }
-            #[inline(always)]
+            #[inline]
             fn mul(a: $m::V8, b: $m::V8) -> $m::V8 {
                 a.mul(b)
             }
-            #[inline(always)]
+            #[inline]
             fn div(a: $m::V8, b: $m::V8) -> $m::V8 {
                 a.div(b)
             }
-            #[inline(always)]
+            #[inline]
             fn fma(a: $m::V8, b: $m::V8, c: $m::V8) -> $m::V8 {
                 a.fma(b, c)
             }
-            #[inline(always)]
+            #[inline]
             fn fms(a: $m::V8, b: $m::V8, c: $m::V8) -> $m::V8 {
                 a.fms(b, c)
             }
-            #[inline(always)]
+            #[inline]
             fn neg(a: $m::V8) -> $m::V8 {
                 a.neg()
             }
-            #[inline(always)]
+            #[inline]
             fn abs(a: $m::V8) -> $m::V8 {
                 a.abs()
             }
-            #[inline(always)]
+            #[inline]
             fn max(a: $m::V8, b: $m::V8) -> $m::V8 {
                 a.max(b)
             }
-            #[inline(always)]
+            #[inline]
             fn bcast(a: $m::V8, j: usize) -> $m::V8 {
                 a.bcast(j)
             }
-            #[inline(always)]
+            #[inline]
             fn sqrt(a: $m::V8) -> $m::V8 {
                 a.sqrt()
             }
-            #[inline(always)]
+            #[inline]
             fn pow2_floor(a: $m::V8) -> $m::V8 {
                 a.pow2_floor()
             }
-            #[inline(always)]
+            #[inline]
             fn ne(a: $m::V8, b: $m::V8) -> $m::M8 {
                 a.ne(b)
             }
-            #[inline(always)]
+            #[inline]
             fn eq(a: $m::V8, b: $m::V8) -> $m::M8 {
                 a.eq(b)
             }
-            #[inline(always)]
+            #[inline]
             fn gt(a: $m::V8, b: $m::V8) -> $m::M8 {
                 a.gt(b)
             }
-            #[inline(always)]
+            #[inline]
             fn ge(a: $m::V8, b: $m::V8) -> $m::M8 {
                 a.ge(b)
             }
-            #[inline(always)]
+            #[inline]
             fn and(m: $m::M8, n: $m::M8) -> $m::M8 {
                 m.and(n)
             }
-            #[inline(always)]
+            #[inline]
             fn or(m: $m::M8, n: $m::M8) -> $m::M8 {
                 m.or(n)
             }
-            #[inline(always)]
+            #[inline]
             fn not(m: $m::M8) -> $m::M8 {
                 m.not()
             }
-            #[inline(always)]
+            #[inline]
             fn sel(m: $m::M8, t: $m::V8, f: $m::V8) -> $m::V8 {
                 m.sel(t, f)
             }
-            #[inline(always)]
+            #[inline]
             fn bits(m: $m::M8) -> u8 {
                 m.bits()
             }
@@ -999,11 +999,11 @@ macro_rules! simd {
         }
     };
     (@hot always) => {
-        #[inline(always)]
+        #[inline]
         fn hot<T>(f: impl FnOnce() -> T) -> T {
             f()
         }
-        #[inline(always)]
+        #[inline]
         fn outline<T>(f: impl FnOnce() -> T) -> T {
             f()
         }
@@ -1019,13 +1019,13 @@ macro_rules! simd {
         }
     };
     (@vectorize) => {
-        #[inline(always)]
+        #[inline]
         fn vectorize<T>(f: impl FnOnce() -> T) -> T {
             f()
         }
     };
     (@vectorize $feat:literal) => {
-        #[inline(always)]
+        #[inline]
         fn vectorize<T>(f: impl FnOnce() -> T) -> T {
             #[target_feature(enable = $feat)]
             unsafe fn with<T>(f: impl FnOnce() -> T) -> T {
@@ -1041,23 +1041,23 @@ macro_rules! simd {
 #[cfg(target_arch = "x86_64")]
 simd!(backend::Avx512, avx512, always, "avx512f,avx2,fma" {
     type D = avx512::D;
-    #[inline(always)]
+    #[inline]
     fn divisor(b: avx512::V8) -> avx512::D {
         b.divisor()
     }
-    #[inline(always)]
+    #[inline]
     fn div_by(a: avx512::V8, d: avx512::D) -> avx512::V8 {
         a.div_by(d)
     }
-    #[inline(always)]
+    #[inline]
     fn add_where(m: avx512::M8, a: avx512::V8, b: avx512::V8) -> avx512::V8 {
         a.add_where(m, b)
     }
-    #[inline(always)]
+    #[inline]
     fn and_eq(m: avx512::M8, a: avx512::V8, b: avx512::V8) -> avx512::M8 {
         m.and_eq(a, b)
     }
-    #[inline(always)]
+    #[inline]
     fn and_ne(m: avx512::M8, a: avx512::V8, b: avx512::V8) -> avx512::M8 {
         m.and_ne(a, b)
     }
@@ -1069,19 +1069,19 @@ simd!(backend::Sse2, sse2, hint);
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 simd!(backend::Neon, neon, hint {
     type D = neon::V8;
-    #[inline(always)]
+    #[inline]
     fn divisor(b: neon::V8) -> neon::V8 {
         b
     }
-    #[inline(always)]
+    #[inline]
     fn div_by(a: neon::V8, b: neon::V8) -> neon::V8 {
         a.div(b)
     }
-    #[inline(always)]
+    #[inline]
     fn opaque(m: neon::M8) -> neon::M8 {
         m.opaque()
     }
-    #[inline(always)]
+    #[inline]
     fn hot_renorm<T>(f: impl FnOnce() -> T) -> T {
         f()
     }
@@ -1105,160 +1105,160 @@ pub struct Divisor<S: Simd>(pub S::D);
 
 impl<S: Simd> V8<S> {
     pub const ISA: &'static str = S::NAME;
-    #[inline(always)]
+    #[inline]
     pub fn splat(x: f64) -> Self {
         V8(S::splat(x))
     }
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         V8(S::zero())
     }
-    #[inline(always)]
+    #[inline]
     pub fn load(s: &[f64]) -> Self {
         V8(S::load(s))
     }
-    #[inline(always)]
+    #[inline]
     pub fn store(self, s: &mut [f64]) {
         S::store(self.0, s)
     }
-    #[inline(always)]
+    #[inline]
     pub fn add(self, o: Self) -> Self {
         V8(S::add(self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn sub(self, o: Self) -> Self {
         V8(S::sub(self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn mul(self, o: Self) -> Self {
         V8(S::mul(self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn div(self, o: Self) -> Self {
         V8(S::div(self.0, o.0))
     }
     /// self as a divisor, for several divisions by it
-    #[inline(always)]
+    #[inline]
     pub fn divisor(self) -> Divisor<S> {
         Divisor(S::divisor(self.0))
     }
     /// self / b for d = b.divisor(), bitwise the same as `div`: on AVX-512 by b's reciprocal and one correction
-    #[inline(always)]
+    #[inline]
     pub fn div_by(self, d: Divisor<S>) -> Self {
         V8(S::div_by(self.0, d.0))
     }
     /// self * b + c with one rounding
-    #[inline(always)]
+    #[inline]
     pub fn fma(self, b: Self, c: Self) -> Self {
         V8(S::fma(self.0, b.0, c.0))
     }
     /// self * b - c with one rounding
-    #[inline(always)]
+    #[inline]
     pub fn fms(self, b: Self, c: Self) -> Self {
         V8(S::fms(self.0, b.0, c.0))
     }
     /// self + o where m is set, self elsewhere
-    #[inline(always)]
+    #[inline]
     pub fn add_where(self, m: M8<S>, o: Self) -> Self {
         V8(S::add_where(m.0, self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn neg(self) -> Self {
         V8(S::neg(self.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn abs(self) -> Self {
         V8(S::abs(self.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn max(self, o: Self) -> Self {
         V8(S::max(self.0, o.0))
     }
     /// all lanes = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bcast(self, j: usize) -> Self {
         V8(S::bcast(self.0, j))
     }
-    #[inline(always)]
+    #[inline]
     pub fn sqrt(self) -> Self {
         V8(S::sqrt(self.0))
     }
     /// the exponent bits only: 2^floor(log2 |x|) for normal x
-    #[inline(always)]
+    #[inline]
     pub fn pow2_floor(self) -> Self {
         V8(S::pow2_floor(self.0))
     }
     /// self != o (true when either is NaN, as C's !=)
-    #[inline(always)]
+    #[inline]
     pub fn ne(self, o: Self) -> M8<S> {
         M8(S::ne(self.0, o.0))
     }
     /// self == o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn eq(self, o: Self) -> M8<S> {
         M8(S::eq(self.0, o.0))
     }
     /// self > o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn gt(self, o: Self) -> M8<S> {
         M8(S::gt(self.0, o.0))
     }
     /// self >= o (false when either is NaN)
-    #[inline(always)]
+    #[inline]
     pub fn ge(self, o: Self) -> M8<S> {
         M8(S::ge(self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn to_array(self) -> [f64; 8] {
         let mut a = [0.0; 8];
         self.store(&mut a);
         a
     }
-    #[inline(always)]
+    #[inline]
     pub fn from_array(a: [f64; 8]) -> Self {
         Self::load(&a)
     }
-    #[inline(always)]
+    #[inline]
     pub fn hmax(self) -> f64 {
         self.to_array().iter().fold(f64::NEG_INFINITY, |m, &v| m.max(v))
     }
 }
 
 impl<S: Simd> M8<S> {
-    #[inline(always)]
+    #[inline]
     pub fn and(self, o: Self) -> Self {
         M8(S::and(self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn or(self, o: Self) -> Self {
         M8(S::or(self.0, o.0))
     }
-    #[inline(always)]
+    #[inline]
     pub fn not(self) -> Self {
         M8(S::not(self.0))
     }
     /// self and a == b
-    #[inline(always)]
+    #[inline]
     pub fn and_eq(self, a: V8<S>, b: V8<S>) -> Self {
         M8(S::and_eq(self.0, a.0, b.0))
     }
     /// self and a != b
-    #[inline(always)]
+    #[inline]
     pub fn and_ne(self, a: V8<S>, b: V8<S>) -> Self {
         M8(S::and_ne(self.0, a.0, b.0))
     }
     /// self, hidden from the optimizer on NEON (`Simd::opaque`)
-    #[inline(always)]
+    #[inline]
     pub(crate) fn opaque(self) -> Self {
         M8(S::opaque(self.0))
     }
     /// per lane: t where set, f elsewhere
-    #[inline(always)]
+    #[inline]
     pub fn sel(self, t: V8<S>, f: V8<S>) -> V8<S> {
         V8(S::sel(self.0, t.0, f.0))
     }
     /// bit j = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bits(self) -> u8 {
         S::bits(self.0)
     }
