@@ -122,6 +122,15 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         }
         Fl(r)
     }
+    /// the square root of every value, with its tangents or series coefficients (`Lane::sqrt`)
+    #[inline(always)]
+    pub fn sqrt(self) -> Self {
+        let mut r = self.0;
+        for b in 0..B {
+            r[b] = self.0[b].sqrt();
+        }
+        Fl(r)
+    }
     #[inline(always)]
     pub fn adds(self, s: DD) -> Self {
         let sv = DV::splat(s);

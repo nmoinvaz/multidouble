@@ -327,6 +327,19 @@ pub trait Lane:
         let _ = k;
         *into = *x / *y
     }
+    /// The square root: the value's root (`DV::sqrt`, `QV::sqrt` and `crate::ov::OV::sqrt`, each lane bitwise the
+    /// scalar root; f64's on the f64 values), each tangent t / (2 s) with s the value's root, and on a jet the
+    /// coefficients s_k = (x_k - sum_(0<i<k) s_i s_(k-i)) / (2 s_0), from (sum s_i h^i)^2 = x. A zero value gives
+    /// infinite or NaN tangents and higher coefficients, as the root has no derivative there; a negative value gives
+    /// NaN.
+    fn sqrt(self) -> Self;
+    /// coefficient k of `x.sqrt()` into coefficient k of `into`, from the root's coefficients 0..k - 1 already in
+    /// `into`: bit for bit that of `x.sqrt()` when they are its (jets). On every other lane `x.sqrt()`.
+    #[inline(always)]
+    fn sqrt_at(x: &Self, k: usize, into: &mut Self) {
+        let _ = k;
+        *into = x.sqrt()
+    }
     /// coefficient k of `x.mulp(p)` into coefficient k of `into`, bit for bit, the other coefficients unchanged
     /// (jets); on every other lane `x.mulp(p)`
     #[inline(always)]
@@ -385,6 +398,10 @@ pub trait Lane:
 }
 
 impl<S: Simd> Lane for DV<S> {
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        DV::sqrt(self)
+    }
     const BLOCK_MIN: usize = 512;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_expansion(x, y, acc)
@@ -510,6 +527,15 @@ impl<S: Simd> Div for Du<S> {
 }
 
 impl<S: Simd> Lane for Du<S> {
+    /// the root s of the value, the tangent d / (2 s)
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        Du {
+            v: s,
+            d: self.d / s.mul_pwr2(2.0),
+        }
+    }
     const BLOCK_MIN: usize = 512;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual::<S, DV<S>, Self>(x, y, acc, |u| u.split())
@@ -674,6 +700,19 @@ impl<S: Simd> Div for Dc<S> {
 }
 
 impl<S: Simd> Lane for Dc<S> {
+    /// the root s of the value, both parts of the complex tangent over 2 s
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        let s2 = s.mul_pwr2(2.0);
+        // both quotients by 2 s share its divisor (on AVX-512 its reciprocal)
+        let r = s2.hi.divisor();
+        Dc {
+            v: s,
+            r: self.r.div_by(s2, r),
+            i: self.i.div_by(s2, r),
+        }
+    }
     type S = S;
     type Acc = (DDotAcc<S>, DDotAcc<S>, DDotAcc<S>);
     dd_param!();
@@ -841,6 +880,15 @@ impl<S: Simd> Div for Qu<S> {
 }
 
 impl<S: Simd> Lane for Qu<S> {
+    /// the root s of the value, the tangent d / (2 s)
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        Qu {
+            v: s,
+            d: self.d / s.mul_pwr2(2.0),
+        }
+    }
     const BLOCK_MIN: usize = 64;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual::<S, QV<S>, Self>(x, y, acc, |u| u.split())
@@ -1038,6 +1086,15 @@ impl<S: Simd> Div for Ou<S> {
 }
 
 impl<S: Simd> Lane for Ou<S> {
+    /// the root s of the value, the tangent d / (2 s)
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        Ou {
+            v: s,
+            d: self.d / s.mul_pwr2(2.0),
+        }
+    }
     const BLOCK_MIN: usize = 16;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual::<S, OV<S>, Self>(x, y, acc, |u| u.split())
@@ -1256,6 +1313,17 @@ impl<S: Simd, const N: usize> Div for Oun<S, N> {
 }
 
 impl<S: Simd, const N: usize> Lane for Oun<S, N> {
+    /// the root s of the value, each tangent d / (2 s), as `Ou`'s
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        let s2 = s.mul_pwr2(2.0);
+        let r = s2.c[0].divisor();
+        Oun {
+            v: s,
+            d: self.d.map(|d| d.div_by(s2, r)),
+        }
+    }
     type S = S;
     type Acc = (ODotAcc<S>, [ODotAcc<S>; N]);
     dd_param!();
@@ -1511,6 +1579,10 @@ impl<S: Simd> Div for F8<S> {
 }
 
 impl<S: Simd> Lane for F8<S> {
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        F8(self.0.sqrt())
+    }
     type S = S;
     type Acc = V8<S>;
     dd_param!();
@@ -1653,6 +1725,15 @@ impl<S: Simd> Div for Fu<S> {
 }
 
 impl<S: Simd> Lane for Fu<S> {
+    /// the root s of the value, the tangent d / (2 s), in f64
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        Fu {
+            v: s,
+            d: self.d.div(s.add(s)),
+        }
+    }
     type S = S;
     type Acc = (V8<S>, V8<S>);
     dd_param!();
@@ -1839,6 +1920,16 @@ impl<S: Simd, const N: usize> Div for Dtn<S, N> {
 }
 
 impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
+    /// the root s of the value, each f64 tangent d_i / (2 s.hi), as `Dtn`'s quotient forms its tangents
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        let r = s.hi.add(s.hi).divisor();
+        Dtn {
+            v: s,
+            d: self.d.map(|d| d.div_by(r)),
+        }
+    }
     type S = S;
     type Acc = (DDotAcc<S>, [V8<S>; N]);
     dd_param!();
@@ -2034,6 +2125,16 @@ impl<S: Simd, const N: usize> Div for Fun<S, N> {
 }
 
 impl<S: Simd, const N: usize> Lane for Fun<S, N> {
+    /// the root s of the value, each tangent d_i / (2 s), in f64
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let s = self.v.sqrt();
+        let r = s.add(s).divisor();
+        Fun {
+            v: s,
+            d: self.d.map(|d| d.div_by(r)),
+        }
+    }
     type S = S;
     type Acc = (V8<S>, [V8<S>; N]);
     dd_param!();
@@ -2262,6 +2363,18 @@ impl<L: Lane> Neg for Counted<L> {
 }
 
 impl<L: Lane> Lane for Counted<L> {
+    /// counted as a division, whose recurrence a root's tangents and coefficients take
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        count(op::DIV);
+        Counted(self.0.sqrt())
+    }
+    /// counted as `sqrt`
+    #[inline(always)]
+    fn sqrt_at(x: &Self, k: usize, into: &mut Self) {
+        count(op::DIV);
+        L::sqrt_at(&x.0, k, &mut into.0)
+    }
     type S = L::S;
     type Acc = L::Acc;
     const TANGENT: bool = L::TANGENT;
