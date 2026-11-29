@@ -18,8 +18,9 @@
 //! rounded, W = 16 t - 2 bits for t digits, so it keeps W - h - 5 bits or more. Every pair of blocks whose product
 //! reaches below n is multiplied as integers, and with the convolution exact the pair's terms then err by 2^-prec of
 //! its smallest term or less, prec = 53 times the expansion's parts by default ([`Cfg::prec`]). The slope (from both
-//! series, from a or from b) and h ([`Cfg::spread`] times 1, 2 or 4) are those of least estimated cost: flat series are
-//! one block each.
+//! series, from a or from b) and h ([`Cfg::spread`] times 1, 2 or 4, and 8 or 16 for a product that can have a pair of
+//! more than 2^13 terms, whose NTT digits are wider and transforms longer) are those of least estimated cost: flat
+//! series are one block each.
 //!
 //! Convolution. Each integer is t balanced 16-bit digits. The digit sequences are transformed by f64 FFTs (two real
 //! sequences per complex transform), the digit products summed by weight r + r' in the frequency domain, and the
@@ -44,8 +45,7 @@
 //!
 //! The bits do not depend on the backend: the f64 transforms' operations are the lanes' own, so every backend computes
 //! the same values, and the NTT's are integer; the results are rounded to the exact integers. They differ from the
-//! naive sums' bits by about the expansion's
-//! rounding.
+//! naive sums' bits by about the expansion's rounding.
 //!
 //! J. van der Hoeven, "Making fast multiplication of polynomials numerically stable", preprint, Universite Paris-Sud
 //! (2008); the blocks are those of F. Johansson's Arb (`arb_poly_mullow_block`), "Arb: efficient arbitrary-precision
@@ -396,7 +396,8 @@ pub fn mullow_pow2<S: Simd, E: Expansion<S>>(
     }
     let (ea, eb) = (exponents(&a[..na]), exponents(&b[..nb]));
     // the slope and the blocks' spread limit of least estimated cost: the slope from both series, from a alone and
-    // from b alone, and the limit cfg.spread, twice and four times it (one limit and no slope without the blocks)
+    // from b alone, and the limit cfg.spread, twice and four times it, and more below (one limit and no slope
+    // without the blocks)
     let (fa, fb): ([f64; LN], [f64; LN]) = (
         std::array::from_fn(|l| fit(&ea, l)),
         std::array::from_fn(|l| fit(&eb, l)),
@@ -410,7 +411,14 @@ pub fn mullow_pow2<S: Simd, E: Expansion<S>>(
     } else {
         vec![[0; LN]]
     };
-    let limits: &[i32] = if cfg.blocks { &[1, 2, 4] } else { &[1] };
+    // the NTT's digits are wider and its transforms longer, so a product that can have a pair past the f64 FFT's tables
+    // also tries blocks of eight and sixteen times the spread (fewer, longer pairs)
+    let wide = na + nb - 1 > 1 << LMAX_LOG2 && cfg.mutate & MUT_NO_NTT == 0 && cfg.code() != MUT_NO_TILE;
+    let limits: &[i32] = match (cfg.blocks, wide) {
+        (false, _) => &[1],
+        (true, false) => &[1, 2, 4],
+        (true, true) => &[1, 2, 4, 8, 16],
+    };
     let mut best: Option<Choice> = None;
     for sl in &slopes {
         for &m in limits {
