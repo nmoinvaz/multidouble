@@ -31,8 +31,8 @@ use multidouble::field::{cs_range, Fl};
 use multidouble::native::{Du, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::series::{
-    mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR, MUT_E2_PLAIN,
-    MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_SLOPE, MUT_ZERO_LANE, RELAXED_MUT_DROP,
+    mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR, MUT_DROP_TILE,
+    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_TILE, MUT_SLOPE, MUT_ZERO_LANE, RELAXED_MUT_DROP,
 };
 use multidouble::simd::Native;
 
@@ -860,5 +860,232 @@ fn relaxed_accuracy_against_naive() {
         println!("relaxed accuracy {name} (squares from {s0}, n {n}): {w:.2e}, control {wc:.2e} (bound {tol:.0e})");
         assert!(w <= tol, "{name} relaxed against naive");
         assert!(wc > tol, "{name} dropped-square control did not fail");
+    }
+}
+
+/// log2 |coefficient i| on lane l: -rate (1 + 0.05 l) i, plus noise of half-width 1 (the shape of the decay of the
+/// D 50000 series)
+fn decay<E: Expansion<Native>>(r: &mut Rng, rate: f64, len: usize) -> Vec<E> {
+    series(
+        r,
+        len,
+        |i, l, r| -rate * (1.0 + 0.05 * l as f64) * i as f64 + 2.0 * (r.unit() - 0.5),
+        |_, _| false,
+    )
+}
+
+/// c_k of the factors promoted to octo-double, summed in octo-double
+fn sum_at_od(ao: &[OV], bo: &[OV], k: usize) -> OV {
+    let mut acc = <OV as Expansion<Native>>::acc_zero();
+    for i in k.saturating_sub(bo.len() - 1)..ao.len().min(k + 1) {
+        <OV as Expansion<Native>>::acc_prod(&mut acc, &ao[i], &bo[k - i]);
+    }
+    <OV as Expansion<Native>>::acc_fin(&acc)
+}
+
+/// c_k summed in the expansion itself, as the term-by-term route does
+fn sum_at<E: Expansion<Native>>(a: &[E], b: &[E], k: usize) -> E {
+    let mut acc = E::acc_zero();
+    for i in k.saturating_sub(b.len() - 1)..a.len().min(k + 1) {
+        E::acc_prod(&mut acc, &a[i], &b[k - i]);
+    }
+    E::acc_fin(&acc)
+}
+
+/// the outputs to check of a la x lb product to n: around the multiples of 4096 (where the tiles meet), the last, and
+/// six more at random
+fn sample_ks(la: usize, lb: usize, n: usize, seed: u64) -> Vec<usize> {
+    let top = n.min(la + lb - 1);
+    let mut ks: Vec<usize> = vec![0, 1, top - 1];
+    for m in 1..=top / 4096 + 1 {
+        ks.extend([4096 * m - 1, 4096 * m, 4096 * m + 1]);
+    }
+    let mut r = Rng(seed);
+    ks.extend((0..6).map(|_| (r.next_u64() % top as u64) as usize));
+    ks.retain(|&k| k < top);
+    ks.sort_unstable();
+    ks.dedup();
+    ks
+}
+
+/// What `sampled` found
+struct Sampled {
+    /// the largest |x_k - c_k| / sum_i |a_i| |b_(k-i)| over the lanes, c_k the sum in octo-double
+    fast: f64,
+    /// the same for the sum formed in the expansion itself (the term-by-term route's)
+    naive: f64,
+    /// the same for |x_k - the sum in the expansion|
+    apart: f64,
+    /// the lanes whose parts differ in any bit from the sum in the expansion, of all lanes sampled
+    differ: usize,
+    lanes: usize,
+}
+
+/// `Sampled` over the sampled outputs ks
+fn sampled<E: Expansion<Native>>(x: &[E], ks: &[usize], a: &[E], b: &[E]) -> Sampled {
+    let (ao, bo): (Vec<OV>, Vec<OV>) = (a.iter().map(promote).collect(), b.iter().map(promote).collect());
+    let ah: Vec<[f64; 8]> = a.iter().map(|v| v.part(0).to_array().map(f64::abs)).collect();
+    let bh: Vec<[f64; 8]> = b.iter().map(|v| v.part(0).to_array().map(f64::abs)).collect();
+    let mut out = Sampled {
+        fast: 0.0,
+        naive: 0.0,
+        apart: 0.0,
+        differ: 0,
+        lanes: 8 * ks.len(),
+    };
+    let rel = |d: f64, ab: f64, w: f64| {
+        if d.is_finite() && ab > 0.0 {
+            w.max(d / ab)
+        } else {
+            f64::INFINITY
+        }
+    };
+    for &k in ks {
+        let (yo, ye) = (sum_at_od(&ao, &bo, k).lanes(), sum_at::<E>(a, b, k));
+        for l in 0..8 {
+            let xl = od_lane(&x[k], l);
+            let ab: f64 = (k.saturating_sub(b.len() - 1)..a.len().min(k + 1))
+                .map(|i| ah[i][l] * bh[k - i][l])
+                .sum();
+            let yl = od_lane(&ye, l);
+            out.fast = rel((xl - yo[l]).to_f64().abs(), ab, out.fast);
+            out.naive = rel((yl - yo[l]).to_f64().abs(), ab, out.naive);
+            out.apart = rel((xl - yl).to_f64().abs(), ab, out.apart);
+            if xl.x != yl.x {
+                out.differ += 1;
+            }
+        }
+    }
+    out
+}
+
+/// One planted pair of factors la x lb terms with decay rates (ra, rb), to n outputs, by `mullow` under a control
+/// (0 none): the stats, and `sampled`
+fn tiled_case<E: Expansion<Native>>(
+    (ra, rb): (f64, f64),
+    (la, lb): (usize, usize),
+    n: usize,
+    mutate: u8,
+) -> (Stats, Sampled) {
+    let mut r = Rng(31 + la as u64 + 7 * lb as u64);
+    let a: Vec<E> = decay(&mut r, ra, la);
+    let b: Vec<E> = decay(&mut r, rb, lb);
+    let cfg = Cfg {
+        mutate,
+        ..Cfg::default()
+    };
+    let (x, st) = fast(&a, &b, n, &cfg);
+    let ks = sample_ks(la, lb, n, 5);
+    (st, sampled(&x, &ks, &a, &b))
+}
+
+/// A tiled case: decay rates of a and b, their lengths, and the outputs
+type Tcase = ((f64, f64), (usize, usize), usize);
+
+/// The cases: the D 50000 square of side 8192 at ks 27918 (decay 0.02, 11535 outputs of the 16383); a flat series;
+/// mismatched rates, both ways (blocks of unequal lengths); unequal lengths cut short by n
+const TILED: [Tcase; 5] = [
+    ((0.02, 0.02), (8192, 8192), 11535),
+    ((0.0, 0.0), (8192, 8192), 16383),
+    ((0.02, 0.007), (8192, 8192), 16383),
+    ((0.007, 0.02), (8193, 8192), 16384),
+    ((0.01, 0.01), (9000, 5000), 12000),
+];
+
+/// the smallest case, a pair of 8193 terms (4097 x 4097, 2 tiles of each factor), for the controls that are slow by
+/// the old route
+const TILED_SMALL: Tcase = ((0.0, 0.0), (4097, 4097), 8193);
+
+/// Pairs of more than 2^13 terms (past the FFT tables) by tiles: at the sampled outputs within the bound of the
+/// octo-double sums relative to sum |a_i| |b_(k-i)|, every pair convolved (tiles formed, none term by term, none
+/// missing the 1/4 check). Reported: the error of the sums formed in the expansion itself (the old route's), and how
+/// far the product lies from them
+fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase]) -> bool {
+    let tol = bound::<E>();
+    let mut ok = true;
+    for &(rates, len, n) in cases {
+        let (st, sm) = tiled_case::<E>(rates, len, n, 0);
+        println!(
+            "tiled {} rates {rates:?} {len:?} n {n}: error {:.1e} (bound {tol:.0e}), of the sums in the expansion \
+             {:.1e}, apart {:.1e} with {} of {} lanes differing in a bit; pairs {} tiles {} direct {} fallback {} \
+             blocks {:?} max_frac {:.3}",
+            E::NP,
+            sm.fast,
+            sm.naive,
+            sm.apart,
+            sm.differ,
+            sm.lanes,
+            st.pairs,
+            st.tiles,
+            st.direct,
+            st.fallback,
+            st.blocks,
+            st.max_frac
+        );
+        ok &= sm.fast <= tol && st.tiles > 0 && st.direct == 0 && st.fallback == 0 && st.max_frac < 0.25;
+    }
+    ok
+}
+
+/// The pair just short of the tables, 4096 x 4096 (8191 terms, one convolution), the route the tiles' pairs take: its
+/// error is the one the tiles' should match, and no tile is formed
+fn untiled_ok<E: Expansion<Native>>() -> bool {
+    let (rates, len, n) = ((0.0, 0.0), (4096, 4096), 8191);
+    let (st, sm) = tiled_case::<E>(rates, len, n, 0);
+    println!(
+        "untiled {} {len:?} n {n}: error {:.1e}, of the sums in the expansion {:.1e}; pairs {} tiles {} direct {}",
+        E::NP,
+        sm.fast,
+        sm.naive,
+        st.pairs,
+        st.tiles,
+        st.direct
+    );
+    sm.fast <= bound::<E>() && st.tiles == 0 && st.direct == 0 && st.fallback == 0
+}
+
+/// the controls: the first tile dropped puts the result past the bound; the old route (MUT_NO_TILE) forms the pair
+/// term by term, so `direct` and no tiles, which `tiled_ok` fails (not for octo-double, where it takes half a minute)
+fn tiled_controls<E: Expansion<Native>>(old_route: bool) {
+    let tol = bound::<E>();
+    let (rates, len, n) = TILED_SMALL;
+    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
+    println!("tiled {} dropped tile: error {:.1e} tiles {}", E::NP, sm.fast, st.tiles);
+    assert!(sm.fast > tol, "{} the dropped-tile control did not fail", E::NP);
+    if old_route {
+        let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_TILE);
+        println!(
+            "tiled {} old route: error {:.1e} direct {} tiles {}",
+            E::NP,
+            sm.fast,
+            st.direct,
+            st.tiles
+        );
+        assert!(sm.fast <= tol, "{} the old route is within the bound", E::NP);
+        assert!(
+            st.direct > 0 && st.tiles == 0,
+            "{} the old-route control did not fail",
+            E::NP
+        );
+    }
+}
+
+#[test]
+fn mullow_tiled() {
+    // under emulation only the smallest case, and not octo-double
+    let cases: &[Tcase] = if common::emulated() { &[TILED_SMALL] } else { &TILED };
+    assert!(
+        untiled_ok::<DV>() && untiled_ok::<QV>() && untiled_ok::<OV>(),
+        "the untiled pair"
+    );
+    assert!(tiled_ok::<DV>(cases), "DV");
+    assert!(tiled_ok::<QV>(cases), "QV");
+    if !common::emulated() {
+        assert!(tiled_ok::<OV>(cases), "OV");
+    }
+    tiled_controls::<DV>(true);
+    tiled_controls::<QV>(true);
+    if !common::emulated() {
+        tiled_controls::<OV>(false);
     }
 }

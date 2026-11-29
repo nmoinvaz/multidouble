@@ -51,8 +51,8 @@
 //! are summed directly when the coefficient is read ([`Relaxed::sum`]), with whatever values the caller has then.
 //! To order n a product forms about 2n/s squares of side s for each of the O(log n) sides s >= s0, which cost
 //! O(n M(s) / s) each with M(s) the cost of an s-term product by `mullow`, and 2d direct terms per order: O(M(n) log n)
-//! and O(s0 n) in all, where `mullow`'s pairs are convolved (pairs past its FFT tables, s > 4096, are formed term by
-//! term). J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34, 479-542 (2002),
+//! and O(s0 n) in all, where `mullow`'s pairs are convolved (a pair of more than 8192 terms, s > 4096, by tiles of
+//! 4096 terms per factor, so a square of side s > 4096 costs O(s^2 / 4096), not O(M(s))). J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34, 479-542 (2002),
 //! doi:10.1006/jsco.2002.0562.
 use crate::dual::{Du, Lane, Ou, Qu};
 use crate::dv::{DDotAcc, DV};
@@ -69,8 +69,10 @@ const LN: usize = 8;
 const DB: i32 = 16;
 const R16: f64 = 65536.0;
 const IR16: f64 = 1.0 / 65536.0;
-/// largest FFT length (a block pair of up to 2^LMAX_LOG2 - 1 terms)
+/// largest FFT length (a block pair of up to 2^LMAX_LOG2 terms, or a tile pair)
 const LMAX_LOG2: usize = 13;
+/// most terms of a factor in one convolution of a pair past the FFT tables: a tile pair has 2 TILE - 1 terms
+const TILE: usize = 1 << (LMAX_LOG2 - 1);
 /// most digits per coefficient: W = 16 T_MAX - 2 = 958 bits keeps the scaled coefficient finite, and its scale
 /// 2^k (k <= W + 1074) within pow2_split's 2^2044; parts_of's limbs hold the 2 T_MAX + 2 digits of a product
 const T_MAX: usize = 60;
@@ -218,7 +220,8 @@ pub struct Cfg {
     /// factor by 2^e2 as one f64, MUT_E2_SPLIT_ALWAYS splits 2^e2 between the factors also at e2 = 0, MUT_E2_PRESCALE
     /// splits it between the factors by their top exponents, MUT_DROP_PAIR drops the first block pair formed by
     /// convolution, MUT_SLOPE takes the output's scale from the slope plus one, MUT_CHUNK_TOP reads double- and
-    /// quad-double outputs in chunks also at the top of f64's range
+    /// quad-double outputs in chunks also at the top of f64's range, MUT_DROP_TILE leaves out the first tile pair,
+    /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term
     pub mutate: u8,
 }
 
@@ -239,6 +242,10 @@ pub const MUT_SLOPE: u8 = 7;
 /// `Cfg::mutate`: double- and quad-double outputs read in chunks also at the top of f64's range, where a balanced
 /// chunk can overflow
 pub const MUT_CHUNK_TOP: u8 = 8;
+/// `Cfg::mutate`: the first tile pair of a pair of more than 2^13 terms left out
+pub const MUT_DROP_TILE: u8 = 9;
+/// `Cfg::mutate`: a pair of more than 2^13 terms formed term by term, where the cost model prices tile pairs
+pub const MUT_NO_TILE: u8 = 10;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -269,9 +276,11 @@ pub struct Stats {
     pub calls: usize,
     /// block pairs multiplied
     pub pairs: usize,
-    /// of them, those formed term by term (past the FFT tables or too wide in digits)
+    /// of them, those formed term by term (too wide in digits: more than T_MAX of them)
     pub direct: usize,
-    /// of them, those whose convolution missed the 1/4 check and were then formed term by term
+    /// the tile pairs convolved for pairs of more than 2^13 terms (4096 terms of a factor per tile)
+    pub tiles: usize,
+    /// of the pairs and tile pairs convolved, those that missed the 1/4 check and were then formed term by term
     pub fallback: usize,
     /// blocks of a and of b
     pub blocks: (usize, usize),
@@ -288,6 +297,7 @@ impl Stats {
         self.calls += o.calls;
         self.pairs += o.pairs;
         self.direct += o.direct;
+        self.tiles += o.tiles;
         self.fallback += o.fallback;
         self.blocks = (self.blocks.0.max(o.blocks.0), self.blocks.1.max(o.blocks.1));
         self.max_frac = self.max_frac.max(o.max_frac);
@@ -418,7 +428,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
     st: &mut Stats,
     ws: &mut Work<S>,
 ) {
-    // the control MUT_DROP_PAIR: the first pair that would be convolved
+    // the control MUT_DROP_PAIR: the first pair that would be convolved (as one pair or by tiles)
     let mut drop = None;
     if cfg.mutate == MUT_DROP_PAIR {
         'find: for (ia, xa) in ba.iter().enumerate() {
@@ -426,7 +436,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 let o = xa.start + xb.start;
                 if o < n {
                     let (la, lb) = ((xa.end - xa.start).min(n - o), (xb.end - xb.start).min(n - o));
-                    if la + lb - 1 <= 1 << LMAX_LOG2 && plan(cfg, xa.spread, xb.spread, la, lb).is_some() {
+                    if plan(cfg, xa.spread, xb.spread, la, lb).is_some() {
                         drop = Some((ia, ib));
                         break 'find;
                     }
@@ -443,8 +453,8 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             st.pairs += 1;
             let (x, y) = (&a[xa.start..xa.end], &b[xb.start..xb.end]);
             let (la, lb) = (x.len().min(n - o), y.len().min(n - o));
-            // past the FFT tables, or digits too wide for digits and parts_of: the pair term by term
-            if la + lb - 1 > 1 << LMAX_LOG2 || plan(cfg, xa.spread, xb.spread, la, lb).is_none() {
+            // digits too wide for digits and parts_of: the pair term by term (`cost` prices the same)
+            if plan(cfg, xa.spread, xb.spread, la, lb).is_none() || (cfg.mutate == MUT_NO_TILE && tiled(la, lb)) {
                 st.direct += 1;
                 direct(x, y, o, n - o, cfg, e2, acc);
                 continue;
@@ -452,12 +462,59 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             if drop == Some((ia, ib)) {
                 continue;
             }
-            if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws) {
-                st.fallback += 1;
-                direct(x, y, o, n - o, cfg, e2, acc);
+            if !tiled(la, lb) {
+                if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws) {
+                    st.fallback += 1;
+                    direct(x, y, o, n - o, cfg, e2, acc);
+                }
+                continue;
+            }
+            // past the FFT tables: tile pairs, each convolved on its own with the pair's frames and spreads, so each
+            // coefficient's integer is the one of the whole pair, and added in
+            for (i0, j0, ta, tb) in tiles(la, lb, o, n) {
+                st.tiles += 1;
+                if cfg.mutate == MUT_DROP_TILE && st.tiles == 1 {
+                    continue;
+                }
+                let (u, v) = (&x[i0..i0 + ta], &y[j0..j0 + tb]);
+                let (ua, vb) = (
+                    Block {
+                        start: xa.start + i0,
+                        end: xa.start + i0 + ta,
+                        ..xa.clone()
+                    },
+                    Block {
+                        start: xb.start + j0,
+                        end: xb.start + j0 + tb,
+                        ..xb.clone()
+                    },
+                );
+                let (ot, nt) = (o + i0 + j0, n - o - i0 - j0);
+                if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws) {
+                    st.fallback += 1;
+                    direct(u, v, ot, nt, cfg, e2, acc);
+                }
             }
         }
     }
+}
+
+/// whether a pair of la and lb terms (cut to the outputs below n) is past the FFT tables, so that it is convolved by
+/// tile pairs
+fn tiled(la: usize, lb: usize) -> bool {
+    la + lb - 1 > 1 << LMAX_LOG2
+}
+
+/// The tile pairs of a pair of la x lb terms with its first output at o: (i0, j0, ta, tb), the tile of ta terms of x
+/// from i0 times the tile of tb terms of y from j0, those of at most TILE terms per factor whose first output o + i0 + j0
+/// lies below n (tb and ta cut to the outputs below n).
+fn tiles(la: usize, lb: usize, o: usize, n: usize) -> impl Iterator<Item = (usize, usize, usize, usize)> {
+    (0..la).step_by(TILE).flat_map(move |i0| {
+        (0..lb).step_by(TILE).filter_map(move |j0| {
+            let nt = n.checked_sub(o + i0 + j0).filter(|&v| v > 0)?;
+            Some((i0, j0, TILE.min(la - i0).min(nt), TILE.min(lb - j0).min(nt)))
+        })
+    })
 }
 
 /// x times y truncated to nout terms added into acc\[o..\] term by term, the terms of each index in the order of x's.
@@ -726,7 +783,6 @@ fn plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<Plan> {
 /// per digit product at each of the L/2 + 1 frequencies, and 1.1 us per output index (in proportion to the parts),
 /// measured on an M5 at n = 251; a pair formed term by term costs E::PROD_S per product.
 fn cost<S: Simd, E: Expansion<S>>(ba: &[Block], bb: &[Block], n: usize, cfg: &Cfg) -> f64 {
-    let np = E::NP as f64 / 8.0;
     let mut c = 0.0;
     for xa in ba {
         for xb in bb {
@@ -735,23 +791,34 @@ fn cost<S: Simd, E: Expansion<S>>(ba: &[Block], bb: &[Block], n: usize, cfg: &Cf
                 continue;
             }
             let (la, lb) = ((xa.end - xa.start).min(n - o), (xb.end - xb.start).min(n - o));
-            let lc = (la + lb - 1).min(n - o);
-            let l = (la + lb - 1).next_power_of_two();
-            let Some(pl) = plan(cfg, xa.spread, xb.spread, la, lb) else {
+            if plan(cfg, xa.spread, xb.spread, la, lb).is_none() {
                 c += E::PROD_S * (la * lb) as f64;
-                continue;
-            };
-            let prods: usize = (pl.q0..=2 * pl.t - 2)
-                .map(|q| q.min(pl.t - 1) - q.saturating_sub(pl.t - 1) + 1)
-                .sum();
-            let bfly = (l / 2) as f64 * (l as f64).log2().max(1.0);
-            c += 0.76e-6 * np * (la + lb) as f64
-                + 6.5e-9 * (pl.t + pl.nq / 2) as f64 * bfly
-                + 6.2e-9 * (l / 2 + 1) as f64 * prods as f64
-                + 1.1e-6 * np * lc as f64;
+            } else if !tiled(la, lb) {
+                c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, la, lb, n - o);
+            } else {
+                for (i0, j0, ta, tb) in tiles(la, lb, o, n) {
+                    c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, ta, tb, n - o - i0 - j0);
+                }
+            }
         }
     }
     c
+}
+
+/// the estimated seconds of one convolution of la x lb terms (spreads ha and hb) taking nout outputs
+fn pair_cost<S: Simd, E: Expansion<S>>(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize, nout: usize) -> f64 {
+    let np = E::NP as f64 / 8.0;
+    let pl = plan(cfg, ha, hb, la, lb).expect("a pair within T_MAX digits");
+    let lc = (la + lb - 1).min(nout);
+    let l = (la + lb - 1).next_power_of_two();
+    let prods: usize = (pl.q0..=2 * pl.t - 2)
+        .map(|q| q.min(pl.t - 1) - q.saturating_sub(pl.t - 1) + 1)
+        .sum();
+    let bfly = (l / 2) as f64 * (l as f64).log2().max(1.0);
+    0.76e-6 * np * (la + lb) as f64
+        + 6.5e-9 * (pl.t + pl.nq / 2) as f64 * bfly
+        + 6.2e-9 * (l / 2 + 1) as f64 * prods as f64
+        + 1.1e-6 * np * lc as f64
 }
 
 /// 2^e for e in [-1022, 1023]
@@ -1523,5 +1590,91 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
             }
             *o = T::fin(a);
         }
+    }
+}
+
+#[cfg(test)]
+mod tile_tests {
+    use super::*;
+    use crate::native::OV;
+    use crate::simd::Native;
+
+    /// Whether the tile pairs cover each term (i, j), i < la, j < lb, o + i + j < n of the pair once: by row i, the
+    /// tiles' column ranges are disjoint and reach every column the row has an output for
+    fn covers(la: usize, lb: usize, o: usize, n: usize, tl: &[(usize, usize, usize, usize)]) -> bool {
+        (0..la).all(|i| {
+            let mut cols: Vec<(usize, usize)> = tl
+                .iter()
+                .filter(|t| t.0 <= i && i < t.0 + t.2)
+                .map(|t| (t.1, t.1 + t.3))
+                .collect();
+            cols.sort_unstable();
+            let need = lb.min((n - o).saturating_sub(i));
+            let mut next = 0;
+            for (c0, c1) in cols {
+                // an overlap, or a gap below the columns the row needs
+                if c0 < next || (c0 > next && next < need) {
+                    return false;
+                }
+                next = c1;
+            }
+            next >= need
+        })
+    }
+
+    #[test]
+    fn tiles_cover_each_term_once() {
+        let lens = [4097, 6000, 8192, 8193, 9000, 12289];
+        let (mut checked, mut dropped) = (0, 0);
+        for &la in &lens {
+            for &lb in &lens {
+                if !tiled(la, lb) {
+                    continue;
+                }
+                for o in [0, 1, 4097] {
+                    for n in [o + 1, o + 4097, o + 8192, o + 11535, o + la + lb - 1, o + 40000] {
+                        let tl: Vec<_> = tiles(la, lb, o, n).collect();
+                        assert!(covers(la, lb, o, n, &tl), "{la} x {lb} at {o} to {n}");
+                        // a tile pair is within the FFT tables, its first output and its extent below n
+                        for &(i0, j0, ta, tb) in &tl {
+                            assert!(!tiled(ta, tb) && ta <= TILE && tb <= TILE && o + i0 + j0 < n);
+                        }
+                        // the control: without its first tile the cover fails
+                        assert!(!covers(la, lb, o, n, &tl[1..]), "{la} x {lb} at {o} to {n}: control");
+                        dropped += 1;
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 100 && dropped == checked);
+    }
+
+    /// The model prices a pair past the tables as its tile pairs' convolutions, not term by term: for the pair of
+    /// the D 50000 square (8192 x 8192) the sum of `pair_cost` over `tiles`, a small part of the term-by-term cost;
+    /// and a pair too wide in digits at `PROD_S` per product (the control)
+    #[test]
+    fn cost_prices_tiles_as_convolutions() {
+        let cfg = Cfg::default().prec_of::<Native, OV>();
+        let blk = |len: usize, spread: i32| Block {
+            start: 0,
+            end: len,
+            frame: [0; LN],
+            spread,
+        };
+        let (ba, bb) = ([blk(8192, 32)], [blk(8192, 32)]);
+        let n = 16383;
+        let c = cost::<Native, OV>(&ba, &bb, n, &cfg);
+        let sum: f64 = tiles(8192, 8192, 0, n)
+            .map(|(i0, j0, ta, tb)| pair_cost::<Native, OV>(&cfg, 32, 32, ta, tb, n - i0 - j0))
+            .sum();
+        assert_eq!(c, sum);
+        let direct = <OV as Expansion<Native>>::PROD_S * (8192.0 * 8192.0);
+        assert!(c < direct / 20.0, "{c} s against {direct} s term by term");
+        // too wide for T_MAX digits: no plan, so the term-by-term price
+        let wide = [blk(8192, 2000)];
+        let cw = cost::<Native, OV>(&wide, &wide, n, &cfg);
+        assert!(plan(&cfg, 2000, 2000, 8192, 8192).is_none());
+        assert_eq!(cw, direct);
     }
 }
