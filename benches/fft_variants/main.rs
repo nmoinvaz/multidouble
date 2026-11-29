@@ -5,7 +5,8 @@
 //!
 //! ```text
 //! cargo bench --bench fft_variants -- --machine NAME [--lens 13,14,15,16,17] [--precs dd,qd,od] \
-//!     [--variants float16,..,float11,ntt32x2,ntt32x3,ntt64] [--reps 7] [--kind random|full|worst] [--check 4]
+//!     [--variants float16,..,float11,ntt32x2,ntt32x3,ntt64] [--reps 7] [--kind random|full|worst] [--check 4] \
+//!     [--spread 32] [--ops FILE]
 //! ```
 //! Build with RUSTFLAGS="-C target-cpu=native" (AVX-512), "-C target-feature=+avx2,+fma" or the default (NEON on
 //! aarch64). Prints one CSV row per run (header first).
@@ -15,6 +16,7 @@ mod common;
 mod fft;
 mod ntt32;
 mod ntt64;
+mod ops;
 
 use common::*;
 use multidouble::native::{DV, OV, QV};
@@ -202,6 +204,21 @@ fn main() {
         k => panic!("--kind {k}"),
     };
     let full = get("--weights", "truncated") == "all";
+    // real operands (ops_to_flat.py's file): the blocks' spread is the file's unless given
+    let ops = match get("--ops", "").as_str() {
+        "" => None,
+        path => Some(ops::Ops::parse(&std::fs::read(path).expect("--ops file")).expect("--ops file")),
+    };
+    if let Some(o) = &ops {
+        set_spread(o.spread);
+        eprintln!(
+            "ops: n {} np {} prec {} spread {} start {:?} o {} s {:?}",
+            o.n, o.np, o.prec, o.spread, o.start, o.o, o.s
+        );
+    }
+    if let Ok(h) = get("--spread", "").parse() {
+        set_spread(h);
+    }
     // the load to record where `uptime` is not available
     let load = get("--load", "");
 
@@ -213,9 +230,9 @@ fn main() {
     for &prec in &precs {
         for &lg in &lens {
             match prec {
-                Prec::Dd => sweep::<DV>(&machine, prec, lg, &specs, reps, check, kind, full, &load),
-                Prec::Qd => sweep::<QV>(&machine, prec, lg, &specs, reps, check, kind, full, &load),
-                Prec::Od => sweep::<OV>(&machine, prec, lg, &specs, reps, check, kind, full, &load),
+                Prec::Dd => sweep::<DV>(&machine, prec, lg, &specs, reps, check, kind, full, &load, ops.as_ref()),
+                Prec::Qd => sweep::<QV>(&machine, prec, lg, &specs, reps, check, kind, full, &load, ops.as_ref()),
+                Prec::Od => sweep::<OV>(&machine, prec, lg, &specs, reps, check, kind, full, &load, ops.as_ref()),
             }
         }
     }
@@ -232,10 +249,27 @@ fn sweep<E: Make>(
     kind: Kind,
     full: bool,
     load_arg: &str,
+    ops: Option<&ops::Ops>,
 ) {
-    let (la, lb) = (1usize << (lg - 1), 1usize << (lg - 1));
-    let a = operand::<E>(la, prec, kind, 0x1120_0001);
-    let b = operand::<E>(lb, prec, kind, 0x1120_0002);
+    let half = 1usize << (lg - 1);
+    // real operands: the first 2^(lg-1) coefficients of each block, or the whole blocks where their product's
+    // transform is 2^lg long (the blocks of a square are shorter than a power of two)
+    let (la, lb) = match ops {
+        Some(o) if half <= o.n => (half, half),
+        Some(o) if (2 * o.n - 1).next_power_of_two() == 1 << lg => (o.n, o.n),
+        Some(o) => {
+            eprintln!("{} lg {lg}: the operands hold {} coefficients", prec.name(), o.n);
+            return;
+        }
+        None => (half, half),
+    };
+    let (a, b) = match ops {
+        Some(o) => (o.operand::<E>(0, la, prec), o.operand::<E>(1, lb, prec)),
+        None => (
+            operand::<E>(la, prec, kind, 0x1120_0001),
+            operand::<E>(lb, prec, kind, 0x1120_0002),
+        ),
+    };
     for spec in specs {
         let mut eng = engine(spec);
         // the digit width: given, or the widest the engine's range allows

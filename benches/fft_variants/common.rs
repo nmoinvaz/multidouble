@@ -14,7 +14,7 @@ pub type L8 = [f64; LN];
 pub type N = Native;
 
 /// the most digits per coefficient the recovery's limbs hold
-pub const T_MAX: usize = 96;
+pub const T_MAX: usize = 160;
 /// limbs of the recovered integer
 pub const NL: usize = 40;
 
@@ -138,9 +138,19 @@ impl Prec {
 }
 
 /// the leading exponent spread of a block, bits (cfg.spread's default)
-pub const SPREAD: i32 = 32;
+pub const DEFAULT_SPREAD: i32 = 32;
+static SPREAD_BITS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(DEFAULT_SPREAD);
 
-/// How the planted coefficients' sizes spread: `Random` draws each lane's leading exponent d in [0, SPREAD) (a block
+/// the spread h in bits of a block's scaled exponents (series.rs's cfg.spread, 32, times 1, 2 or 4 at most)
+pub fn spread() -> i32 {
+    SPREAD_BITS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_spread(h: i32) {
+    SPREAD_BITS.store(h, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// How the planted coefficients' sizes spread: `Random` draws each lane's leading exponent d in [0, spread()) (a block
 /// of the series), `Full` takes d = 0 (every coefficient at full width), `Worst` plants every digit at +2^(b-1), so the
 /// weights reach their bounds and the float FFT its largest error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -155,11 +165,13 @@ pub struct Operand<E> {
     pub x: Vec<E>,
     /// W0 - 1 on every lane: |x 2^k| < 2^W0
     pub k: [i32; LN],
+    /// each coefficient's own scale, where the series' exponents vary along the block (empty: k for all)
+    pub ks: Vec<[i32; LN]>,
 }
 
 /// the integers' width: prec + spread + 5 bits keeps each coefficient to 2^-(prec + 1) of itself
 pub fn w0(prec: Prec) -> i32 {
-    prec.bits() + SPREAD + 5
+    prec.bits() + spread() + 5
 }
 
 pub trait Make: Expansion<N> {
@@ -187,7 +199,7 @@ pub fn operand<E: Make>(n: usize, prec: Prec, kind: Kind, seed: u64) -> Operand<
         .map(|_| {
             let v: [OD; 8] = std::array::from_fn(|_| {
                 let d = match kind {
-                    Kind::Random => (r.next() % SPREAD as u64) as i32,
+                    Kind::Random => (r.next() % spread() as u64) as i32,
                     Kind::Full | Kind::Worst => 0,
                 };
                 r.od(d)
@@ -198,6 +210,7 @@ pub fn operand<E: Make>(n: usize, prec: Prec, kind: Kind, seed: u64) -> Operand<
     Operand {
         x,
         k: [w0(prec) - 1; LN],
+        ks: Vec::new(),
     }
 }
 
@@ -247,8 +260,8 @@ pub fn digits<E: Expansion<N>>(x: &E, k: &[i32; LN], t: usize, b: i32, d: &mut [
 pub fn digits_of<E: Expansion<N>>(a: &Operand<E>, t: usize, b: i32, len: usize, out: &mut Vec<V8>) {
     out.clear();
     out.resize(len * t, V8::zero());
-    for (v, d) in a.x.iter().take(len).zip(out.chunks_exact_mut(t)) {
-        digits(v, &a.k, t, b, d);
+    for (i, (v, d)) in a.x.iter().take(len).zip(out.chunks_exact_mut(t)).enumerate() {
+        digits(v, a.ks.get(i).unwrap_or(&a.k), t, b, d);
     }
 }
 
@@ -274,7 +287,7 @@ pub struct Plan {
 /// series.rs's `plan` at digit width b: `even` makes t even (the float FFT's pairs of digit sequences), `full` forms
 /// every weight (q0 = 0), else the truncation of the relaxed products.
 pub fn plan(prec: Prec, b: i32, la: usize, lb: usize, even: bool, full: bool) -> Plan {
-    let h = SPREAD;
+    let h = spread();
     let mut t = ((prec.bits() + h + 7 + b - 1) / b) as usize;
     if even {
         t += t % 2;

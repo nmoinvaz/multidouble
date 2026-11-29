@@ -10,6 +10,8 @@ mod fft;
 mod ntt32;
 #[path = "../benches/fft_variants/ntt64.rs"]
 mod ntt64;
+#[path = "../benches/fft_variants/ops.rs"]
+mod ops;
 
 use common::*;
 use multidouble::native::{DV, OV, QV};
@@ -265,4 +267,96 @@ fn lane_dot_crt() {
         bad[2] += 1;
         assert_ne!(bad, want, "control");
     }
+}
+
+/// a series block like the dumps': lane l of coefficient i is a random octo-double of exponent in [0, 24) times
+/// 2^(-s_l (start + i)), and the frame its largest scaled exponent (series.rs's `blocks`)
+fn synthetic(n: usize, start: [i64; 2]) -> ops::Ops {
+    let s: [i32; LN] = std::array::from_fn(|l| l as i32);
+    let mut rng = Rng(21);
+    let mut x = [Vec::new(), Vec::new()];
+    let mut frame = [[i32::MIN; LN]; 2];
+    for w in 0..2 {
+        x[w] = vec![0.0; n * 8 * LN];
+        for i in 0..n {
+            for ln in 0..LN {
+                let d = (rng.next() % 24) as i32;
+                let od = rng.od(d);
+                let idx = start[w] as i32 + i as i32;
+                for p in 0..8 {
+                    x[w][(i * 8 + p) * LN + ln] = od.x[p] * pow2(-s[ln] * idx);
+                }
+                frame[w][ln] = frame[w][ln].max(expo(x[w][i * 8 * LN + ln]) + s[ln] * idx);
+            }
+        }
+    }
+    ops::Ops {
+        n,
+        np: 8,
+        prec: 424,
+        spread: 32,
+        start,
+        o: start[0] + start[1],
+        s,
+        frame,
+        x,
+    }
+}
+
+/// the operand file survives its bytes, and a damaged file is refused
+#[test]
+fn ops_file_round_trip() {
+    let o = synthetic(16, [100, 200]);
+    let b = o.to_bytes();
+    let p = ops::Ops::parse(&b).unwrap();
+    assert!(p.n == o.n && p.np == 8 && p.prec == 424 && p.spread == 32 && p.start == o.start && p.o == o.o);
+    assert!(p.s == o.s && p.frame == o.frame && p.x == o.x);
+    // the controls
+    let mut bad = b.clone();
+    bad[0] ^= 1;
+    assert!(ops::Ops::parse(&bad).is_err());
+    assert!(ops::Ops::parse(&b[..b.len() - 8]).is_err());
+    let mut bad = b.clone();
+    let at = b.len() - 100;
+    bad[at] ^= 0x10;
+    assert!(ops::Ops::parse(&bad).unwrap().x != o.x);
+}
+
+/// each coefficient's digits hold its value times its own 2^k; with one k for the block they do not
+#[test]
+fn ops_digits() {
+    let (prec, b, n) = (Prec::Dd, 24, 32);
+    let o = synthetic(n, [100, 200]);
+    let p = plan(prec, b, n, n, false, false);
+    let held = |a: &Operand<DV>| -> Vec<(f64, f64)> {
+        let mut d = Vec::new();
+        digits_of(a, p.t, p.b, n, &mut d);
+        let mut out = Vec::new();
+        for i in 0..n {
+            for ln in 0..LN {
+                let v: f64 = (0..p.t)
+                    .map(|r| d[i * p.t + r].to_array()[ln] * pow2(b * r as i32))
+                    .sum();
+                let k = a.ks.get(i).unwrap_or(&a.k)[ln];
+                out.push((v, scalbn(o.x[0][i * 8 * LN + ln], k)));
+            }
+        }
+        out
+    };
+    let mut a = o.operand::<DV>(0, n, prec);
+    let agree = |h: &[(f64, f64)]| h.iter().all(|&(v, w)| (v - w).abs() <= 1e-9 * w.abs());
+    assert!(agree(&held(&a)));
+    // the control: the first coefficient's scale on all of them
+    let k0 = a.ks[0];
+    a.ks.iter_mut().for_each(|k| *k = k0);
+    assert!(!agree(&held(&a)));
+}
+
+/// a frame that is not the block's largest scaled exponent is caught
+#[test]
+fn ops_frame_control() {
+    let mut o = synthetic(16, [100, 200]);
+    assert!(std::panic::catch_unwind(|| o.operand::<DV>(0, 16, Prec::Dd)).is_ok());
+    o.frame[0][3] -= 4;
+    assert!(std::panic::catch_unwind(|| o.operand::<DV>(0, 16, Prec::Dd)).is_err());
 }
