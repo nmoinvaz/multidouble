@@ -205,6 +205,10 @@ fn main() {
     // the load to record where `uptime` is not available
     let load = get("--load", "");
 
+    if let Ok(m) = std::env::var("MICRO") {
+        ntt32::micro(m.parse().unwrap());
+        return;
+    }
     println!("{}", header());
     for &prec in &precs {
         for &lg in &lens {

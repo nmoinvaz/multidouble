@@ -503,7 +503,7 @@ pub struct Tw {
     pub i: Vec<Mw>,
 }
 
-fn twiddles(pi: usize, m: usize) -> &'static Tw {
+pub fn twiddles(pi: usize, m: usize) -> &'static Tw {
     static T: [[OnceLock<Tw>; 24]; 3] = [const { [const { OnceLock::new() }; 24] }; 3];
     T[pi][m].get_or_init(|| {
         let pr = Prime::new(PRIMES[pi]);
@@ -541,7 +541,7 @@ fn dif_stage(x: &mut [R], tw: &[Mw], p: u32, h: usize) {
 }
 
 /// forward DIF NTT of one slab of L rows (rows nz.. zero on input), output in bit-reversed order
-fn ntt_dif(x: &mut [R], tw: &[Mw], pr: &Prime, nz: usize) {
+pub fn ntt_dif(x: &mut [R], tw: &[Mw], pr: &Prime, nz: usize) {
     let p = pr.p;
     let l = x.len();
     // the first stage: b = a w where the partner row is zero, nothing where both are
@@ -566,7 +566,7 @@ fn ntt_dif(x: &mut [R], tw: &[Mw], pr: &Prime, nz: usize) {
 }
 
 /// inverse DIT NTT (unnormalized) of one slab, bit-reversed rows to natural rows
-fn ntt_dit(x: &mut [R], twi: &[Mw], pr: &Prime) {
+pub fn ntt_dit(x: &mut [R], twi: &[Mw], pr: &Prime) {
     let p = pr.p;
     let l = x.len();
     let mut h = 1;
@@ -789,4 +789,33 @@ impl Engine for Ntt32 {
         st.inv += ti;
         0.0
     }
+}
+
+/// ns per butterfly (8 lanes) of the forward and inverse transforms of one slab, and of the forward with a full input
+pub fn micro(m: usize) {
+    let l = 1usize << m;
+    let pr = Prime::new(PRIMES[0]);
+    let tw = twiddles(0, m);
+    let mut rng = crate::common::Rng(3);
+    let mk = |rng: &mut crate::common::Rng| -> Vec<R> {
+        (0..l)
+            .map(|_| std::array::from_fn(|_| (rng.next() % pr.p as u64) as u32))
+            .collect()
+    };
+    let mut x = mk(&mut rng);
+    let n = 200;
+    let bf = (l / 2 * m) as f64;
+    for (name, nz) in [("dif nz=L/2", l / 2), ("dif nz=L", l)] {
+        let t0 = cpu();
+        for _ in 0..n {
+            ntt_dif(&mut x, &tw.f, &pr, nz);
+        }
+        eprintln!("{name}: {:.2} ns/butterfly", (cpu() - t0) * 1e9 / n as f64 / bf);
+    }
+    let t0 = cpu();
+    for _ in 0..n {
+        ntt_dit(&mut x, &tw.i, &pr);
+    }
+    eprintln!("dit: {:.2} ns/butterfly", (cpu() - t0) * 1e9 / n as f64 / bf);
+    std::hint::black_box(&x);
 }
