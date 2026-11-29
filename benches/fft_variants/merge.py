@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Merge repeated runs of the matrix: for each (prec, variant, b, lg) keep the run with the lowest CPU-time CV.
+"""Merge repeated runs of the matrix: for each (prec, variant, b, lg) keep one run.
 
-usage: merge.py OUT.csv IN.csv [IN.csv ...]   (a `# key: value` line of OUT lists the inputs; the inputs stay as raw logs)
+usage: merge.py [--by cv|ns] OUT.csv IN.csv [IN.csv ...]   (a `# merged` line of OUT lists the inputs; the inputs stay
+as raw logs)
 
-The bench's median of reps is each row's number; a rerun replaces a row only when it is steadier, so a noisy row
-(CV above 3%) gets a second chance without hiding the first run, which stays in its own file.
+The bench's median of reps is each row's number. `--by cv` (default) keeps the run with the lowest CPU-time CV, so a
+noisy row (CV above 3%) gets a second chance. `--by ns` keeps the run with the lowest median, the estimate of the
+undisturbed cost on a machine whose load shifts the level between runs (the Mac, load 40 to 110 on 10 cores).
 """
 import csv
 import sys
 
 
 def main():
-    out, ins = sys.argv[1], sys.argv[2:]
+    args = sys.argv[1:]
+    by = "cv_cpu"
+    if args[:1] == ["--by"]:
+        by = {"cv": "cv_cpu", "ns": "ns_cpu"}[args[1]]
+        args = args[2:]
+    out, ins = args[0], args[1:]
     best, order, head, notes = {}, [], None, []
     for path in ins:
         lines = open(path).read().splitlines()
@@ -25,10 +32,10 @@ def main():
             key = (r["prec"], r["variant"], r["b"], r["lg"])
             if key not in best:
                 order.append(key)
-            if key not in best or float(r["cv_cpu"]) < float(best[key][0]["cv_cpu"]):
+            if key not in best or float(r[by]) < float(best[key][0][by]):
                 best[key] = (r, path)
     with open(out, "w", newline="") as f:
-        f.write("# merged: lowest CV per row of " + ", ".join(ins) + "\n")
+        f.write(f"# merged: lowest {by} per row of " + ", ".join(ins) + "\n")
         for n in dict.fromkeys(notes):
             f.write(n + "\n")
         w = csv.DictWriter(f, head, lineterminator="\n")
