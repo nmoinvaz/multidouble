@@ -16,20 +16,20 @@ pub struct DV<S: Simd> {
     pub lo: V8<S>,
 }
 
-#[inline]
+#[inline(always)]
 pub fn two_sum<S: Simd>(a: V8<S>, b: V8<S>) -> (V8<S>, V8<S>) {
     let s = a.add(b);
     let bb = s.sub(a);
     (s, a.sub(s.sub(bb)).add(b.sub(bb)))
 }
 
-#[inline]
+#[inline(always)]
 pub fn quick_two_sum<S: Simd>(a: V8<S>, b: V8<S>) -> (V8<S>, V8<S>) {
     let s = a.add(b);
     (s, b.sub(s.sub(a)))
 }
 
-#[inline]
+#[inline(always)]
 pub fn two_prod<S: Simd>(a: V8<S>, b: V8<S>) -> (V8<S>, V8<S>) {
     let p = a.mul(b);
     (p, a.fms(b, p))

@@ -8,7 +8,7 @@
 use crate::od::Limb;
 
 /// a + b as (s, e) with s = RN(a + b), error-free (Knuth's two-sum)
-#[inline]
+#[inline(always)]
 fn two_sum<L: Limb>(a: L, b: L) -> (L, L) {
     let s = a.add(b);
     let bb = s.sub(a);
@@ -16,14 +16,14 @@ fn two_sum<L: Limb>(a: L, b: L) -> (L, L) {
 }
 
 /// a + b as (s, e) for |a| >= |b| or a = 0, error-free (Dekker's fast two-sum)
-#[inline]
+#[inline(always)]
 fn quick_two_sum<L: Limb>(a: L, b: L) -> (L, L) {
     let s = a.add(b);
     (s, b.sub(s.sub(a)))
 }
 
 /// a b as (p, e) with p = RN(a b), error-free barring underflow, by one fused multiply-subtract
-#[inline]
+#[inline(always)]
 fn two_prod<L: Limb>(a: L, b: L) -> (L, L) {
     let p = a.mul(b);
     (p, a.fms(b, p))

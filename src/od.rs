@@ -128,14 +128,14 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline]
+    #[inline(always)]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline]
+    #[inline(always)]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -171,7 +171,7 @@ pub(crate) trait Limb: Copy {
     fn sel(m: Self::M, t: Self, f: Self) -> Self;
     /// the renormalization of N >= 8 parts to eight (the scalar one branches on zero errors, the lanes' masks them)
     fn renorm<const N: usize>(c: [Self; N]) -> [Self; 8];
-    /// f, an `#[inline]` closure, run as a function of its own on the lane backends that need no target
+    /// f, an `#[inline(always)]` closure, run as a function of its own on the lane backends that need no target
     /// features (`Simd::outline`) and inlined elsewhere: the steps of the operations below
     fn outline<T>(f: impl FnOnce() -> T) -> T;
 }
@@ -245,7 +245,7 @@ impl Limb for f64 {
 }
 
 /// (a + b) as (s, e) with s = RN(a + b), error-free (Knuth's two-sum, as `dd::two_sum`)
-#[inline]
+#[inline(always)]
 pub(crate) fn two_sum<L: Limb>(a: L, b: L) -> (L, L) {
     let s = a.add(b);
     let bb = s.sub(a);
@@ -259,14 +259,14 @@ pub(crate) fn two_sum<L: Limb>(a: L, b: L) -> (L, L) {
 }
 
 /// (a + b) as (s, e), error-free when |a| >= |b| (Dekker's fast two-sum, as `dd::quick_two_sum`)
-#[inline]
+#[inline(always)]
 pub(crate) fn quick_two_sum<L: Limb>(a: L, b: L) -> (L, L) {
     let s = a.add(b);
     (s, b.sub(s.sub(a)))
 }
 
 /// a b as (p, e), error-free barring underflow (the FMA two-product, as `dd::two_prod`)
-#[inline]
+#[inline(always)]
 pub(crate) fn two_prod<L: Limb>(a: L, b: L) -> (L, L) {
     let p = a.mul(b);
     (p, a.fms(b, p))
@@ -274,7 +274,7 @@ pub(crate) fn two_prod<L: Limb>(a: L, b: L) -> (L, L) {
 
 /// t added into level l of the levels s: two-sums at levels l..K-2, each error carried to the next level, and a
 /// plain add at the last level K-1. All levels but the last stay error-free.
-#[inline]
+#[inline(always)]
 fn dep<L: Limb, const K: usize>(s: &mut [L; K], l: usize, t: L) {
     let mut e = t;
     for m in l..K - 1 {
@@ -287,7 +287,7 @@ fn dep<L: Limb, const K: usize>(s: &mut [L; K], l: usize, t: L) {
 
 /// The first pass of the renormalization, from the smallest part up: s = c[N-1], then (s, c[i+1]) = two-sum(c[i],
 /// s) for i = N-2 down to 0, and c[0] = s. Error-free (VecSum), whatever the order of the parts' magnitudes.
-#[inline]
+#[inline(always)]
 pub(crate) fn vecsum<L: Limb, const N: usize>(c: [L; N]) -> [L; N] {
     let mut c = c;
     let mut s = c[N - 1];

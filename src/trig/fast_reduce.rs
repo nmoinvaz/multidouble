@@ -275,7 +275,7 @@ fn fast_two_sum<T: Fl>(a: T, b: T) -> (T, T) {
 }
 
 /// (s, e) with s = RN(a + b) and a + b = s + e
-#[inline]
+#[inline(always)]
 fn two_sum<T: Fl>(a: T, b: T) -> (T, T) {
     let s = a.add(b);
     let bb = s.sub(a);

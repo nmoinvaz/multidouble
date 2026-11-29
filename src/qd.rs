@@ -93,20 +93,20 @@ pub mod mutate {
     }
 
     #[cfg(feature = "mutate")]
-    #[inline]
+    #[inline(always)]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     #[cfg(not(feature = "mutate"))]
-    #[inline]
+    #[inline(always)]
     pub fn on(_id: u32) -> bool {
         false
     }
 }
 
 /// (a + b + c) as (s, e1, e2), error-free (QD's three_sum)
-#[inline]
+#[inline(always)]
 pub fn three_sum(a: f64, b: f64, c: f64) -> (f64, f64, f64) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
@@ -115,7 +115,7 @@ pub fn three_sum(a: f64, b: f64, c: f64) -> (f64, f64, f64) {
 }
 
 /// (a + b + c) as (s, e), the last error rounded (QD's three_sum2)
-#[inline]
+#[inline(always)]
 pub fn three_sum2(a: f64, b: f64, c: f64) -> (f64, f64) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
@@ -130,7 +130,7 @@ pub fn renorm4(c0: f64, c1: f64, c2: f64, c3: f64) -> [f64; 4] {
 
 /// a + b as (s, e), error-free in any order: the quick two-sum where |a| >= |b|, which is then exact and gives the
 /// two-sum's bits (up to the sign of a zero e), and the two-sum elsewhere
-#[inline]
+#[inline(always)]
 fn exact_two_sum(a: f64, b: f64) -> (f64, f64) {
     if a.abs() >= b.abs() {
         quick_two_sum(a, b)

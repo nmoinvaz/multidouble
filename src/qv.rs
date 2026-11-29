@@ -40,7 +40,7 @@ pub struct QV<S: Simd> {
     pub c: [V8<S>; 4],
 }
 
-#[inline]
+#[inline(always)]
 fn three_sum<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> (V8<S>, V8<S>, V8<S>) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
@@ -48,7 +48,7 @@ fn three_sum<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> (V8<S>, V8<S>, V8<S>) {
     (a, b, c)
 }
 
-#[inline]
+#[inline(always)]
 fn three_sum2<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> (V8<S>, V8<S>) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
