@@ -144,6 +144,33 @@ impl<S: Simd> DV<S> {
         let (q1, q2) = quick_two_sum(q1, q2);
         DV { hi: q1, lo: q2 }.add_v(q3)
     }
+    /// The square root on every lane, each lane bitwise `DD::sqrt` of its value: a zero, negative, infinite or NaN hi
+    /// gives hi's root with lo = 0, and a hi below 2^-968 is scaled by 2^972 before the root and by 2^-486 after.
+    #[inline]
+    pub fn sqrt(self) -> Self {
+        S::vectorize(
+            #[inline(always)]
+            || {
+                let zero = V8::zero();
+                let one = V8::splat(1.0);
+                let regular = self.hi.gt(zero).and(self.hi.ne(V8::splat(f64::INFINITY)));
+                // DD::sqrt's bound of the theorem's condition, 2^-968, and its exact scalings
+                let small = V8::splat(f64::from_bits((1023 - 968) << 52)).gt(self.hi);
+                let up = small.sel(V8::splat(2f64.powi(972)), one);
+                let down = small.sel(V8::splat(2f64.powi(-486)), one);
+                let (hi, lo) = (self.hi.mul(up), self.lo.mul(up));
+                let sh = hi.sqrt();
+                // exact: the remainder of a correctly rounded square root, by one fused multiply-add
+                let rho1 = sh.neg().fma(sh, hi);
+                let sl = lo.add(rho1).div(sh.add(sh));
+                let (h, l) = quick_two_sum(sh, sl);
+                DV {
+                    hi: regular.sel(h.mul(down), self.hi.sqrt()),
+                    lo: regular.sel(l.mul(down), zero),
+                }
+            },
+        )
+    }
 }
 
 impl<S: Simd> Add for DV<S> {
