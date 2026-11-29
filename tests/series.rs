@@ -645,6 +645,12 @@ fn same<T: Lane<S = Native>>(u: &[Fl<T, B>], v: &[Fl<T, B>]) -> bool {
 /// times 2^-floor(i/4) (a_0 and x_0 without tangents), so every sum is exact and the solutions are the planted ones bit
 /// for bit. Returns whether both are.
 fn relaxed_exact<T: Lane<S = Native>>(n: usize, s0: usize, mutate: u8) -> bool {
+    relaxed_run::<T>(n, s0, mutate, false).0
+}
+
+/// `relaxed_exact`, with each order released (`release_below`) once read when `release`: whether both planted
+/// solutions are recovered, and the most orders either product held at any step
+fn relaxed_run<T: Lane<S = Native>>(n: usize, s0: usize, mutate: u8, release: bool) -> (bool, usize) {
     let mut r = Rng(11);
     let tab: Vec<Vec<f64>> = (0..6)
         .map(|_| (0..n * 8 * B).map(|_| (r.next_u64() % 2001) as f64 - 1000.0).collect())
@@ -669,6 +675,7 @@ fn relaxed_exact<T: Lane<S = Native>>(n: usize, s0: usize, mutate: u8) -> bool {
     px.mutate = mutate;
     let mut ys = vec![Fl::<T, B>::zero(); n];
     let mut xs = vec![Fl::<T, B>::zero(); n];
+    let mut held = 0;
     for k in 0..n {
         ys[k] = if k == 0 {
             ry[0]
@@ -682,8 +689,13 @@ fn relaxed_exact<T: Lane<S = Native>>(n: usize, s0: usize, mutate: u8) -> bool {
         };
         pa.step(&a, &ys, k);
         px.step(&xs, &xs, k);
+        if release {
+            pa.release_below(k + 1);
+            px.release_below(k + 1);
+        }
+        held = held.max(pa.held()).max(px.held());
     }
-    same(&ys, &y) && same(&xs, &x)
+    (same(&ys, &y) && same(&xs, &x), held)
 }
 
 #[test]
@@ -733,6 +745,61 @@ fn relaxed_planted_exact() {
     ];
     println!("relaxed exact, the lanes' own squares: DV QV OV Du (recovered, control recovered) {own:?}");
     assert!(own.iter().flatten().all(|&(o, c)| o && !c), "the lanes' own squares");
+}
+
+/// Releasing the orders read leaves every sum bitwise as it was, and the product holds about 0.6 of its orders
+fn release_case<T: Lane<S = Native>>(name: &str, n: usize) {
+    let (plain, rel) = (relaxed_run::<T>(n, 8, 0, false), relaxed_run::<T>(n, 8, 0, true));
+    let ctl = relaxed_run::<T>(n, 8, RELAXED_MUT_DROP, true);
+    println!(
+        "relaxed release {name}: n {n}, recovered {} / {}, held {} / {}, control {}",
+        plain.0, rel.0, plain.1, rel.1, ctl.0
+    );
+    assert!(plain.0 && rel.0, "{name}: the planted solutions are not recovered");
+    // the plain product's holdings are what the bound must reject, or the bound checks nothing
+    assert!(
+        plain.1 <= n && plain.1 * 4 >= 3 * n,
+        "{name}: the plain product holds {} of {n} orders",
+        plain.1
+    );
+    assert!(
+        rel.1 * 4 < 3 * n,
+        "{name}: the released product holds {} of {n} orders",
+        rel.1
+    );
+    assert!(!ctl.0, "{name}: the dropped-square control did not fail");
+}
+
+#[test]
+fn relaxed_release_below() {
+    release_case::<DV>("DV", 2048);
+    release_case::<QV>("QV", 2048);
+}
+
+/// A product refuses a read of a released order, and a square that starts below it
+#[test]
+#[should_panic(expected = "below the released")]
+fn relaxed_release_refuses_read() {
+    let z = vec![Fl::<DV, B>::zero(); 64];
+    let mut p = Relaxed::<DV, B>::with_min(64, 4);
+    for e in 0..40 {
+        p.step(&z, &z, e);
+    }
+    p.release_below(30);
+    let _ = p.sum(&z, &z, 30, 1, 29); // not released: fine
+    let _ = p.sum(&z, &z, 29, 1, 28);
+}
+
+#[test]
+#[should_panic(expected = "a square at order")]
+fn relaxed_release_refuses_square() {
+    let z = vec![Fl::<DV, B>::zero(); 256];
+    let mut p = Relaxed::<DV, B>::with_min(256, 4);
+    for e in 0..41 {
+        p.step(&z, &z, e);
+    }
+    p.release_below(100);
+    p.step(&z, &z, 41);
 }
 
 /// Without squares `sum` is bitwise `cs_range`, on a lane with squares (DV) and on one without (F8)
