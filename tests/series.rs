@@ -32,8 +32,8 @@ use multidouble::native::{Du, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::series::{
     mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR, MUT_DROP_TILE,
-    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_TILE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE,
-    RELAXED_MUT_DROP,
+    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_NTT, MUT_NO_TILE, MUT_NTT_GARNER, MUT_NTT_TWIDDLE,
+    MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE, RELAXED_MUT_DROP,
 };
 use multidouble::simd::Native;
 
@@ -960,13 +960,15 @@ fn sum_at<E: Expansion<Native>>(a: &[E], b: &[E], k: usize) -> E {
     E::acc_fin(&acc)
 }
 
-/// the outputs to check of a la x lb product to n: around the multiples of 4096 (where the tiles meet), the last, and
-/// six more at random
+/// the outputs to check of a la x lb product to n: around the multiples of 4096 (where the f64 tiles meet; of top / 16
+/// rounded up to a power of two, where that is more, and 65536 is one, where the NTT tiles meet), the last, and six
+/// more at random
 fn sample_ks(la: usize, lb: usize, n: usize, seed: u64) -> Vec<usize> {
     let top = n.min(la + lb - 1);
+    let seam = (top / 16).next_power_of_two().max(4096);
     let mut ks: Vec<usize> = vec![0, 1, top - 1];
-    for m in 1..=top / 4096 + 1 {
-        ks.extend([4096 * m - 1, 4096 * m, 4096 * m + 1]);
+    for m in 1..=top / seam + 1 {
+        ks.extend([seam * m - 1, seam * m, seam * m + 1]);
     }
     let mut r = Rng(seed);
     ks.extend((0..6).map(|_| (r.next_u64() % top as u64) as usize));
@@ -1069,20 +1071,21 @@ const TILED_SMALL: Tcase = ((0.0, 0.0), (4097, 4097), 8193);
 /// 4096, 4096 and 1 rows) share none
 const TILED_REUSE: Tcase = ((0.0, 0.0), (4097, 4098), 8194);
 
-/// Pairs of more than 2^13 terms (past the FFT tables) by tiles: at the sampled outputs within the bound of the
-/// octo-double sums relative to sum |a_i| |b_(k-i)|, every pair convolved (tiles formed, none term by term, none
-/// missing the 1/4 check), and, but in TILED_SMALL, a tile of a transformed once for the tiles of b it meets. Reported: the error of the sums formed in the expansion itself (the old route's), and how
-/// far the product lies from them
-fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase]) -> bool {
+/// Pairs of more than 2^13 terms (past the f64 FFT tables) by the route `flag` selects (MUT_NO_NTT: the f64 FFT's tiles;
+/// 0: the NTT, tiled past 2^17 terms): at the sampled outputs within the bound of the octo-double sums relative to
+/// sum |a_i| |b_(k-i)|, every pair convolved (none term by term, none missing the 1/4 check), by the route asked for;
+/// by the tiles, but in TILED_SMALL, a tile of a transformed once for the tiles of b it meets. Reported: the error of
+/// the sums formed in the expansion itself (the old route's), and how far the product lies from them
+fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase], flag: u8) -> bool {
     let tol = bound::<E>();
     let mut ok = true;
     for &(rates, len, n) in cases {
-        let (st, sm) = tiled_case::<E>(rates, len, n, 0);
+        let (st, sm) = tiled_case::<E>(rates, len, n, flag);
         println!(
-            "tiled {} rates {rates:?} {len:?} n {n}: error {:.1e} (bound {tol:.0e}), of the sums in the expansion \
-             {:.1e}, apart {:.1e} with {} of {} lanes differing in a bit; pairs {} tiles {} reused {} direct {} \
-             fallback {} \
-             blocks {:?} max_frac {:.3}",
+            "{} {} rates {rates:?} {len:?} n {n}: error {:.1e} (bound {tol:.0e}), of the sums in the expansion \
+             {:.1e}, apart {:.1e} with {} of {} lanes differing in a bit; pairs {} tiles {} ntt {} reused {} direct {} \
+             fallback {} blocks {:?} max_frac {:.3} digits {}",
+            if flag == 0 { "ntt" } else { "tiled" },
             E::NP,
             sm.fast,
             sm.naive,
@@ -1091,18 +1094,22 @@ fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase]) -> bool {
             sm.lanes,
             st.pairs,
             st.tiles,
+            st.ntt,
             st.reused,
             st.direct,
             st.fallback,
             st.blocks,
-            st.max_frac
+            st.max_frac,
+            st.digits
         );
-        ok &= sm.fast <= tol
-            && st.tiles > 0
-            && (st.reused > 0 || (rates, len, n) == TILED_SMALL)
-            && st.direct == 0
-            && st.fallback == 0
-            && st.max_frac < 0.25;
+        let route = if flag == 0 {
+            // one pair (blocks 1 x 1) of more than 2^17 terms is in NTT tiles, any other pair is one transform
+            let one = st.blocks == (1, 1);
+            st.ntt > 0 && (st.tiles > 0) == (one && len.0.min(n) + len.1.min(n) - 1 > 1 << 17)
+        } else {
+            st.tiles > 0 && st.ntt == 0 && (st.reused > 0 || (rates, len, n) == TILED_SMALL) && st.max_frac < 0.25
+        };
+        ok &= sm.fast <= tol && route && st.direct == 0 && st.fallback == 0;
     }
     ok
 }
@@ -1121,23 +1128,24 @@ fn untiled_ok<E: Expansion<Native>>() -> bool {
         st.tiles,
         st.direct
     );
-    sm.fast <= bound::<E>() && st.tiles == 0 && st.direct == 0 && st.fallback == 0
+    sm.fast <= bound::<E>() && st.tiles == 0 && st.ntt == 0 && st.direct == 0 && st.fallback == 0
 }
 
-/// the controls: the first tile dropped, or a's first tile's transform taken for its second (MUT_STALE_X, a reuse keyed
-/// on t and L alone), puts the result past the bound; the old route (MUT_NO_TILE) forms the pair term by term, so
-/// `direct` and no tiles, which `tiled_ok` fails (not for octo-double, where it takes half a minute)
+/// the controls of the f64 tiles (MUT_NO_NTT): the first tile dropped, or a's first tile's transform taken for its
+/// second (MUT_STALE_X, a reuse keyed on t and L alone), puts the result past the bound; the old route (MUT_NO_TILE)
+/// forms the pair term by term, so `direct` and no tiles, which `tiled_ok` fails (not for octo-double, where it takes
+/// half a minute)
 fn tiled_controls<E: Expansion<Native>>(old_route: bool) {
     let tol = bound::<E>();
     let (rates, len, n) = TILED_SMALL;
-    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
+    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_NTT | MUT_DROP_TILE);
     println!("tiled {} dropped tile: error {:.1e} tiles {}", E::NP, sm.fast, st.tiles);
     assert!(sm.fast > tol, "{} the dropped-tile control did not fail", E::NP);
-    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_STALE_X);
+    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_NTT | MUT_STALE_X);
     println!("tiled {} stale x: error {:.1e} reused {}", E::NP, sm.fast, st.reused);
     assert!(sm.fast > tol, "{} the stale-x control did not fail", E::NP);
     if old_route {
-        let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_TILE);
+        let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_NTT | MUT_NO_TILE);
         println!(
             "tiled {} old route: error {:.1e} direct {} tiles {}",
             E::NP,
@@ -1166,10 +1174,10 @@ fn mullow_tiled() {
         untiled_ok::<DV>() && untiled_ok::<QV>() && untiled_ok::<OV>(),
         "the untiled pair"
     );
-    assert!(tiled_ok::<DV>(cases), "DV");
-    assert!(tiled_ok::<QV>(cases), "QV");
+    assert!(tiled_ok::<DV>(cases, MUT_NO_NTT), "DV");
+    assert!(tiled_ok::<QV>(cases, MUT_NO_NTT), "QV");
     if !common::emulated() {
-        assert!(tiled_ok::<OV>(cases), "OV");
+        assert!(tiled_ok::<OV>(cases, MUT_NO_NTT), "OV");
     }
     tiled_controls::<DV>(true);
     tiled_controls::<QV>(true);
@@ -1195,6 +1203,7 @@ fn pinned_case<E: Expansion<Native>>(
     (la, lb): (usize, usize),
     n: usize,
     nudged: bool,
+    mutate: u8,
     route: impl Fn(&Stats) -> bool,
 ) -> Vec<u64> {
     let mut r = Rng(seed);
@@ -1210,26 +1219,176 @@ fn pinned_case<E: Expansion<Native>>(
         p[0] = V8::from_array(l0);
         a[0] = E::from_parts(&p);
     }
-    let (x, st) = fast(&a, &b, n, &Cfg::default());
+    let cfg = Cfg {
+        mutate,
+        ..Cfg::default()
+    };
+    let (x, st) = fast(&a, &b, n, &cfg);
     assert!(route(&st) && st.direct == 0 && st.fallback == 0, "{st:?}");
     words(&x)
 }
 
 fn mullow_outputs(nudged: bool) -> Vec<Vec<u64>> {
     vec![
-        pinned_case::<OV>(1, 0.0, (600, 600), 1199, nudged, |st| st.pairs == 1),
-        pinned_case::<QV>(2, 0.8, (1200, 1000), 2199, nudged, |st| st.pairs > 1),
-        pinned_case::<DV>(3, 0.0, (4097, 4097), 8193, nudged, |st| st.tiles == 4),
+        pinned_case::<OV>(1, 0.0, (600, 600), 1199, nudged, 0, |st| st.pairs == 1),
+        pinned_case::<QV>(2, 0.8, (1200, 1000), 2199, nudged, 0, |st| st.pairs > 1),
+        pinned_case::<DV>(3, 0.0, (4097, 4097), 8193, nudged, MUT_NO_NTT, |st| {
+            st.tiles == 4 && st.ntt == 0
+        }),
+        pinned_case::<DV>(3, 0.0, (4097, 4097), 8193, nudged, 0, |st| st.ntt == 1 && st.tiles == 0),
     ]
 }
 
-/// `mullow`'s outputs pinned bit for bit on fixed inputs, against hashes recorded with 6.2.1, so that a change of
+/// `mullow`'s outputs pinned bit for bit on fixed inputs, against hashes recorded with 6.2.1 (the NTT's, when it came), so that a change of
 /// the transforms' order or layout that changes a bit fails: one octo-double pair of 1199 terms (transforms of 2048
-/// rows), quad-double series in 7 x 7 blocks, and a double-double pair past the FFT tables (four
-/// tile pairs). Every backend gives these bits. Control (`assert_pinned`'s): one bit of one input changes each hash.
+/// rows), quad-double series in 7 x 7 blocks, and a double-double pair past the FFT tables by the f64 tiles (four
+/// tile pairs, MUT_NO_NTT) and by the NTT (one transform). Every backend gives these bits. Control (`assert_pinned`'s): one bit of one input changes each hash.
 #[test]
 fn mullow_outputs_are_pinned() {
-    let names = ["OV pair", "QV blocks", "DV tiles"];
-    let want: [u64; 3] = [0x4946_bd7e_18b7_d5bc, 0xbfdd_5659_f3f3_1124, 0xf7e5_82e0_000c_7cbc];
+    let names = ["OV pair", "QV blocks", "DV tiles", "DV ntt"];
+    let want: [u64; 4] = [
+        0x4946_bd7e_18b7_d5bc,
+        0xbfdd_5659_f3f3_1124,
+        0xf7e5_82e0_000c_7cbc,
+        0xb315_abe0_f581_3865,
+    ];
     common::assert_pinned(&names, &mullow_outputs(false), &mullow_outputs(true), &want);
+}
+
+/// The NTT cases: blocks of 2^12 terms in 16 pairs (decay 0.01: at 0.02 the last outputs lie near 2^-884, where the
+/// lowest part of a quad-double is below f64's range and the f64 tiles show the same error), then transforms of 2^17
+/// rows, and a pair of 2^17 + 1 terms in NTT tiles (one of 65536 x 65536 terms, three with the single last term of a
+/// factor)
+const NTT_CASES: [Tcase; 3] = [
+    ((0.01, 0.01), (16384, 16384), 32767),
+    ((0.0, 0.0), (65536, 65536), 131071),
+    ((0.0, 0.0), (65537, 65537), 131073),
+];
+
+/// A pair of 2^18 - 1 terms (D 190000's size): four NTT tiles of 65536 x 65536 terms, double and quad-double lanes
+const NTT_HUGE: [Tcase; 1] = [((0.0, 0.0), (131072, 131072), 262143)];
+
+/// The pairs past 2^13 terms by the NTT, at the D 50000 shapes and larger: within the same bound as the tiles, with
+/// every pair formed by the NTT (none by the f64 FFT, none term by term, no fallback). Controls, each of which must
+/// fail the bound: a wrong twiddle, Garner's second term dropped, the first NTT tile dropped; and the flag MUT_NO_NTT
+/// must fail the route (no NTT pair).
+fn ntt_controls<E: Expansion<Native>>() {
+    let tol = bound::<E>();
+    let (rates, len, n) = TILED_SMALL;
+    for (name, code) in [("twiddle", MUT_NTT_TWIDDLE), ("garner", MUT_NTT_GARNER)] {
+        let (st, sm) = tiled_case::<E>(rates, len, n, code);
+        println!("ntt {} {name} control: error {:.1e} ntt {}", E::NP, sm.fast, st.ntt);
+        assert!(st.ntt > 0 && sm.fast > tol, "{} the {name} control did not fail", E::NP);
+    }
+    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_NTT);
+    assert!(st.ntt == 0 && sm.fast <= tol, "{} the NTT flag control", E::NP);
+    if !common::emulated() {
+        let (rates, len, n) = NTT_CASES[2];
+        let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
+        println!(
+            "ntt {} dropped tile: error {:.1e} tiles {} ntt {}",
+            E::NP,
+            sm.fast,
+            st.tiles,
+            st.ntt
+        );
+        assert!(
+            st.tiles > 0 && sm.fast > tol,
+            "{} the dropped NTT tile control did not fail",
+            E::NP
+        );
+    }
+}
+
+/// The exponent range of the wide case, bits. It is above 256, so that only the planner's limit of 16 times the spread
+/// (512 bits) holds it in one block. The most each expansion has, with its lowest part of 53 NP bits under it, for a
+/// product whose parts stay normal: the output of 2 range + 53 NP + 30 bits at most 1074 (a part under 2^-1074
+/// is lost in the reference as it is in the result), so 460, 416 and 310 bits.
+fn wide_range<E: Expansion<Native>>() -> f64 {
+    ((1074 - 30 - 53 * E::NP as i64) / 2).min(460) as f64
+}
+
+/// One pair of series of `side` terms whose coefficients' exponents are uniform over `wide_range` bits with no trend
+/// (cut at the spread of 128 into blocks of a few terms), to the full product: the planner's cheapest plan is one block
+/// each and one NTT pair of the widest digits. The stats and `sampled`.
+fn wide_case<E: Expansion<Native>>(side: usize, mutate: u8) -> (Stats, Sampled) {
+    let range = wide_range::<E>();
+    let mut r = Rng(0xb10c + E::NP as u64);
+    let mut one = || series(&mut r, side, |_, l, r| -range * r.unit() + l as f64, |_, _| false);
+    let (a, b): (Vec<E>, Vec<E>) = (one(), one());
+    let n = 2 * side - 1;
+    let cfg = Cfg {
+        mutate,
+        ..Cfg::default()
+    };
+    let (x, st) = fast(&a, &b, n, &cfg);
+    (st, sampled(&x, &sample_ks(side, side, n, 5), &a, &b))
+}
+
+/// A block of the planner's widest spread (more than 256 of 512 bits) by one NTT pair: within the bound, with the digits
+/// that spread needs (at most 24 bits each, so at least ceil((prec + range + 7) / 24)), none term by term. Controls: a
+/// wrong twiddle and Garner's second term dropped fail the bound in the same plan. The random digits only: the digits
+/// of the worst case at these counts and bit widths are `exact_at_the_widest_spread` in `ntt.rs`.
+fn wide_ok<E: Expansion<Native>>(side: usize) -> bool {
+    let tol = bound::<E>();
+    let (st, sm) = wide_case::<E>(side, 0);
+    let digits = (53 * E::NP + wide_range::<E>() as usize + 7).div_ceil(24);
+    println!(
+        "wide {} side {side} range {}: error {:.1e} (bound {tol:.0e}) pairs {} ntt {} tiles {} direct {} fallback {} blocks {:?} \
+         digits {} (at least {digits})",
+        E::NP,
+        wide_range::<E>(),
+        sm.fast,
+        st.pairs,
+        st.ntt,
+        st.tiles,
+        st.direct,
+        st.fallback,
+        st.blocks,
+        st.digits
+    );
+    let mut ok = sm.fast <= tol && st.blocks == (1, 1) && st.ntt == 1 && st.tiles == 0 && st.direct == 0;
+    ok &= st.fallback == 0 && st.digits >= digits;
+    for (name, code) in [("twiddle", MUT_NTT_TWIDDLE), ("garner", MUT_NTT_GARNER)] {
+        let (st, sm) = wide_case::<E>(side, code);
+        println!("wide {} {name} control: error {:.1e} ntt {}", E::NP, sm.fast, st.ntt);
+        assert!(
+            st.ntt == 1 && sm.fast > tol,
+            "{} the wide {name} control did not fail",
+            E::NP
+        );
+    }
+    ok
+}
+
+#[test]
+fn mullow_ntt_wide() {
+    // under emulation a pair of 4097 terms (the least whose product is past the tables), and not octo-double
+    let side = if common::emulated() { 4097 } else { 8192 };
+    assert!(wide_ok::<DV>(side), "DV wide");
+    assert!(wide_ok::<QV>(side), "QV wide");
+    if !common::emulated() {
+        assert!(wide_ok::<OV>(side), "OV wide");
+    }
+}
+
+#[test]
+fn mullow_ntt() {
+    // under emulation the smallest cases only, and not octo-double
+    let small: &[Tcase] = if common::emulated() { &[TILED_SMALL] } else { &TILED };
+    assert!(tiled_ok::<DV>(small, 0), "DV small");
+    assert!(tiled_ok::<QV>(small, 0), "QV small");
+    if !common::emulated() {
+        assert!(tiled_ok::<OV>(small, 0), "OV small");
+        assert!(tiled_ok::<DV>(&NTT_CASES, 0), "DV long");
+        assert!(tiled_ok::<QV>(&NTT_CASES, 0), "QV long");
+        assert!(tiled_ok::<OV>(&NTT_CASES, 0), "OV long");
+        assert!(tiled_ok::<DV>(&NTT_HUGE, 0), "DV 2^18");
+        assert!(tiled_ok::<QV>(&NTT_HUGE, 0), "QV 2^18");
+    }
+    ntt_controls::<DV>();
+    ntt_controls::<QV>();
+    if !common::emulated() {
+        ntt_controls::<OV>();
+    }
 }
