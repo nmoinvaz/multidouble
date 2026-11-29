@@ -304,11 +304,11 @@ mod tests {
         w
     }
 
-    /// output rows to check: the ends, around the operands' lengths, and some random ones
-    fn sample(rng: &mut Rng, sh: &Shape) -> Vec<usize> {
+    /// output rows to check: the ends, around the operands' lengths, and `extra` random ones
+    fn sample(rng: &mut Rng, sh: &Shape, extra: usize) -> Vec<usize> {
         let lc = sh.lc();
         let mut v = vec![0, 1, sh.la - 1, sh.lb - 1, sh.la.min(sh.lb), lc / 2, lc - 2, lc - 1];
-        v.extend((0..24).map(|_| rng.next() as usize % lc));
+        v.extend((0..extra).map(|_| rng.next() as usize % lc));
         v.retain(|&k| k < lc);
         v
     }
@@ -333,9 +333,13 @@ mod tests {
             sc.db = digits(&mut rng, sh.lb, sh.t, self.b, self.worst);
             let nq = sh.nq();
             let mut out = vec![[0i64; 8]; sh.lc() * nq];
-            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| out[k * nq..(k + 1) * nq].copy_from_slice(w));
+            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| {
+                out[k * nq..(k + 1) * nq].copy_from_slice(w)
+            });
             let mut bad = 0;
-            for k in sample(&mut rng, &sh) {
+            // a transform of many digits costs la t^2 per output by the definition: fewer random outputs
+            let extra = if sh.t > 8 { 2 } else { 24 };
+            for k in sample(&mut rng, &sh, extra) {
                 let want = reference(&sc.da, &sc.db, &sh, k);
                 for (qi, w) in want.iter().enumerate() {
                     for ln in 0..8 {
@@ -395,6 +399,35 @@ mod tests {
         }
     }
 
+    /// The digit counts of the planner's widest spread (16 times the default 32 bits, 512): t b <= 960 digits, which
+    /// is 29 to 34 digits for double and quad-double lanes, 43 and 45 digits of 22 and 21 bits for octo-double at
+    /// 2^13 and 2^16 terms, and 60 of 16 bits at the limit, with the weights at their bound
+    const WIDE: [(usize, usize, usize, usize); 5] = [
+        (8192, 8192, 29, 0),
+        (8192, 8192, 34, 12),
+        (8192, 8192, 43, 20),
+        (8192, 8192, 60, 30),
+        (65536, 65536, 45, 25),
+    ];
+
+    #[test]
+    fn exact_at_the_widest_spread() {
+        for (la, lb, t, q0) in WIDE {
+            let sh = shape(la, lb, t, q0);
+            let b = widest(t, la.min(lb));
+            assert!((16..=24).contains(&b), "b {b} t {t}");
+            for worst in [false, true] {
+                let bad = all_backends(Mismatches {
+                    sh,
+                    b,
+                    worst,
+                    ctl: Ctl::default(),
+                });
+                assert_eq!(bad, 0, "la {la} lb {lb} t {t} q0 {q0} b {b} worst {worst}");
+            }
+        }
+    }
+
     /// Controls: a wrong twiddle and a dropped Garner term must be caught by the same comparison.
     #[test]
     fn controls_are_caught() {
@@ -413,6 +446,29 @@ mod tests {
             for worst in [false, true] {
                 let bad = all_backends(Mismatches { sh, b, worst, ctl });
                 assert!(bad > 0, "control {ctl:?} worst {worst} not caught");
+            }
+        }
+    }
+
+    /// The same controls at the widest spread's digit counts.
+    #[test]
+    fn controls_are_caught_at_the_widest_spread() {
+        for sh in [shape(8192, 8192, 43, 20), shape(8192, 8192, 60, 30)] {
+            let b = widest(sh.t, sh.la);
+            for ctl in [
+                Ctl {
+                    bad_twiddle: true,
+                    ..Ctl::default()
+                },
+                Ctl {
+                    no_garner: true,
+                    ..Ctl::default()
+                },
+            ] {
+                for worst in [false, true] {
+                    let bad = all_backends(Mismatches { sh, b, worst, ctl });
+                    assert!(bad > 0, "control {ctl:?} t {} worst {worst} not caught", sh.t);
+                }
             }
         }
     }

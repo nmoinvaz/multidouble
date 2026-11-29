@@ -245,8 +245,8 @@ pub struct Cfg {
     /// convolution, MUT_SLOPE takes the output's scale from the slope plus one, MUT_CHUNK_TOP reads double- and
     /// quad-double outputs in chunks also at the top of f64's range, MUT_DROP_TILE leaves out the first tile pair,
     /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term, MUT_STALE_X takes the pair before's transform
-    /// of x whenever it has the same digits and length, MUT_NO_NTT forms it by the f64 FFT, MUT_NTT_TWIDDLE and
-    /// MUT_NTT_GARNER give the NTT a wrong twiddle and a wrong CRT step
+    /// of x whenever it has the same digits and length, MUT_NO_NTT by the f64 FFT, MUT_NTT_TWIDDLE and MUT_NTT_GARNER
+    /// give the NTT a wrong twiddle and a wrong CRT step; MUT_NO_NTT is a flag, alone or with another code
     pub mutate: u8,
 }
 
@@ -274,13 +274,13 @@ pub const MUT_NO_TILE: u8 = 10;
 /// `Cfg::mutate`: a pair takes the transform of the pair before's x when it has the same t and L, whatever block or
 /// tile of a its x is
 pub const MUT_STALE_X: u8 = 11;
-/// `Cfg::mutate`: a pair of more than 2^13 terms formed by the f64 FFT (tiles of 4096 terms per factor), the route
-/// before the NTT
-pub const MUT_NO_NTT: u8 = 12;
+/// `Cfg::mutate`, a flag that goes with any other code (or alone): pairs of more than 2^13 terms formed by the f64 FFT
+/// (tiles of 4096 terms per factor), the route before the NTT
+pub const MUT_NO_NTT: u8 = 0x80;
 /// `Cfg::mutate`: the NTT's forward twiddle table of the first prime wrong at one entry
-pub const MUT_NTT_TWIDDLE: u8 = 13;
+pub const MUT_NTT_TWIDDLE: u8 = 12;
 /// `Cfg::mutate`: the NTT's Garner step without its second term (the CRT's result is the residue mod the first prime)
-pub const MUT_NTT_GARNER: u8 = 14;
+pub const MUT_NTT_GARNER: u8 = 13;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -295,6 +295,11 @@ impl Default for Cfg {
 }
 
 impl Cfg {
+    /// the control of `mutate`, without the flag MUT_NO_NTT
+    fn code(&self) -> u8 {
+        self.mutate & !MUT_NO_NTT
+    }
+
     /// prec, or the expansion's 53 NP bits where it is 0
     fn prec_of<S: Simd, E: Expansion<S>>(&self) -> Cfg {
         Cfg {
@@ -475,7 +480,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
     ws.xkey = None;
     // the control MUT_DROP_PAIR: the first pair that would be convolved (as one pair or by tiles)
     let mut drop = None;
-    if cfg.mutate == MUT_DROP_PAIR {
+    if cfg.code() == MUT_DROP_PAIR {
         'find: for (ia, xa) in ba.iter().enumerate() {
             for (ib, xb) in bb.iter().enumerate() {
                 let o = xa.start + xb.start;
@@ -533,7 +538,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             // coefficient's integer is the one of the whole pair, and added in
             for (i0, j0, ta, tb) in tiles(la, lb, o, n, tile) {
                 st.tiles += 1;
-                if cfg.mutate == MUT_DROP_TILE && st.tiles == 1 {
+                if cfg.code() == MUT_DROP_TILE && st.tiles == 1 {
                     continue;
                 }
                 let (u, v) = (&x[i0..i0 + ta], &y[j0..j0 + tb]);
@@ -583,10 +588,10 @@ enum Route {
 /// at 2^13 terms and below are those of the f64 FFT alone), term by term where the digits do not fit.
 fn route(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Route {
     if tiled(la, lb) {
-        if cfg.mutate == MUT_NO_TILE {
+        if cfg.code() == MUT_NO_TILE {
             return Route::Direct;
         }
-        if cfg.mutate != MUT_NO_NTT {
+        if cfg.mutate & MUT_NO_NTT == 0 {
             if let Some(np) = ntt_plan(cfg, ha, hb, la, lb) {
                 return Route::Ntt(np);
             }
@@ -624,8 +629,8 @@ fn tiles(la: usize, lb: usize, o: usize, n: usize, tile: usize) -> impl Iterator
 fn direct<S: Simd, E: Expansion<S>>(x: &[E], y: &[E], o: usize, nout: usize, cfg: &Cfg, e2: i32, acc: &mut [E::Acc]) {
     // the pair's terms reach x.len() + y.len() - 1 outputs (both factors nonempty)
     let nout = nout.min(x.len() + y.len() - 1);
-    let prescale = (e2 != 0 && cfg.mutate == MUT_E2_PRESCALE) || (e2 == 0 && cfg.mutate == MUT_E2_SPLIT_ALWAYS);
-    let plain = e2 != 0 && cfg.mutate == MUT_E2_PLAIN;
+    let prescale = (e2 != 0 && cfg.code() == MUT_E2_PRESCALE) || (e2 == 0 && cfg.code() == MUT_E2_SPLIT_ALWAYS);
+    let plain = e2 != 0 && cfg.code() == MUT_E2_PLAIN;
     if e2 != 0 && !prescale && !plain {
         let ex = |v: &E| -> [i32; LN] { v.part(0).to_array().map(|p| if p == 0.0 { 0 } else { expo(p) }) };
         let (xe, ye): (Vec<_>, Vec<_>) = (x.iter().map(ex).collect(), y.iter().map(ex).collect());
@@ -1471,7 +1476,7 @@ fn pair<S: Simd, E: Expansion<S>>(
     // x's transform from the pair before when its x was the same (consecutive pairs of a block, or tiles of a tile of
     // a), the same digits and length
     let xkey = (x.as_ptr() as usize, x.len(), la, xa.start, xa.frame, t, l);
-    let stale = cfg.mutate == MUT_STALE_X && ws.xkey.is_some_and(|k| (k.5, k.6) == (t, l));
+    let stale = cfg.code() == MUT_STALE_X && ws.xkey.is_some_and(|k| (k.5, k.6) == (t, l));
     let xdone = ws.xkey == Some(xkey) || stale;
     st.reused += xdone as usize;
     if !xdone {
@@ -1487,7 +1492,7 @@ fn pair<S: Simd, E: Expansion<S>>(
             &mut ws.xs,
             &mut ws.dig,
             tb,
-            cfg.mutate,
+            cfg.code(),
         );
     }
     load(
@@ -1501,7 +1506,7 @@ fn pair<S: Simd, E: Expansion<S>>(
         &mut ws.ys,
         &mut ws.dig,
         tb,
-        cfg.mutate,
+        cfg.code(),
     );
     ws.vs.clear();
     ws.vs.resize(nq / 2 * l, c0());
@@ -1590,7 +1595,7 @@ fn pair<S: Simd, E: Expansion<S>>(
     ws.dl.resize(nd, [0.0; LN]);
     let (ir, r16) = (V8::splat(IR16), V8::splat(R16));
     // the control MUT_SLOPE: the outputs unscaled with the slope plus one
-    let ds = (cfg.mutate == MUT_SLOPE) as i32;
+    let ds = (cfg.code() == MUT_SLOPE) as i32;
     let mut pv = [[0.0f64; 8]; LN];
     for mi in 0..lc {
         let mut carry = V8::zero();
@@ -1615,7 +1620,7 @@ fn pair<S: Simd, E: Expansion<S>>(
         // the value does not (the digits' signs differ), so there the exact cut below
         let nc = nd.div_ceil(3);
         let top = e0.iter().copied().max().unwrap_or(0) + 48 * nc as i32;
-        if E::NP <= 4 && (top <= 960 || cfg.mutate == MUT_CHUNK_TOP) {
+        if E::NP <= 4 && (top <= 960 || cfg.code() == MUT_CHUNK_TOP) {
             // double- and quad-double: the integer in chunks of three digits, each exact in f64 (an integer below
             // 2^48), the top chunk first, each scaled by its weight 2^(48 c + e0) and added into the accumulator, which
             // rounds the sum to the expansion's precision (2^-(53 NP) of the value, about)
@@ -1740,13 +1745,13 @@ fn pair_ntt_in<S: Simd, E: Expansion<S>>(
     let sh = ntt::Shape { la, lb, t, q0, l };
     let nq = sh.nq();
     let ctl = ntt::Ctl {
-        bad_twiddle: cfg.mutate == MUT_NTT_TWIDDLE,
-        no_garner: cfg.mutate == MUT_NTT_GARNER,
+        bad_twiddle: cfg.code() == MUT_NTT_TWIDDLE,
+        no_garner: cfg.code() == MUT_NTT_GARNER,
     };
     // the weights' carry leaves at most 62 - b bits past the last weight: 3 more digits for b >= 21, 4 for b >= 16
     dg.resize(nq + 4, [0; LN]);
     // the control MUT_SLOPE: the outputs unscaled with the slope plus one
-    let ds = (cfg.mutate == MUT_SLOPE) as i32;
+    let ds = (cfg.code() == MUT_SLOPE) as i32;
     let half = 1i64 << (b - 1);
     // the chunks of dd and qd: as many digits as stay exact in f64
     let m = (52 / b) as usize;
@@ -1773,7 +1778,7 @@ fn pair_ntt_in<S: Simd, E: Expansion<S>>(
         // see `pair`: a chunk's weight 2^(m b c + e0) near the top of f64's range, else the exact cut below
         let nc = nd.div_ceil(m);
         let top = e0.iter().copied().max().unwrap_or(0) + m as i32 * b * nc as i32;
-        if E::NP <= 4 && (top <= 960 || cfg.mutate == MUT_CHUNK_TOP) {
+        if E::NP <= 4 && (top <= 960 || cfg.code() == MUT_CHUNK_TOP) {
             for c in (0..nc).rev() {
                 let q = m * c;
                 let v: [f64; LN] = std::array::from_fn(|ln| {
@@ -1785,8 +1790,7 @@ fn pair_ntt_in<S: Simd, E: Expansion<S>>(
                 if v.iter().all(|&u| u == 0.0) {
                     continue;
                 }
-                let ex: [i32; LN] =
-                    std::array::from_fn(|ln| (e0[ln] + m as i32 * b * c as i32).clamp(-2044, 2044));
+                let ex: [i32; LN] = std::array::from_fn(|ln| (e0[ln] + m as i32 * b * c as i32).clamp(-2044, 2044));
                 let (f1, f2) = pow2_split(&ex);
                 let mut parts = [V8::zero(); 4];
                 parts[0] = V8::from_array(v).mul(V8::from_array(f1)).mul(V8::from_array(f2));
