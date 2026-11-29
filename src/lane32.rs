@@ -42,7 +42,7 @@ impl Prime {
     pub fn new(p: u32) -> Prime {
         let mut d = 2u64;
         while d * d <= p as u64 {
-            assert!(p as u64 % d != 0, "{p} is not prime");
+            assert!(!(p as u64).is_multiple_of(d), "{p} is not prime");
             d += 1;
         }
         let mut inv = p;
@@ -55,9 +55,9 @@ impl Prime {
         let mut m = p as u64 - 1;
         let mut f = 2u64;
         while f * f <= m {
-            if m % f == 0 {
+            if m.is_multiple_of(f) {
                 qs.push(f);
-                while m % f == 0 {
+                while m.is_multiple_of(f) {
                     m /= f;
                 }
             }
