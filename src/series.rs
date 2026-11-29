@@ -519,7 +519,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             };
             if one {
                 match ntt_plan {
-                    Some(np) => pair_ntt(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, np, ws),
+                    Some(np) => pair_ntt(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, np),
                     None => {
                         if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws) {
                             st.fallback += 1;
@@ -551,7 +551,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 );
                 let (ot, nt) = (o + i0 + j0, n - o - i0 - j0);
                 match ntt_plan {
-                    Some(np) => pair_ntt(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, np, ws),
+                    Some(np) => pair_ntt(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, np),
                     None => {
                         if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws) {
                             st.fallback += 1;
@@ -1283,9 +1283,6 @@ struct Work<S: Simd> {
     xh: Vec<[V8<S>; 3]>,
     yh: Vec<[V8<S>; 2]>,
     cq: Vec<V8<S>>,
-    /// the NTT's slabs and a row's digits
-    nt: ntt::Scratch,
-    dg: Vec<[i64; LN]>,
 }
 
 impl<S: Simd> Work<S> {
@@ -1299,8 +1296,6 @@ impl<S: Simd> Work<S> {
             xh: Vec::new(),
             yh: Vec::new(),
             cq: Vec::new(),
-            nt: ntt::Scratch::default(),
-            dg: Vec::new(),
         }
     }
 }
@@ -1583,105 +1578,97 @@ fn pair<S: Simd, E: Expansion<S>>(
     true
 }
 
-/// A block's first `len` coefficients as t digits of b bits, in t slabs of `len` rows of i32.
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn ntt_load<S: Simd, E: Expansion<S>>(
-    a: &[E],
-    len: usize,
-    start: usize,
-    frame: &[i32; LN],
-    s: &[i32; LN],
-    np: &NttPlan,
-    d: &mut Vec<[i32; LN]>,
-    dig: &mut Vec<V8<S>>,
-) {
-    d.clear();
-    d.resize(np.t * len, [0; LN]);
-    dig.resize(np.t, V8::zero());
-    for (i, v) in a.iter().enumerate().take(len) {
-        // a zero lane is not scaled, as in `load`
-        let hi = v.part(0).to_array();
-        let k: [i32; LN] = std::array::from_fn(|ln| {
-            if hi[ln] == 0.0 {
-                0
-            } else {
-                s[ln] * (start + i) as i32 + np.w - frame[ln]
+/// The digits of a pair's two factors by the NTT's plan: t digits of b bits per coefficient.
+struct NttSource<'a, S: Simd, E: Expansion<S>> {
+    x: &'a [E],
+    y: &'a [E],
+    xa: &'a Block,
+    xb: &'a Block,
+    s: &'a [i32; LN],
+    np: &'a NttPlan,
+    _s: std::marker::PhantomData<fn() -> S>,
+}
+
+impl<S: Simd, E: Expansion<S>> ntt::Source for NttSource<'_, S, E> {
+    #[inline(always)]
+    fn digits(&self, which: usize, i0: usize, i1: usize, put: &mut dyn FnMut(usize, &[[i32; LN]])) {
+        let (a, blk) = if which == 0 {
+            (self.x, self.xa)
+        } else {
+            (self.y, self.xb)
+        };
+        let np = self.np;
+        let mut dig = vec![V8::<S>::zero(); np.t];
+        let mut row = vec![[0i32; LN]; np.t];
+        for (i, v) in a.iter().enumerate().take(i1).skip(i0) {
+            // a zero lane is not scaled, as in `load`
+            let hi = v.part(0).to_array();
+            let k: [i32; LN] = std::array::from_fn(|ln| {
+                if hi[ln] == 0.0 {
+                    0
+                } else {
+                    self.s[ln] * (blk.start + i) as i32 + np.w - blk.frame[ln]
+                }
+            });
+            digits_b(v, &k, np.t, &mut dig, np.b);
+            for (r, dr) in dig.iter().enumerate() {
+                let a = dr.to_array();
+                row[r] = std::array::from_fn(|ln| a[ln] as i32);
             }
-        });
-        digits_b(v, &k, np.t, dig, np.b);
-        for (r, dr) in dig.iter().enumerate().take(np.t) {
-            let a = dr.to_array();
-            d[r * len + i] = std::array::from_fn(|ln| a[ln] as i32);
+            put(i, &row);
         }
     }
 }
 
-/// One block pair by the NTT, as `pair` forms it with the weights exact: no check and no fallback.
-#[allow(clippy::too_many_arguments)]
-fn pair_ntt<S: Simd, E: Expansion<S>>(
-    x: &[E],
-    y: &[E],
-    xa: &Block,
-    xb: &Block,
-    s: &[i32; LN],
-    nout: usize,
+/// A pointer to the accumulators, of which each thread of a convolution takes only its own rows.
+struct AccPtr<A>(*mut A);
+
+// SAFETY: `ntt::conv` gives each output row to one thread.
+unsafe impl<A: Send> Send for AccPtr<A> {}
+unsafe impl<A: Send> Sync for AccPtr<A> {}
+
+/// A pair's output rows into the accumulators: the weights as digits, then the parts.
+struct NttSink<'a, S: Simd, E: Expansion<S>> {
+    acc: AccPtr<E::Acc>,
+    len: usize,
     o: usize,
-    cfg: &Cfg,
+    xa: &'a Block,
+    xb: &'a Block,
+    s: &'a [i32; LN],
+    np: &'a NttPlan,
+    nq: usize,
+    cfg: &'a Cfg,
     e2: i32,
-    acc: &mut [E::Acc],
-    st: &mut Stats,
-    np: &NttPlan,
-    ws: &mut Work<S>,
-) {
-    S::vectorize(
-        #[inline(always)]
-        || pair_ntt_in::<S, E>(x, y, xa, xb, s, nout, o, cfg, e2, acc, st, np, ws),
-    )
+    _s: std::marker::PhantomData<fn() -> S>,
 }
 
-#[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn pair_ntt_in<S: Simd, E: Expansion<S>>(
-    x: &[E],
-    y: &[E],
-    xa: &Block,
-    xb: &Block,
-    s: &[i32; LN],
-    nout: usize,
-    o: usize,
-    cfg: &Cfg,
-    e2: i32,
-    acc: &mut [E::Acc],
-    st: &mut Stats,
-    np: &NttPlan,
-    ws: &mut Work<S>,
-) {
-    let (la, lb) = (x.len().min(nout), y.len().min(nout));
-    let lc = (la + lb - 1).min(nout);
-    let l = (la + lb - 1).next_power_of_two();
-    debug_assert!(l <= 1 << ntt::LMAX_LOG2, "series: NTT pair of {} terms", la + lb - 1);
-    let NttPlan { t, w, b, q0 } = *np;
-    st.ntt += 1;
-    st.digits = st.digits.max(t);
-    let Work { nt, dig, dg, .. } = ws;
-    ntt_load::<S, E>(x, la, xa.start, &xa.frame, s, np, &mut nt.da, dig);
-    ntt_load::<S, E>(y, lb, xb.start, &xb.frame, s, np, &mut nt.db, dig);
-    let sh = ntt::Shape { la, lb, t, q0, l };
-    let nq = sh.nq();
-    let ctl = ntt::Ctl {
-        bad_twiddle: cfg.code() == MUT_NTT_TWIDDLE,
-        no_garner: cfg.code() == MUT_NTT_GARNER,
-    };
-    // the weights' carry leaves at most 62 - b bits past the last weight: 3 more digits for b >= 21, 4 for b >= 16
-    dg.resize(nq + 4, [0; LN]);
-    // the control MUT_SLOPE: the outputs unscaled with the slope plus one
-    let ds = (cfg.code() == MUT_SLOPE) as i32;
-    let half = 1i64 << (b - 1);
-    // the chunks of dd and qd: as many digits as stay exact in f64
-    let m = (52 / b) as usize;
-    let mut pv = [[0.0f64; 8]; LN];
-    ntt::conv::<S>(nt, &sh, ctl, lc, |mi, wq| {
+/// one thread's scratch for its rows: the digits of a row's weights and the parts of its lanes
+struct NttLocal {
+    dg: Vec<[i64; LN]>,
+    pv: [[f64; 8]; LN],
+}
+
+impl<S: Simd, E: Expansion<S>> ntt::Sink for NttSink<'_, S, E> {
+    type Local = NttLocal;
+
+    fn local(&self) -> NttLocal {
+        // the weights' carry leaves at most 62 - b bits past the last weight: 3 more digits for b >= 21, 4 for b >= 16
+        NttLocal {
+            dg: vec![[0; LN]; self.nq + 4],
+            pv: [[0.0; 8]; LN],
+        }
+    }
+
+    #[inline(always)]
+    fn row(&self, local: &mut NttLocal, mi: usize, wq: &[[i64; LN]]) {
+        let NttPlan { w, b, q0, .. } = *self.np;
+        let (nq, cfg) = (self.nq, self.cfg);
+        let NttLocal { dg, pv } = local;
+        // the control MUT_SLOPE: the outputs unscaled with the slope plus one
+        let ds = (cfg.code() == MUT_SLOPE) as i32;
+        let half = 1i64 << (b - 1);
+        // the chunks of dd and qd: as many digits as stay exact in f64
+        let m = (52 / b) as usize;
         // the weights as balanced digits of b bits, digit 0 of weight 2^(b q0)
         let mut carry = [0i64; LN];
         let mut nd = 0;
@@ -1696,7 +1683,11 @@ fn pair_ntt_in<S: Simd, E: Expansion<S>>(
             }
             nd += 1;
         }
-        let k = o + mi;
+        let k = self.o + mi;
+        assert!(k < self.len, "series: NTT output row past the accumulators");
+        // SAFETY: row k is this call's alone, and k is within the accumulators
+        let acc = unsafe { &mut *self.acc.0.add(k) };
+        let (xa, xb, s, e2) = (self.xa, self.xb, self.s, self.e2);
         let e0: [i32; LN] = std::array::from_fn(|ln| {
             xa.frame[ln] + xb.frame[ln] - 2 * w - (s[ln] + ds) * k as i32 + b * q0 as i32 + e2
         });
@@ -1719,7 +1710,7 @@ fn pair_ntt_in<S: Simd, E: Expansion<S>>(
                 let (f1, f2) = pow2_split(&ex);
                 let mut parts = [V8::zero(); 4];
                 parts[0] = V8::from_array(v).mul(V8::from_array(f1)).mul(V8::from_array(f2));
-                E::acc_parts(&mut acc[k], &parts[..E::NP]);
+                E::acc_parts(acc, &parts[..E::NP]);
             }
             return;
         }
@@ -1727,8 +1718,84 @@ fn pair_ntt_in<S: Simd, E: Expansion<S>>(
             parts_of_b(&dg[..nd], ln, b, e0[ln], &mut pl[..E::NP]);
         }
         let parts: [V8<S>; 8] = std::array::from_fn(|q| V8::from_array(std::array::from_fn(|ln| pv[ln][q])));
-        E::acc_parts(&mut acc[k], &parts[..E::NP]);
-    });
+        E::acc_parts(acc, &parts[..E::NP]);
+    }
+}
+
+/// One block pair by the NTT, as `pair` forms it with the weights exact: no check and no fallback.
+#[allow(clippy::too_many_arguments)]
+fn pair_ntt<S: Simd, E: Expansion<S>>(
+    x: &[E],
+    y: &[E],
+    xa: &Block,
+    xb: &Block,
+    s: &[i32; LN],
+    nout: usize,
+    o: usize,
+    cfg: &Cfg,
+    e2: i32,
+    acc: &mut [E::Acc],
+    st: &mut Stats,
+    np: &NttPlan,
+) {
+    S::vectorize(
+        #[inline(always)]
+        || pair_ntt_in::<S, E>(x, y, xa, xb, s, nout, o, cfg, e2, acc, st, np),
+    )
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn pair_ntt_in<S: Simd, E: Expansion<S>>(
+    x: &[E],
+    y: &[E],
+    xa: &Block,
+    xb: &Block,
+    s: &[i32; LN],
+    nout: usize,
+    o: usize,
+    cfg: &Cfg,
+    e2: i32,
+    acc: &mut [E::Acc],
+    st: &mut Stats,
+    np: &NttPlan,
+) {
+    let (la, lb) = (x.len().min(nout), y.len().min(nout));
+    let lc = (la + lb - 1).min(nout);
+    let l = (la + lb - 1).next_power_of_two();
+    debug_assert!(l <= 1 << ntt::LMAX_LOG2, "series: NTT pair of {} terms", la + lb - 1);
+    let NttPlan { t, q0, .. } = *np;
+    st.ntt += 1;
+    st.digits = st.digits.max(t);
+    let sh = ntt::Shape { la, lb, t, q0, l };
+    let ctl = ntt::Ctl {
+        bad_twiddle: cfg.code() == MUT_NTT_TWIDDLE,
+        no_garner: cfg.code() == MUT_NTT_GARNER,
+        ..ntt::Ctl::default()
+    };
+    let src = NttSource::<S, E> {
+        x,
+        y,
+        xa,
+        xb,
+        s,
+        np,
+        _s: std::marker::PhantomData,
+    };
+    let sink = NttSink::<S, E> {
+        acc: AccPtr(acc.as_mut_ptr()),
+        len: acc.len(),
+        o,
+        xa,
+        xb,
+        s,
+        np,
+        nq: sh.nq(),
+        cfg,
+        e2,
+        _s: std::marker::PhantomData,
+    };
+    ntt::conv::<S>(&sh, ctl, lc, rayon::current_num_threads(), &src, &sink);
 }
 
 /// `Lane::block_mul` of an expansion lane: every product x_i y_j with i + j < acc.len() into acc\[i + j\] by `mullow`
