@@ -33,8 +33,19 @@
 //! (2^-424 of it or less dropped), on double- and quad-double lanes as chunks of three digits (exact in f64), the top
 //! first, which the accumulator rounds to its precision.
 //!
-//! The bits do not depend on the backend: the transforms' operations are the lanes' own, so every backend computes the
-//! same values and rounds them to the same integers. They differ from the naive sums' bits by about the expansion's
+//! The NTT. A pair of more than 2^13 terms is convolved modulo two 32-bit primes instead (3 2^30 + 1 and
+//! 13 2^28 + 1, Montgomery arithmetic, `ntt`): the digits are balanced b-bit integers, b = 24 down to 16 by length and
+//! digit count so that the weights stay below 2^62, the weights are the exact convolution reduced modulo each prime
+//! (transforms of up to 2^17 rows), and Garner's step gives them back as centered 64-bit integers. They are exact
+//! with no check and no fallback, and the carry into the accumulators is the f64 route's with b-bit digits. A pair of
+//! more than 2^17 terms is cut into tiles of 2^16 terms of a factor, each convolved so. The plan bounds one tile's
+//! weights within the 64-bit range; the carry turns each tile's weights into expansion parts before they are added to
+//! the accumulators, so no integer holds a sum over tiles. Every pair of more than 2^13 terms takes this route when its
+//! digits fit (`MUT_NO_NTT` of [`Cfg::mutate`] forces the f64 FFT's tiles).
+//!
+//! The bits do not depend on the backend: the f64 transforms' operations are the lanes' own, so every backend computes
+//! the same values, and the NTT's are integer; the results are rounded to the exact integers. They differ from the
+//! naive sums' bits by about the expansion's
 //! rounding.
 //!
 //! J. van der Hoeven, "Making fast multiplication of polynomials numerically stable", preprint, Universite Paris-Sud
@@ -51,8 +62,8 @@
 //! are summed directly when the coefficient is read ([`Relaxed::sum`]), with whatever values the caller has then.
 //! To order n a product forms about 2n/s squares of side s for each of the O(log n) sides s >= s0, which cost
 //! O(n M(s) / s) each with M(s) the cost of an s-term product by `mullow`, and 2d direct terms per order: O(M(n) log n)
-//! and O(s0 n) in all, where `mullow`'s pairs are convolved (a pair of more than 8192 terms, s > 4096, by tiles of
-//! 4096 terms per factor, so a square of side s > 4096 costs O(s^2 / 4096), not O(M(s))). The squares' sums are held
+//! and O(s0 n) in all, where `mullow`'s pairs are convolved (a pair of more than 2^17 terms, s > 2^16, by tiles of
+//! 2^16 terms per factor, so a square of side s > 2^16 costs O(s^2 / 2^16), not O(M(s))). The squares' sums are held
 //! for the orders from the last released ([`Relaxed::release_below`]) to the furthest a square has reached, not for all
 //! n: about 0.6 n at most for a recurrence that reads each order as it goes.
 //! J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34, 479-542 (2002),
@@ -66,7 +77,6 @@ use crate::simd::Simd;
 use crate::v8::V8;
 use std::sync::OnceLock;
 
-#[allow(dead_code)]
 mod ntt;
 
 /// lanes of a vector
@@ -79,6 +89,13 @@ const IR16: f64 = 1.0 / 65536.0;
 const LMAX_LOG2: usize = 13;
 /// most terms of a factor in one convolution of a pair past the FFT tables: a tile pair has 2 TILE - 1 terms
 const TILE: usize = 1 << (LMAX_LOG2 - 1);
+/// most terms of a factor in one NTT: a tile pair has 2 NTT_TILE - 1 terms, a transform of 2^ntt::LMAX_LOG2 rows
+const NTT_TILE: usize = 1 << (ntt::LMAX_LOG2 - 1);
+/// the NTT digits' widest and narrowest width in bits (i32 digits; the weights stay below 2^62)
+const NTT_B_MAX: i32 = 24;
+const NTT_B_MIN: i32 = 16;
+/// limbs of the NTT's integers: 2 (958 + 2) + 16 bits, rounded up
+const NTT_NL: usize = 40;
 /// most digits per coefficient: W = 16 T_MAX - 2 = 958 bits keeps the scaled coefficient finite, and its scale
 /// 2^k (k <= W + 1074) within pow2_split's 2^2044; parts_of's limbs hold the 2 T_MAX + 2 digits of a product
 const T_MAX: usize = 60;
@@ -228,7 +245,8 @@ pub struct Cfg {
     /// convolution, MUT_SLOPE takes the output's scale from the slope plus one, MUT_CHUNK_TOP reads double- and
     /// quad-double outputs in chunks also at the top of f64's range, MUT_DROP_TILE leaves out the first tile pair,
     /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term, MUT_STALE_X takes the pair before's transform
-    /// of x whenever it has the same digits and length
+    /// of x whenever it has the same digits and length, MUT_NO_NTT forms it by the f64 FFT, MUT_NTT_TWIDDLE and
+    /// MUT_NTT_GARNER give the NTT a wrong twiddle and a wrong CRT step
     pub mutate: u8,
 }
 
@@ -256,6 +274,13 @@ pub const MUT_NO_TILE: u8 = 10;
 /// `Cfg::mutate`: a pair takes the transform of the pair before's x when it has the same t and L, whatever block or
 /// tile of a its x is
 pub const MUT_STALE_X: u8 = 11;
+/// `Cfg::mutate`: a pair of more than 2^13 terms formed by the f64 FFT (tiles of 4096 terms per factor), the route
+/// before the NTT
+pub const MUT_NO_NTT: u8 = 12;
+/// `Cfg::mutate`: the NTT's forward twiddle table of the first prime wrong at one entry
+pub const MUT_NTT_TWIDDLE: u8 = 13;
+/// `Cfg::mutate`: the NTT's Garner step without its second term (the CRT's result is the residue mod the first prime)
+pub const MUT_NTT_GARNER: u8 = 14;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -288,8 +313,11 @@ pub struct Stats {
     pub pairs: usize,
     /// of them, those formed term by term (too wide in digits: more than T_MAX of them)
     pub direct: usize,
-    /// the tile pairs convolved for pairs of more than 2^13 terms (4096 terms of a factor per tile)
+    /// the tile pairs convolved for pairs past the transform tables (more than 2^13 terms by the f64 FFT, 4096 terms of
+    /// a factor per tile; more than 2^17 by the NTT, 65536 terms)
     pub tiles: usize,
+    /// the pairs and tile pairs convolved by the NTT (pairs of more than 2^13 terms)
+    pub ntt: usize,
     /// of the pairs and tile pairs convolved, those that missed the 1/4 check and were then formed term by term
     pub fallback: usize,
     /// of the pairs and tile pairs convolved, those that took x's transform from the pair before (the same block or
@@ -311,6 +339,7 @@ impl Stats {
         self.pairs += o.pairs;
         self.direct += o.direct;
         self.tiles += o.tiles;
+        self.ntt += o.ntt;
         self.fallback += o.fallback;
         self.reused += o.reused;
         self.blocks = (self.blocks.0.max(o.blocks.0), self.blocks.1.max(o.blocks.1));
@@ -452,7 +481,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 let o = xa.start + xb.start;
                 if o < n {
                     let (la, lb) = ((xa.end - xa.start).min(n - o), (xb.end - xb.start).min(n - o));
-                    if plan(cfg, xa.spread, xb.spread, la, lb).is_some() {
+                    if !matches!(route(cfg, xa.spread, xb.spread, la, lb), Route::Direct) {
                         drop = Some((ia, ib));
                         break 'find;
                     }
@@ -469,8 +498,9 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             st.pairs += 1;
             let (x, y) = (&a[xa.start..xa.end], &b[xb.start..xb.end]);
             let (la, lb) = (x.len().min(n - o), y.len().min(n - o));
+            let rt = route(cfg, xa.spread, xb.spread, la, lb);
             // digits too wide for digits and parts_of: the pair term by term (`cost` prices the same)
-            if plan(cfg, xa.spread, xb.spread, la, lb).is_none() || (cfg.mutate == MUT_NO_TILE && tiled(la, lb)) {
+            if matches!(rt, Route::Direct) {
                 st.direct += 1;
                 direct(x, y, o, n - o, cfg, e2, acc);
                 continue;
@@ -478,16 +508,30 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             if drop == Some((ia, ib)) {
                 continue;
             }
-            if !tiled(la, lb) {
-                if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws) {
-                    st.fallback += 1;
-                    direct(x, y, o, n - o, cfg, e2, acc);
+            let (ntt_plan, tile) = match &rt {
+                Route::Ntt(np) => (Some(np), NTT_TILE),
+                _ => (None, TILE),
+            };
+            // one convolution when the pair fits the transform tables
+            let one = match ntt_plan {
+                Some(_) => !tiled_ntt(la, lb),
+                None => !tiled(la, lb),
+            };
+            if one {
+                match ntt_plan {
+                    Some(np) => pair_ntt(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, np, ws),
+                    None => {
+                        if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws) {
+                            st.fallback += 1;
+                            direct(x, y, o, n - o, cfg, e2, acc);
+                        }
+                    }
                 }
                 continue;
             }
-            // past the FFT tables: tile pairs, each convolved on its own with the pair's frames and spreads, so each
+            // past the tables: tile pairs, each convolved on its own with the pair's frames, spreads and digits, so each
             // coefficient's integer is the one of the whole pair, and added in
-            for (i0, j0, ta, tb) in tiles(la, lb, o, n) {
+            for (i0, j0, ta, tb) in tiles(la, lb, o, n, tile) {
                 st.tiles += 1;
                 if cfg.mutate == MUT_DROP_TILE && st.tiles == 1 {
                     continue;
@@ -506,12 +550,52 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                     },
                 );
                 let (ot, nt) = (o + i0 + j0, n - o - i0 - j0);
-                if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws) {
-                    st.fallback += 1;
-                    direct(u, v, ot, nt, cfg, e2, acc);
+                match ntt_plan {
+                    Some(np) => pair_ntt(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, np, ws),
+                    None => {
+                        if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws) {
+                            st.fallback += 1;
+                            direct(u, v, ot, nt, cfg, e2, acc);
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/// whether a pair of la and lb terms is past the NTT's tables (a transform of 2^17 rows)
+fn tiled_ntt(la: usize, lb: usize) -> bool {
+    la + lb - 1 > 1 << ntt::LMAX_LOG2
+}
+
+/// How a block pair is formed.
+enum Route {
+    /// term by term
+    Direct,
+    /// the f64 FFT (by tiles past 2^13 terms)
+    Float,
+    /// the NTT (by tiles past 2^17 terms), with the plan
+    Ntt(NttPlan),
+}
+
+/// The route of a pair of la x lb terms (cut to the outputs below n): the f64 FFT up to 2^13 terms, the NTT above (bits
+/// at 2^13 terms and below are those of the f64 FFT alone), term by term where the digits do not fit.
+fn route(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Route {
+    if tiled(la, lb) {
+        if cfg.mutate == MUT_NO_TILE {
+            return Route::Direct;
+        }
+        if cfg.mutate != MUT_NO_NTT {
+            if let Some(np) = ntt_plan(cfg, ha, hb, la, lb) {
+                return Route::Ntt(np);
+            }
+        }
+    }
+    if plan(cfg, ha, hb, la, lb).is_none() {
+        Route::Direct
+    } else {
+        Route::Float
     }
 }
 
@@ -522,13 +606,13 @@ fn tiled(la: usize, lb: usize) -> bool {
 }
 
 /// The tile pairs of a pair of la x lb terms with its first output at o: (i0, j0, ta, tb), the tile of ta terms of x
-/// from i0 times the tile of tb terms of y from j0, those of at most TILE terms per factor whose first output o + i0 + j0
-/// lies below n (tb and ta cut to the outputs below n).
-fn tiles(la: usize, lb: usize, o: usize, n: usize) -> impl Iterator<Item = (usize, usize, usize, usize)> {
-    (0..la).step_by(TILE).flat_map(move |i0| {
-        (0..lb).step_by(TILE).filter_map(move |j0| {
+/// from i0 times the tile of tb terms of y from j0, those of at most `tile` terms per factor whose first output
+/// o + i0 + j0 lies below n (tb and ta cut to the outputs below n).
+fn tiles(la: usize, lb: usize, o: usize, n: usize, tile: usize) -> impl Iterator<Item = (usize, usize, usize, usize)> {
+    (0..la).step_by(tile).flat_map(move |i0| {
+        (0..lb).step_by(tile).filter_map(move |j0| {
             let nt = n.checked_sub(o + i0 + j0).filter(|&v| v > 0)?;
-            Some((i0, j0, TILE.min(la - i0).min(nt), TILE.min(lb - j0).min(nt)))
+            Some((i0, j0, tile.min(la - i0).min(nt), tile.min(lb - j0).min(nt)))
         })
     })
 }
@@ -794,6 +878,37 @@ fn plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<Plan> {
     Some(Plan { t, w, q0, nq })
 }
 
+/// A pair's NTT digits: b bits each (the widest that keeps the weights below 2^62 in magnitude), t per coefficient,
+/// W = b t - 2 >= prec + spread + 5 bits as for `Plan`, and the weights q0..=2t-2 formed.
+#[derive(Clone, Copy, Debug)]
+struct NttPlan {
+    t: usize,
+    w: i32,
+    b: i32,
+    q0: usize,
+}
+
+/// The NTT's plan of a pair of la x lb terms (spreads ha and hb): the widest digits whose weights, at most t n 2^(2 b - 2)
+/// in magnitude for n terms of a factor in one transform (a tile's), fit the CRT's range 2^62, with W within the
+/// scale `digits` holds. q0 is `plan`'s with the digits' width: the weights below sum to under 2^-prec of the smallest
+/// term, over all the pair's terms. None where no width from NTT_B_MIN to NTT_B_MAX does.
+fn ntt_plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<NttPlan> {
+    let n = la.min(lb);
+    let tile = n.min(NTT_TILE);
+    (NTT_B_MIN..=NTT_B_MAX).rev().find_map(|b| {
+        // in i64, so that a precision near i32::MAX reaches the capacity check instead of overflowing
+        let need = cfg.prec as i64 + ha.max(hb) as i64 + 7;
+        let t = ((need + b as i64 - 1) / b as i64) as usize;
+        if t > (DB * T_MAX as i32 / b) as usize || t * tile > 1 << (64 - 2 * b) {
+            return None;
+        }
+        let w = b * t as i32 - 2;
+        let lg = ((t * n) as f64).log2().ceil() as i32;
+        let q0 = (((2 * w - ha - hb - 2 - cfg.prec - (b - 2) - lg) / b).max(0) as usize).min(2 * t - 2);
+        Some(NttPlan { t, w, b, q0 })
+    })
+}
+
 /// The estimated seconds of the block pairs reaching below n, per pair: 0.76 us per coefficient's digits (octo-double;
 /// in proportion to the parts), 6.5 ns per butterfly of a transform's slab (t forward slabs, nq / 2 inverse), 6.2 ns
 /// per digit product at each of the L/2 + 1 frequencies, and 1.1 us per output index (in proportion to the parts),
@@ -807,13 +922,22 @@ fn cost<S: Simd, E: Expansion<S>>(ba: &[Block], bb: &[Block], n: usize, cfg: &Cf
                 continue;
             }
             let (la, lb) = ((xa.end - xa.start).min(n - o), (xb.end - xb.start).min(n - o));
-            if plan(cfg, xa.spread, xb.spread, la, lb).is_none() {
-                c += E::PROD_S * (la * lb) as f64;
-            } else if !tiled(la, lb) {
-                c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, la, lb, n - o);
-            } else {
-                for (i0, j0, ta, tb) in tiles(la, lb, o, n) {
-                    c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, ta, tb, n - o - i0 - j0);
+            match route(cfg, xa.spread, xb.spread, la, lb) {
+                Route::Direct => c += E::PROD_S * (la * lb) as f64,
+                Route::Float if !tiled(la, lb) => c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, la, lb, n - o),
+                Route::Float => {
+                    for (i0, j0, ta, tb) in tiles(la, lb, o, n, TILE) {
+                        c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, ta, tb, n - o - i0 - j0);
+                    }
+                }
+                Route::Ntt(np) => {
+                    if !tiled_ntt(la, lb) {
+                        c += ntt_cost::<S, E>(&np, la, lb, n - o);
+                    } else {
+                        for (i0, j0, ta, tb) in tiles(la, lb, o, n, NTT_TILE) {
+                            c += ntt_cost::<S, E>(&np, ta, tb, n - o - i0 - j0);
+                        }
+                    }
                 }
             }
         }
@@ -836,6 +960,28 @@ fn pair_cost<S: Simd, E: Expansion<S>>(cfg: &Cfg, ha: i32, hb: i32, la: usize, l
         + 6.2e-9 * (l / 2 + 1) as f64 * prods as f64
         + 1.1e-6 * np * lc as f64
 }
+
+/// the estimated seconds of one NTT convolution of la x lb terms taking nout outputs: the digits per coefficient, a
+/// butterfly per row pair of each slab (2 t forward and nq inverse slabs, two primes), a digit product per frequency
+/// and weight (two primes), and the carry and parts per output index
+fn ntt_cost<S: Simd, E: Expansion<S>>(np: &NttPlan, la: usize, lb: usize, nout: usize) -> f64 {
+    let npf = E::NP as f64 / 8.0;
+    let (t, nq) = (np.t, 2 * np.t - 1 - np.q0);
+    let lc = (la + lb - 1).min(nout);
+    let l = (la + lb - 1).next_power_of_two();
+    let prods: usize = (np.q0..=2 * t - 2)
+        .map(|q| q.min(t - 1) - q.saturating_sub(t - 1) + 1)
+        .sum();
+    let bfly = (l / 2) as f64 * (l as f64).log2().max(1.0);
+    0.76e-6 * npf * (la + lb) as f64
+        + NTT_BFLY_S * (2 * t + nq) as f64 * bfly
+        + NTT_PROD_S * l as f64 * prods as f64
+        + 1.1e-6 * npf * lc as f64
+}
+
+/// the cost model's seconds per butterfly of a slab (both primes) and per digit product at a frequency (both primes)
+const NTT_BFLY_S: f64 = 6.0e-9;
+const NTT_PROD_S: f64 = 4.0e-9;
 
 /// 2^e for e in [-1022, 1023]
 #[inline(always)]
@@ -899,6 +1045,12 @@ fn rnd<S: Simd>(x: V8<S>) -> V8<S> {
 /// digit sums are then carried into balanced form. |x 2^k| must be below 2^(16 t - 1). Public for the tests.
 #[doc(hidden)]
 pub fn digits<S: Simd, E: Expansion<S>>(x: &E, k: &[i32; LN], t: usize, d: &mut [V8<S>]) {
+    digits_b(x, k, t, d, DB)
+}
+
+/// `digits` of b bits (|d| <= 2^(b-1), b <= 24 so that the digit sums stay exact), as the NTT forms them.
+#[inline(always)]
+fn digits_b<S: Simd, E: Expansion<S>>(x: &E, k: &[i32; LN], t: usize, d: &mut [V8<S>], b: i32) {
     let (f1, f2) = pow2_split(k);
     let (f1, f2) = (V8::from_array(f1), V8::from_array(f2));
     for dr in d.iter_mut().take(t) {
@@ -913,19 +1065,19 @@ pub fn digits<S: Simd, E: Expansion<S>>(x: &E, k: &[i32; LN], t: usize, d: &mut 
             continue;
         }
         let amin = -a.ge(one).sel(a, inf).neg().hmax();
-        let rhi = (((expo(amax) - 1).max(0) / DB) as usize).min(t - 1);
+        let rhi = (((expo(amax) - 1).max(0) / b) as usize).min(t - 1);
         let rlo = if amin.is_finite() {
-            ((expo(amin) - 54).max(0) / DB) as usize
+            ((expo(amin) - 54).max(0) / b) as usize
         } else {
             0
         };
         for r in (rlo.min(rhi)..=rhi).rev() {
-            let q = rnd(rem.mul(V8::splat(pow2(-DB * r as i32))));
+            let q = rnd(rem.mul(V8::splat(pow2(-b * r as i32))));
             d[r] = d[r].add(q);
-            rem = rem.sub(q.mul(V8::splat(pow2(DB * r as i32))));
+            rem = rem.sub(q.mul(V8::splat(pow2(b * r as i32))));
         }
     }
-    let (ir, r16) = (V8::splat(IR16), V8::splat(R16));
+    let (ir, r16) = (V8::splat(pow2(-b)), V8::splat(pow2(b)));
     let mut carry = V8::zero();
     for dr in d.iter_mut().take(t) {
         let v = dr.add(carry);
@@ -960,7 +1112,12 @@ fn parts_of(d: &[L8], ln: usize, e: i32, out: &mut [f64]) {
         *wl = v as u64;
         carry = v >> 64;
     }
-    let neg = carry < 0;
+    parts_from_limbs(&mut w, nl, carry < 0, e, out);
+}
+
+/// The integer of the nl little-endian limbs w (two's complement with the sign neg past them) times 2^e as out.len()
+/// parts, as `parts_of` cuts it.
+fn parts_from_limbs(w: &mut [u64], nl: usize, neg: bool, e: i32, out: &mut [f64]) {
     if neg {
         let mut c = true;
         for wl in w.iter_mut().take(nl) {
@@ -1000,6 +1157,26 @@ fn parts_of(d: &[L8], ln: usize, e: i32, out: &mut [f64]) {
             scalbn(sg * c as f64, ex)
         };
     }
+}
+
+/// `parts_of` of b-bit digits d\[q\]\[ln\] (|d| <= 2^23, as i64): the integer sum_q d\[q\]\[ln\] 2^(b q) times 2^e as
+/// out.len() parts.
+fn parts_of_b(d: &[[i64; LN]], ln: usize, b: i32, e: i32, out: &mut [f64]) {
+    let nl = (d.len() * b as usize).div_ceil(64) + 1;
+    assert!(nl <= NTT_NL, "parts_of_b: {} digits", d.len());
+    let mut sum = [0i128; NTT_NL];
+    for (q, dq) in d.iter().enumerate() {
+        let p = q * b as usize;
+        sum[p / 64] += (dq[ln] as i128) << (p % 64);
+    }
+    let mut w = [0u64; NTT_NL];
+    let mut carry: i128 = 0;
+    for (wl, sl) in w.iter_mut().zip(&sum).take(nl) {
+        let v = sl + carry;
+        *wl = v as u64;
+        carry = v >> 64;
+    }
+    parts_from_limbs(&mut w, nl, carry < 0, e, out);
 }
 
 /// FFT tables of length 2^m: twiddles exp(-2 pi i k / L), k < L/2, and the bit reversal
@@ -1130,6 +1307,9 @@ struct Work<S: Simd> {
     xh: Vec<[V8<S>; 3]>,
     yh: Vec<[V8<S>; 2]>,
     cq: Vec<V8<S>>,
+    /// the NTT's slabs and a row's digits
+    nt: ntt::Scratch,
+    dg: Vec<[i64; LN]>,
 }
 
 impl<S: Simd> Work<S> {
@@ -1144,6 +1324,8 @@ impl<S: Simd> Work<S> {
             xh: Vec::new(),
             yh: Vec::new(),
             cq: Vec::new(),
+            nt: ntt::Scratch::default(),
+            dg: Vec::new(),
         }
     }
 }
@@ -1469,6 +1651,155 @@ fn pair<S: Simd, E: Expansion<S>>(
         E::acc_parts(&mut acc[k], &parts[..E::NP]);
     }
     true
+}
+
+/// A block's first `len` coefficients as t digits of b bits, in t slabs of `len` rows of i32.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn ntt_load<S: Simd, E: Expansion<S>>(
+    a: &[E],
+    len: usize,
+    start: usize,
+    frame: &[i32; LN],
+    s: &[i32; LN],
+    np: &NttPlan,
+    d: &mut Vec<[i32; LN]>,
+    dig: &mut Vec<V8<S>>,
+) {
+    d.clear();
+    d.resize(np.t * len, [0; LN]);
+    dig.resize(np.t, V8::zero());
+    for (i, v) in a.iter().enumerate().take(len) {
+        // a zero lane is not scaled, as in `load`
+        let hi = v.part(0).to_array();
+        let k: [i32; LN] = std::array::from_fn(|ln| {
+            if hi[ln] == 0.0 {
+                0
+            } else {
+                s[ln] * (start + i) as i32 + np.w - frame[ln]
+            }
+        });
+        digits_b(v, &k, np.t, dig, np.b);
+        for (r, dr) in dig.iter().enumerate().take(np.t) {
+            let a = dr.to_array();
+            d[r * len + i] = std::array::from_fn(|ln| a[ln] as i32);
+        }
+    }
+}
+
+/// One block pair by the NTT, as `pair` forms it with the weights exact: no check and no fallback.
+#[allow(clippy::too_many_arguments)]
+fn pair_ntt<S: Simd, E: Expansion<S>>(
+    x: &[E],
+    y: &[E],
+    xa: &Block,
+    xb: &Block,
+    s: &[i32; LN],
+    nout: usize,
+    o: usize,
+    cfg: &Cfg,
+    e2: i32,
+    acc: &mut [E::Acc],
+    st: &mut Stats,
+    np: &NttPlan,
+    ws: &mut Work<S>,
+) {
+    S::vectorize(
+        #[inline(always)]
+        || pair_ntt_in::<S, E>(x, y, xa, xb, s, nout, o, cfg, e2, acc, st, np, ws),
+    )
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn pair_ntt_in<S: Simd, E: Expansion<S>>(
+    x: &[E],
+    y: &[E],
+    xa: &Block,
+    xb: &Block,
+    s: &[i32; LN],
+    nout: usize,
+    o: usize,
+    cfg: &Cfg,
+    e2: i32,
+    acc: &mut [E::Acc],
+    st: &mut Stats,
+    np: &NttPlan,
+    ws: &mut Work<S>,
+) {
+    let (la, lb) = (x.len().min(nout), y.len().min(nout));
+    let lc = (la + lb - 1).min(nout);
+    let l = (la + lb - 1).next_power_of_two();
+    debug_assert!(l <= 1 << ntt::LMAX_LOG2, "series: NTT pair of {} terms", la + lb - 1);
+    let NttPlan { t, w, b, q0 } = *np;
+    st.ntt += 1;
+    st.digits = st.digits.max(t);
+    let Work { nt, dig, dg, .. } = ws;
+    ntt_load::<S, E>(x, la, xa.start, &xa.frame, s, np, &mut nt.da, dig);
+    ntt_load::<S, E>(y, lb, xb.start, &xb.frame, s, np, &mut nt.db, dig);
+    let sh = ntt::Shape { la, lb, t, q0, l };
+    let nq = sh.nq();
+    let ctl = ntt::Ctl {
+        bad_twiddle: cfg.mutate == MUT_NTT_TWIDDLE,
+        no_garner: cfg.mutate == MUT_NTT_GARNER,
+    };
+    // the weights' carry leaves at most 62 - b bits past the last weight: 3 more digits for b >= 21, 4 for b >= 16
+    dg.resize(nq + 4, [0; LN]);
+    // the control MUT_SLOPE: the outputs unscaled with the slope plus one
+    let ds = (cfg.mutate == MUT_SLOPE) as i32;
+    let half = 1i64 << (b - 1);
+    // the chunks of dd and qd: as many digits as stay exact in f64
+    let m = (52 / b) as usize;
+    let mut pv = [[0.0f64; 8]; LN];
+    ntt::conv::<S>(nt, &sh, ctl, lc, |mi, wq| {
+        // the weights as balanced digits of b bits, digit 0 of weight 2^(b q0)
+        let mut carry = [0i64; LN];
+        let mut nd = 0;
+        while nd < nq || carry.iter().any(|&c| c != 0) {
+            assert!(nd < dg.len(), "series: digits past the top");
+            let row = &mut dg[nd];
+            for ln in 0..LN {
+                let v = carry[ln] + if nd < nq { wq[nd][ln] } else { 0 };
+                let hi = (v + half) >> b;
+                row[ln] = v - (hi << b);
+                carry[ln] = hi;
+            }
+            nd += 1;
+        }
+        let k = o + mi;
+        let e0: [i32; LN] = std::array::from_fn(|ln| {
+            xa.frame[ln] + xb.frame[ln] - 2 * w - (s[ln] + ds) * k as i32 + b * q0 as i32 + e2
+        });
+        // see `pair`: a chunk's weight 2^(m b c + e0) near the top of f64's range, else the exact cut below
+        let nc = nd.div_ceil(m);
+        let top = e0.iter().copied().max().unwrap_or(0) + m as i32 * b * nc as i32;
+        if E::NP <= 4 && (top <= 960 || cfg.mutate == MUT_CHUNK_TOP) {
+            for c in (0..nc).rev() {
+                let q = m * c;
+                let v: [f64; LN] = std::array::from_fn(|ln| {
+                    (0..m)
+                        .filter(|j| q + j < nd)
+                        .map(|j| dg[q + j][ln] << (b as usize * j))
+                        .sum::<i64>() as f64
+                });
+                if v.iter().all(|&u| u == 0.0) {
+                    continue;
+                }
+                let ex: [i32; LN] =
+                    std::array::from_fn(|ln| (e0[ln] + m as i32 * b * c as i32).clamp(-2044, 2044));
+                let (f1, f2) = pow2_split(&ex);
+                let mut parts = [V8::zero(); 4];
+                parts[0] = V8::from_array(v).mul(V8::from_array(f1)).mul(V8::from_array(f2));
+                E::acc_parts(&mut acc[k], &parts[..E::NP]);
+            }
+            return;
+        }
+        for (ln, pl) in pv.iter_mut().enumerate() {
+            parts_of_b(&dg[..nd], ln, b, e0[ln], &mut pl[..E::NP]);
+        }
+        let parts: [V8<S>; 8] = std::array::from_fn(|q| V8::from_array(std::array::from_fn(|ln| pv[ln][q])));
+        E::acc_parts(&mut acc[k], &parts[..E::NP]);
+    });
 }
 
 /// `Lane::block_mul` of an expansion lane: every product x_i y_j with i + j < acc.len() into acc\[i + j\] by `mullow`
@@ -1843,7 +2174,7 @@ mod tile_tests {
                 }
                 for o in [0, 1, 4097] {
                     for n in [o + 1, o + 4097, o + 8192, o + 11535, o + la + lb - 1, o + 40000] {
-                        let tl: Vec<_> = tiles(la, lb, o, n).collect();
+                        let tl: Vec<_> = tiles(la, lb, o, n, TILE).collect();
                         assert!(covers(la, lb, o, n, &tl), "{la} x {lb} at {o} to {n}");
                         // a tile pair is within the FFT tables, its first output and its extent below n
                         for &(i0, j0, ta, tb) in &tl {
@@ -1860,12 +2191,16 @@ mod tile_tests {
         assert!(checked > 100 && dropped == checked);
     }
 
-    /// The model prices a pair past the tables as its tile pairs' convolutions, not term by term: for the pair of
+    /// The model prices a pair past the f64 tables as its tile pairs' convolutions, not term by term: for the pair of
     /// the D 50000 square (8192 x 8192) the sum of `pair_cost` over `tiles`, a small part of the term-by-term cost;
     /// and a pair too wide in digits at `PROD_S` per product (the control)
     #[test]
     fn cost_prices_tiles_as_convolutions() {
-        let cfg = Cfg::default().prec_of::<Native, OV>();
+        let cfg = Cfg {
+            mutate: MUT_NO_NTT,
+            ..Cfg::default()
+        }
+        .prec_of::<Native, OV>();
         let blk = |len: usize, spread: i32| Block {
             start: 0,
             end: len,
@@ -1875,7 +2210,7 @@ mod tile_tests {
         let (ba, bb) = ([blk(8192, 32)], [blk(8192, 32)]);
         let n = 16383;
         let c = cost::<Native, OV>(&ba, &bb, n, &cfg);
-        let sum: f64 = tiles(8192, 8192, 0, n)
+        let sum: f64 = tiles(8192, 8192, 0, n, TILE)
             .map(|(i0, j0, ta, tb)| pair_cost::<Native, OV>(&cfg, 32, 32, ta, tb, n - i0 - j0))
             .sum();
         assert_eq!(c, sum);
@@ -1886,5 +2221,50 @@ mod tile_tests {
         let cw = cost::<Native, OV>(&wide, &wide, n, &cfg);
         assert!(plan(&cfg, 2000, 2000, 8192, 8192).is_none());
         assert_eq!(cw, direct);
+    }
+
+    /// A precision past every width's capacity gives no plan, and the digit count does not overflow on the way (a
+    /// checked build panics there); the control: the default precision gives one
+    #[test]
+    fn ntt_plan_rejects_a_huge_precision() {
+        let cfg = Cfg::default().prec_of::<Native, OV>();
+        assert!(ntt_plan(&cfg, 0, 0, 4097, 4097).is_some());
+        let huge = Cfg {
+            prec: i32::MAX - 23,
+            ..cfg
+        };
+        assert!(ntt_plan(&huge, 0, 0, 4097, 4097).is_none());
+    }
+
+    /// The same pair by the NTT is one transform of 2^14 rows priced by `ntt_cost`, below the f64 tiles' price; one
+    /// of 2^18 terms is tiled in tiles of 2^16 terms (the pair's last tile pairs reach below n only in part), and a
+    /// pair too wide for both the term-by-term price (the control)
+    #[test]
+    fn cost_prices_ntt_pairs() {
+        let cfg = Cfg::default().prec_of::<Native, OV>();
+        let blk = |len: usize, spread: i32| Block {
+            start: 0,
+            end: len,
+            frame: [0; LN],
+            spread,
+        };
+        let n = 16383;
+        let c = cost::<Native, OV>(&[blk(8192, 32)], &[blk(8192, 32)], n, &cfg);
+        let np = ntt_plan(&cfg, 32, 32, 8192, 8192).expect("an NTT plan");
+        assert_eq!(c, ntt_cost::<Native, OV>(&np, 8192, 8192, n));
+        let flt = Cfg {
+            mutate: MUT_NO_NTT,
+            ..cfg
+        };
+        assert!(c < cost::<Native, OV>(&[blk(8192, 32)], &[blk(8192, 32)], n, &flt));
+        let (la, n2) = (1usize << 17, 1usize << 18);
+        let big = cost::<Native, OV>(&[blk(la, 32)], &[blk(la, 32)], n2, &cfg);
+        let np = ntt_plan(&cfg, 32, 32, la, la).expect("an NTT plan");
+        let sum: f64 = tiles(la, la, 0, n2, NTT_TILE)
+            .map(|(i0, j0, ta, tb)| ntt_cost::<Native, OV>(&np, ta, tb, n2 - i0 - j0))
+            .sum();
+        assert_eq!(big, sum);
+        assert!(tiled_ntt(la, la));
+        assert!(!tiled_ntt(NTT_TILE + 1, NTT_TILE));
     }
 }

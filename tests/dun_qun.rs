@@ -196,9 +196,9 @@ type Proj<'a, V> = &'a dyn Fn(&(V, Vec<V>)) -> V;
 
 /// `Lane::block_mul` on its own, added into accumulators that already hold a sum: the N-tangent lane's sums, finished,
 /// are the one-tangent lane's, for each tangent, at sizes that take the naive, the split and the FFT products, and
-/// at 4097 x 4097 terms of one exponent range, whose pair past the FFT tables `mullow` convolves by tiles.
+/// at 4097 x 4097 terms of one exponent range, whose pair past the FFT tables `mullow` convolves by the NTT.
 /// Control: tangent k against the one-tangent sums of tangent k + 1 (mod N) differs at every size. `mullow` on the
-/// factors of each of the lane's three products reports tile pairs exactly at the size that is past the tables,
+/// factors of each of the lane's three products reports NTT or tile pairs exactly at the size that is past the tables,
 /// none at the 1100 x 1100 terms below it.
 fn block_case<V, W, U>(name: &str, seed: u64)
 where
@@ -228,18 +228,19 @@ where
         for k in 0..N {
             let part = |f: Proj<V>, g: Proj<V>| {
                 let (a, b): (Vec<V>, Vec<V>) = (xs.iter().map(f).collect(), ys.iter().map(g).collect());
-                mullow(&a, &b, n, &Cfg::default(), &mut vec![V::acc_zero(); n]).tiles
+                let st = mullow(&a, &b, n, &Cfg::default(), &mut vec![V::acc_zero(); n]);
+                st.tiles + st.ntt
             };
             tiles[0] += part(&|p| p.0, &|p| p.0);
             tiles[1] += part(&|p| p.0, &|p| p.1[k]);
             tiles[2] += part(&|p| p.1[k], &|p| p.0);
         }
-        println!("{name} block_mul {lx} x {ly} to {n}: tile pairs of the three products {tiles:?}");
+        println!("{name} block_mul {lx} x {ly} to {n}: NTT or tile pairs of the three products {tiles:?}");
         for t in tiles {
             assert_eq!(
                 t > 0,
                 tiled,
-                "{name} block_mul {lx} x {ly} to {n}: {tiles:?} tile pairs"
+                "{name} block_mul {lx} x {ly} to {n}: {tiles:?} NTT or tile pairs"
             );
         }
         let got: Vec<W> = {
