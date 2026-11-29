@@ -336,18 +336,26 @@ mod tests {
                 ..Scratch::default()
             };
             let nq = sh.nq();
-            let mut out = vec![[0i64; 8]; sh.lc() * nq];
-            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| {
-                out[k * nq..(k + 1) * nq].copy_from_slice(w)
-            });
-            let mut bad = 0;
             // a transform of many digits costs la t^2 per output by the definition: fewer random outputs
             let extra = if sh.t > 8 { 2 } else { 24 };
-            for k in sample(&mut rng, &sh, extra) {
+            let ks = sample(&mut rng, &sh, extra);
+            // only the sampled rows are kept (all rows of 2^16 terms and 64 weights would take 512 MiB)
+            let mut keep = ks.clone();
+            keep.sort_unstable();
+            keep.dedup();
+            let mut rows = vec![[0i64; 8]; keep.len() * nq];
+            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| {
+                if let Ok(i) = keep.binary_search(&k) {
+                    rows[i * nq..(i + 1) * nq].copy_from_slice(w);
+                }
+            });
+            let mut bad = 0;
+            for k in ks {
+                let i = keep.binary_search(&k).unwrap();
                 let want = reference(&sc.da, &sc.db, &sh, k);
                 for (qi, w) in want.iter().enumerate() {
                     for ln in 0..8 {
-                        bad += (out[k * sh.nq() + qi][ln] as i128 != w[ln]) as usize;
+                        bad += (rows[i * nq + qi][ln] as i128 != w[ln]) as usize;
                     }
                 }
             }
