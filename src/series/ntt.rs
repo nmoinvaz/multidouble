@@ -327,10 +327,14 @@ mod tests {
         fn run<S: Simd>(self) -> usize {
             let sh = self.sh;
             let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (sh.l as u64) << 8 ^ sh.t as u64);
-            let mut sc = Scratch::default();
-            sc.da = digits(&mut rng, sh.la, sh.t, self.b, self.worst);
+            let da = digits(&mut rng, sh.la, sh.t, self.b, self.worst);
             // worst case: the same sign everywhere, so the weights reach their bound
-            sc.db = digits(&mut rng, sh.lb, sh.t, self.b, self.worst);
+            let db = digits(&mut rng, sh.lb, sh.t, self.b, self.worst);
+            let mut sc = Scratch {
+                da,
+                db,
+                ..Scratch::default()
+            };
             let nq = sh.nq();
             let mut out = vec![[0i64; 8]; sh.lc() * nq];
             conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| {
