@@ -592,7 +592,8 @@ fn split(dig: &[V8], len: usize, t: usize, ds: &mut Vec<[i32; 8]>) {
     for i in 0..len {
         for r in 0..t {
             let a = dig[i * t + r].to_array();
-            ds[r * len + i] = std::array::from_fn(|ln| a[ln] as i32);
+            // the digits are integers below 2^31: adding 1.5 2^52 leaves them in the low mantissa bits
+            ds[r * len + i] = std::array::from_fn(|ln| (a[ln] + 6755399441055744.0).to_bits() as u32 as i32);
         }
     }
 }
@@ -603,7 +604,7 @@ fn load(ds: &[[i32; 8]], len: usize, t: usize, l: usize, xs: &mut Vec<R>, pr: &P
     xs.resize(t * l, [0; 8]);
     for (slab, d) in xs.chunks_exact_mut(l).zip(ds.chunks_exact(len)) {
         for (x, d) in slab.iter_mut().zip(d) {
-            *x = std::array::from_fn(|ln| (d[ln] as u32).wrapping_add(if d[ln] < 0 { pr.p } else { 0 }));
+            *x = std::array::from_fn(|ln| (d[ln] as u32).wrapping_add(((d[ln] >> 31) as u32) & pr.p));
         }
         ntt_dif(slab, tw, pr, len);
     }
