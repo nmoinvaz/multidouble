@@ -94,39 +94,194 @@ fn redc(t: u64, p: u32, pinv: u32) -> u32 {
     }
 }
 
-#[inline(always)]
-fn mulw(a: &R, w: u32, p: u32, pinv: u32) -> R {
-    std::array::from_fn(|l| redc(a[l] as u64 * w as u64, p, pinv))
+/// A Montgomery constant: w 2^32 mod p and w 2^32 p^-1 mod 2^32, so the low half of a product's reduction multiplier
+/// is one 32-bit product a (w pinv).
+pub type Mw = [u32; 2];
+
+pub fn mont(w: u64, pr: &Prime) -> Mw {
+    let wm = ((w << 32) % pr.p as u64) as u32;
+    [wm, wm.wrapping_mul(pr.pinv)]
 }
 
-#[inline(always)]
-fn add(a: &R, b: &R, p: u32) -> R {
-    std::array::from_fn(|l| {
-        let (s, c) = a[l].overflowing_add(b[l]);
-        if c || s >= p {
-            s.wrapping_sub(p)
-        } else {
-            s
-        }
-    })
+/// The row operations on 8 lanes of u32 residues in [0, p): the portable form, which the compiler may vectorize, and
+/// NEON and AVX2 forms (the latter when the build enables avx2).
+#[cfg(not(any(target_arch = "aarch64", all(target_arch = "x86_64", target_feature = "avx2"))))]
+pub mod lane {
+    use super::{Mw, R};
+
+    #[inline(always)]
+    pub fn mulw(a: &R, w: Mw, p: u32) -> R {
+        std::array::from_fn(|l| {
+            let t = a[l] as u64 * w[0] as u64;
+            let m = a[l].wrapping_mul(w[1]);
+            let (r, borrow) = ((t >> 32) as u32).overflowing_sub(((m as u64 * p as u64) >> 32) as u32);
+            if borrow {
+                r.wrapping_add(p)
+            } else {
+                r
+            }
+        })
+    }
+
+    #[inline(always)]
+    pub fn add(a: &R, b: &R, p: u32) -> R {
+        std::array::from_fn(|l| {
+            let (s, c) = a[l].overflowing_add(b[l]);
+            if c || s >= p {
+                s.wrapping_sub(p)
+            } else {
+                s
+            }
+        })
+    }
+
+    #[inline(always)]
+    pub fn sub(a: &R, b: &R, p: u32) -> R {
+        std::array::from_fn(|l| {
+            let (d, c) = a[l].overflowing_sub(b[l]);
+            if c {
+                d.wrapping_add(p)
+            } else {
+                d
+            }
+        })
+    }
 }
 
-#[inline(always)]
-fn sub(a: &R, b: &R, p: u32) -> R {
-    std::array::from_fn(|l| {
-        let (d, c) = a[l].overflowing_sub(b[l]);
-        if c {
-            d.wrapping_add(p)
-        } else {
-            d
+#[cfg(target_arch = "aarch64")]
+pub mod lane {
+    use super::{Mw, R};
+    use core::arch::aarch64::*;
+
+    #[inline(always)]
+    unsafe fn mul4(a: uint32x4_t, w: uint32x4_t, wq: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
+        let tl = vmull_u32(vget_low_u32(a), vget_low_u32(w));
+        let th = vmull_high_u32(a, w);
+        let hi = vuzp2q_u32(vreinterpretq_u32_u64(tl), vreinterpretq_u32_u64(th));
+        let m = vmulq_u32(a, wq);
+        let ml = vmull_u32(vget_low_u32(m), vget_low_u32(p));
+        let mh = vmull_high_u32(m, p);
+        let mhi = vuzp2q_u32(vreinterpretq_u32_u64(ml), vreinterpretq_u32_u64(mh));
+        vaddq_u32(vsubq_u32(hi, mhi), vandq_u32(vcltq_u32(hi, mhi), p))
+    }
+
+    #[inline(always)]
+    unsafe fn sub4(a: uint32x4_t, b: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
+        vaddq_u32(vsubq_u32(a, b), vandq_u32(vcltq_u32(a, b), p))
+    }
+
+    #[inline(always)]
+    unsafe fn add4(a: uint32x4_t, b: uint32x4_t, p: uint32x4_t) -> uint32x4_t {
+        // a + b mod p = a - (p - b) mod p
+        sub4(a, vsubq_u32(p, b), p)
+    }
+
+    #[inline(always)]
+    unsafe fn ld(a: &R) -> (uint32x4_t, uint32x4_t) {
+        (vld1q_u32(a.as_ptr()), vld1q_u32(a.as_ptr().add(4)))
+    }
+
+    #[inline(always)]
+    unsafe fn st(x: uint32x4_t, y: uint32x4_t) -> R {
+        let mut r = [0u32; 8];
+        vst1q_u32(r.as_mut_ptr(), x);
+        vst1q_u32(r.as_mut_ptr().add(4), y);
+        r
+    }
+
+    #[inline(always)]
+    pub fn mulw(a: &R, w: Mw, p: u32) -> R {
+        unsafe {
+            let (x, y) = ld(a);
+            let (wv, wq, pv) = (vdupq_n_u32(w[0]), vdupq_n_u32(w[1]), vdupq_n_u32(p));
+            st(mul4(x, wv, wq, pv), mul4(y, wv, wq, pv))
         }
-    })
+    }
+
+    #[inline(always)]
+    pub fn add(a: &R, b: &R, p: u32) -> R {
+        unsafe {
+            let ((x, y), (u, v), pv) = (ld(a), ld(b), vdupq_n_u32(p));
+            st(add4(x, u, pv), add4(y, v, pv))
+        }
+    }
+
+    #[inline(always)]
+    pub fn sub(a: &R, b: &R, p: u32) -> R {
+        unsafe {
+            let ((x, y), (u, v), pv) = (ld(a), ld(b), vdupq_n_u32(p));
+            st(sub4(x, u, pv), sub4(y, v, pv))
+        }
+    }
 }
+
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+pub mod lane {
+    use super::{Mw, R};
+    use core::arch::x86_64::*;
+
+    #[inline(always)]
+    unsafe fn mul8(a: __m256i, w: __m256i, wq: __m256i, p: __m256i) -> __m256i {
+        let te = _mm256_mul_epu32(a, w);
+        let to = _mm256_mul_epu32(_mm256_srli_epi64(a, 32), w);
+        let hi = _mm256_blend_epi32(_mm256_srli_epi64(te, 32), to, 0xAA);
+        let m = _mm256_mullo_epi32(a, wq);
+        let me = _mm256_mul_epu32(m, p);
+        let mo = _mm256_mul_epu32(_mm256_srli_epi64(m, 32), p);
+        let mhi = _mm256_blend_epi32(_mm256_srli_epi64(me, 32), mo, 0xAA);
+        sub8(hi, mhi, p)
+    }
+
+    #[inline(always)]
+    unsafe fn sub8(a: __m256i, b: __m256i, p: __m256i) -> __m256i {
+        let ge = _mm256_cmpeq_epi32(_mm256_max_epu32(a, b), a);
+        _mm256_add_epi32(_mm256_sub_epi32(a, b), _mm256_andnot_si256(ge, p))
+    }
+
+    #[inline(always)]
+    unsafe fn ld(a: &R) -> __m256i {
+        _mm256_loadu_si256(a.as_ptr() as *const __m256i)
+    }
+
+    #[inline(always)]
+    unsafe fn st(x: __m256i) -> R {
+        let mut r = [0u32; 8];
+        _mm256_storeu_si256(r.as_mut_ptr() as *mut __m256i, x);
+        r
+    }
+
+    #[inline(always)]
+    pub fn mulw(a: &R, w: Mw, p: u32) -> R {
+        unsafe {
+            st(mul8(
+                ld(a),
+                _mm256_set1_epi32(w[0] as i32),
+                _mm256_set1_epi32(w[1] as i32),
+                _mm256_set1_epi32(p as i32),
+            ))
+        }
+    }
+
+    #[inline(always)]
+    pub fn add(a: &R, b: &R, p: u32) -> R {
+        unsafe {
+            let pv = _mm256_set1_epi32(p as i32);
+            st(sub8(ld(a), _mm256_sub_epi32(pv, ld(b)), pv))
+        }
+    }
+
+    #[inline(always)]
+    pub fn sub(a: &R, b: &R, p: u32) -> R {
+        unsafe { st(sub8(ld(a), ld(b), _mm256_set1_epi32(p as i32))) }
+    }
+}
+
+use lane::{add, mulw, sub};
 
 /// the twiddles w^k, k < L/2, in Montgomery form, of a primitive L-th root w, and of its inverse
 pub struct Tw {
-    pub f: Vec<u32>,
-    pub i: Vec<u32>,
+    pub f: Vec<Mw>,
+    pub i: Vec<Mw>,
 }
 
 fn twiddles(pi: usize, m: usize) -> &'static Tw {
@@ -136,11 +291,11 @@ fn twiddles(pi: usize, m: usize) -> &'static Tw {
         let (p, l) = (pr.p as u64, 1u64 << m);
         let w = pow_mod(pr.g as u64, (p - 1) / l, p);
         let wi = pow_mod(w, l - 1, p);
-        let table = |w: u64| -> Vec<u32> {
+        let table = |w: u64| -> Vec<Mw> {
             let mut v = Vec::with_capacity(l as usize / 2);
             let mut x = 1u64;
             for _ in 0..l / 2 {
-                v.push(((x << 32) % p) as u32);
+                v.push(mont(x, &pr));
                 x = x * w % p;
             }
             v
@@ -153,8 +308,8 @@ fn twiddles(pi: usize, m: usize) -> &'static Tw {
 }
 
 /// forward DIF NTT of one slab of L rows (rows nz.. zero on input), output in bit-reversed order
-fn ntt_dif(x: &mut [R], tw: &[u32], pr: &Prime, nz: usize) {
-    let (p, pinv) = (pr.p, pr.pinv);
+fn ntt_dif(x: &mut [R], tw: &[Mw], pr: &Prime, nz: usize) {
+    let p = pr.p;
     let l = x.len();
     let mut h = l / 2;
     let mut first = true;
@@ -168,11 +323,11 @@ fn ntt_dif(x: &mut [R], tw: &[u32], pr: &Prime, nz: usize) {
                     if g + k >= nz {
                         continue;
                     }
-                    *b = mulw(a, w, p, pinv);
+                    *b = mulw(a, w, p);
                 } else {
                     let (u, v) = (*a, *b);
                     *a = add(&u, &v, p);
-                    *b = mulw(&sub(&u, &v, p), w, p, pinv);
+                    *b = mulw(&sub(&u, &v, p), w, p);
                 }
             }
         }
@@ -182,8 +337,8 @@ fn ntt_dif(x: &mut [R], tw: &[u32], pr: &Prime, nz: usize) {
 }
 
 /// inverse DIT NTT (unnormalized) of one slab, bit-reversed rows to natural rows
-fn ntt_dit(x: &mut [R], twi: &[u32], pr: &Prime) {
-    let (p, pinv) = (pr.p, pr.pinv);
+fn ntt_dit(x: &mut [R], twi: &[Mw], pr: &Prime) {
+    let p = pr.p;
     let l = x.len();
     let mut h = 1;
     while h < l {
@@ -191,7 +346,7 @@ fn ntt_dit(x: &mut [R], twi: &[u32], pr: &Prime) {
         for g in (0..l).step_by(2 * h) {
             let (lo, hi) = x[g..g + 2 * h].split_at_mut(h);
             for (k, (a, b)) in lo.iter_mut().zip(hi.iter_mut()).enumerate() {
-                let t = mulw(b, twi[k * step], p, pinv);
+                let t = mulw(b, twi[k * step], p);
                 let u = *a;
                 *a = add(&u, &t, p);
                 *b = sub(&u, &t, p);
@@ -202,7 +357,7 @@ fn ntt_dit(x: &mut [R], twi: &[u32], pr: &Prime) {
 }
 
 /// a block's digits [i t + r] as t slabs of L rows of residues, each slab transformed
-fn load(dig: &[V8], len: usize, t: usize, l: usize, xs: &mut Vec<R>, pr: &Prime, tw: &[u32]) {
+fn load(dig: &[V8], len: usize, t: usize, l: usize, xs: &mut Vec<R>, pr: &Prime, tw: &[Mw]) {
     xs.clear();
     xs.resize(t * l, [0; 8]);
     let p = pr.p as i64;
@@ -375,9 +530,9 @@ impl Engine for Ntt32 {
             }
             // the inverse's scale: the sums carry 2^-32, the transform L: times 2^32 / L, one redc by 2^64 / L
             let linv = pow_mod(l as u64, pr.p as u64 - 2, pr.p as u64);
-            let cs = (((linv as u128) << 64) % pr.p as u128) as u32;
+            let cs = mont((linv << 32) % pr.p as u64, &pr);
             for row in self.vs.iter_mut() {
-                *row = mulw(row, cs, pr.p, pr.pinv);
+                *row = mulw(row, cs, pr.p);
             }
             std::mem::swap(&mut self.res[pi], &mut self.vs);
             let t3 = cpu();

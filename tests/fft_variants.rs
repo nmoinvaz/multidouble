@@ -168,3 +168,33 @@ fn crt_range() {
         assert_eq!(ntt32::crt_test(&x, &pr) as i128, v);
     }
 }
+
+/// the row operations against u128 arithmetic at the edges of [0, p) and random values, and a control that a wrong row
+/// is seen
+#[test]
+fn lane_ops() {
+    for pi in 0..3 {
+        let pr = ntt32::Prime::new(ntt32::PRIMES[pi]);
+        let p = pr.p as u64;
+        let edge = [0u32, 1, 2, pr.p / 2, pr.p / 2 + 1, pr.p - 2, pr.p - 1, 1 << 31];
+        let mut rng = Rng(77);
+        let mut vals: Vec<u32> = edge.iter().map(|&v| v % pr.p).collect();
+        vals.extend((0..64).map(|_| (rng.next() % p) as u32));
+        let check = |got: &[u32; 8], want: &[u64; 8]| got.iter().zip(want).all(|(&g, &w)| g as u64 == w);
+        for &x in &vals {
+            let a: [u32; 8] = std::array::from_fn(|l| vals[(l * 7 + x as usize) % vals.len()]);
+            let b: [u32; 8] = std::array::from_fn(|l| vals[(l * 5 + 3) % vals.len()]);
+            let w = ntt32::mont(x as u64, &pr);
+            let sum: [u64; 8] = std::array::from_fn(|l| (a[l] as u64 + b[l] as u64) % p);
+            let dif: [u64; 8] = std::array::from_fn(|l| (a[l] as u64 + p - b[l] as u64) % p);
+            // mulw by mont(x) is a x mod p
+            let prd: [u64; 8] = std::array::from_fn(|l| a[l] as u64 * x as u64 % p);
+            assert!(check(&ntt32::lane::add(&a, &b, pr.p), &sum), "add p {p}");
+            assert!(check(&ntt32::lane::sub(&a, &b, pr.p), &dif), "sub p {p}");
+            assert!(check(&ntt32::lane::mulw(&a, w, pr.p), &prd), "mulw p {p}");
+            let mut bad = ntt32::lane::mulw(&a, w, pr.p);
+            bad[3] = bad[3].wrapping_add(1);
+            assert!(!check(&bad, &prd), "control");
+        }
+    }
+}
