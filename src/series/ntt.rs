@@ -333,7 +333,9 @@ mod tests {
             sc.db = digits(&mut rng, sh.lb, sh.t, self.b, self.worst);
             let nq = sh.nq();
             let mut out = vec![[0i64; 8]; sh.lc() * nq];
-            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| out[k * nq..(k + 1) * nq].copy_from_slice(w));
+            conv::<S>(&mut sc, &sh, self.ctl, sh.lc(), |k, w| {
+                out[k * nq..(k + 1) * nq].copy_from_slice(w)
+            });
             let mut bad = 0;
             for k in sample(&mut rng, &sh) {
                 let want = reference(&sc.da, &sc.db, &sh, k);
