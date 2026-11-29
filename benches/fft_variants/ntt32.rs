@@ -817,5 +817,33 @@ pub fn micro(m: usize) {
         ntt_dit(&mut x, &tw.i, &pr);
     }
     eprintln!("dit: {:.2} ns/butterfly", (cpu() - t0) * 1e9 / n as f64 / bf);
-    std::hint::black_box(&x);
+    // the forward stage's other parts at t = 7 slabs of l / 2 digits: the conversion and the residues
+    let (t, la) = (7usize, l / 2);
+    let dig: Vec<V8> = (0..la * t)
+        .map(|_| {
+            V8::from_array(std::array::from_fn(|_| {
+                ((rng.next() % (1 << 24)) as i64 - (1 << 23)) as f64
+            }))
+        })
+        .collect();
+    let (mut ds, mut xs) = (Vec::new(), Vec::new());
+    let t0 = cpu();
+    for _ in 0..n / 4 {
+        split(&dig, la, t, &mut ds);
+    }
+    let sp = (cpu() - t0) * 1e9 / (n / 4) as f64;
+    let t0 = cpu();
+    for _ in 0..n / 4 {
+        load(&ds, la, t, l, &mut xs, &pr, &tw.f);
+    }
+    let ld = (cpu() - t0) * 1e9 / (n / 4) as f64;
+    let t0 = cpu();
+    for _ in 0..n / 4 {
+        for slab in xs.chunks_exact_mut(l) {
+            ntt_dif(slab, &tw.f, &pr, la);
+        }
+    }
+    let tr = (cpu() - t0) * 1e9 / (n / 4) as f64;
+    eprintln!("split {sp:.0} ns, load {ld:.0} ns (transforms alone {tr:.0} ns), t = {t}, per operand and prime");
+    std::hint::black_box((&x, &xs));
 }
