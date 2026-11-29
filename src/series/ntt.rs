@@ -86,7 +86,7 @@ pub(super) struct Scratch {
 }
 
 /// One forward butterfly stage of half-width h.
-#[inline(always)]
+#[inline]
 fn dif_stage<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, h: usize) {
     let step = x.len() / (2 * h);
     for g in x.chunks_exact_mut(2 * h) {
@@ -100,7 +100,7 @@ fn dif_stage<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, h: usize) {
 }
 
 /// Forward DIF NTT of one slab of L rows (rows nz.. zero on input), output in bit-reversed order.
-#[inline(always)]
+#[inline]
 fn ntt_dif<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, nz: usize) {
     let l = x.len();
     // the first stage: b = a w where the partner row is zero, nothing where both are
@@ -125,7 +125,7 @@ fn ntt_dif<S: Simd>(x: &mut [R], tw: &[Mw], p: u32, nz: usize) {
 }
 
 /// Inverse DIT NTT (unnormalized) of one slab, bit-reversed rows to natural rows.
-#[inline(always)]
+#[inline]
 fn ntt_dit<S: Simd>(x: &mut [R], twi: &[Mw], p: u32) {
     let l = x.len();
     let mut h = 1;
@@ -145,7 +145,7 @@ fn ntt_dit<S: Simd>(x: &mut [R], twi: &[Mw], p: u32) {
 }
 
 /// The slabs' residues mod p (rows len.. zero), each transformed.
-#[inline(always)]
+#[inline]
 fn load<S: Simd>(ds: &[[i32; 8]], len: usize, t: usize, l: usize, xs: &mut Vec<R>, p: u32, tw: &[Mw]) {
     xs.clear();
     xs.resize(t * l, [0; 8]);
@@ -158,7 +158,7 @@ fn load<S: Simd>(ds: &[[i32; 8]], len: usize, t: usize, l: usize, xs: &mut Vec<R
 }
 
 /// The weights' spectra: vs[(q - q0) L + f] = sum_(r + r' = q) X_r\[f\] Y_r'\[f\] 2^-32, all frequencies.
-#[inline(always)]
+#[inline]
 fn pointwise<S: Simd>(xs: &[R], ys: &[R], vs: &mut Vec<R>, sh: &Shape, k: &Dot) {
     let (t, q0, l) = (sh.t, sh.q0, sh.l);
     vs.clear();
@@ -190,7 +190,7 @@ pub(super) struct Ctl {
 /// The weights C_q\[k\] = sum_(r + r' = q) sum_(i + j = k) a_r\[i\] b_r'\[j\] for q = q0..=2t-2 as centered integers, row
 /// by row: `emit(k, w)` for k < rows, w\[q - q0\] the weights of output row k. The digits sc.da and sc.db are t slabs of
 /// la and lb rows, the integers of at most 2^(b-1) in magnitude with t min(la, lb) 2^(2b-2) <= 2^62.
-#[inline(always)]
+#[inline]
 pub(super) fn conv<S: Simd>(
     sc: &mut Scratch,
     sh: &Shape,
@@ -323,7 +323,7 @@ mod tests {
 
     impl Kernel for Mismatches {
         type Output = usize;
-        #[inline(always)]
+        #[inline]
         fn run<S: Simd>(self) -> usize {
             let sh = self.sh;
             let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (sh.l as u64) << 8 ^ sh.t as u64);

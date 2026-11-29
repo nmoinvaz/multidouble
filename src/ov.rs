@@ -33,35 +33,35 @@ pub struct OV<S: Simd> {
 
 impl<S: Simd> Limb for V8<S> {
     type M = M8<S>;
-    #[inline(always)]
+    #[inline]
     fn zero() -> Self {
         V8::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn splat(x: f64) -> Self {
         V8::splat(x)
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, o: Self) -> Self {
         V8::add(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn sub(self, o: Self) -> Self {
         V8::sub(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, o: Self) -> Self {
         V8::mul(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn div(self, o: Self) -> Self {
         V8::div(self, o)
     }
-    #[inline(always)]
+    #[inline]
     fn fma(self, b: Self, c: Self) -> Self {
         V8::fma(self, b, c)
     }
-    #[inline(always)]
+    #[inline]
     fn fms(self, b: Self, c: Self) -> Self {
         if mutate::on(mutate::OV_FMA_PLAIN) && S::NAME == Native::NAME {
             V8::sub(V8::mul(self, b), c)
@@ -69,34 +69,34 @@ impl<S: Simd> Limb for V8<S> {
             V8::fms(self, b, c)
         }
     }
-    #[inline(always)]
+    #[inline]
     fn neg(self) -> Self {
         V8::neg(self)
     }
-    #[inline(always)]
+    #[inline]
     fn sqrt(self) -> Self {
         V8::sqrt(self)
     }
-    #[inline(always)]
+    #[inline]
     fn pow2_floor(self) -> Self {
         V8::pow2_floor(self)
     }
-    #[inline(always)]
+    #[inline]
     fn is_zero(self) -> M8<S> {
         self.eq(V8::zero())
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: M8<S>, t: Self, f: Self) -> Self {
         m.sel(t, f)
     }
-    #[inline(always)]
+    #[inline]
     fn renorm<const N: usize>(c: [Self; N]) -> [Self; 8] {
         S::outline(
-            #[inline(always)]
+            #[inline]
             || renorm_lanes(c),
         )
     }
-    #[inline(always)]
+    #[inline]
     fn outline<T>(f: impl FnOnce() -> T) -> T {
         S::outline(f)
     }
@@ -104,7 +104,7 @@ impl<S: Simd> Limb for V8<S> {
 
 /// The renormalization of N parts to eight on all lanes, bitwise `od::renorm_scalar` per lane (see the module doc):
 /// the slot index k held as f64, each emitted value stored where k equals the slot.
-#[inline(always)]
+#[inline]
 fn renorm_lanes<S: Simd, const N: usize>(c: [V8<S>; N]) -> [V8<S>; 8] {
     let z = V8::<S>::zero();
     let one = V8::splat(1.0);
@@ -152,7 +152,7 @@ fn renorm_lanes<S: Simd, const N: usize>(c: [V8<S>; N]) -> [V8<S>; 8] {
 
 impl<S: Simd> OV<S> {
     /// 0 on every lane
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         OV { c: [V8::zero(); 8] }
     }
@@ -163,7 +163,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn new(c: [V8<S>; 8]) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 use crate::any_order::mutate;
                 if mutate::on(mutate::AS_GIVEN) {
@@ -203,7 +203,7 @@ impl<S: Simd> OV<S> {
         )
     }
     /// x on every lane
-    #[inline(always)]
+    #[inline]
     pub fn splat(x: OD) -> Self {
         let mut c = [V8::zero(); 8];
         for k in 0..8 {
@@ -212,29 +212,29 @@ impl<S: Simd> OV<S> {
         OV { c }
     }
     /// x on every lane, exactly
-    #[inline(always)]
+    #[inline]
     pub fn splat_f(x: f64) -> Self {
         OV::splat(OD::from_f64(x))
     }
     /// x on every lane, exactly
-    #[inline(always)]
+    #[inline]
     pub fn splat_dd(x: DD) -> Self {
         OV::splat(OD::from_dd(x))
     }
     /// x on every lane, exactly
-    #[inline(always)]
+    #[inline]
     pub fn splat_qd(x: QD) -> Self {
         OV::splat(OD::from_qd(x))
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_v8(x: V8<S>) -> Self {
         let mut c = [V8::zero(); 8];
         c[0] = x;
         OV { c }
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_dv(x: DV<S>) -> Self {
         let mut c = [V8::zero(); 8];
         c[0] = x.hi;
@@ -242,20 +242,20 @@ impl<S: Simd> OV<S> {
         OV { c }
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_qv(x: QV<S>) -> Self {
         let mut c = [V8::zero(); 8];
         c[..4].copy_from_slice(&x.c);
         OV { c }
     }
     /// double-double, to about 2^-106 relative (as `OD::to_dd`)
-    #[inline(always)]
+    #[inline]
     pub fn to_dv(self) -> DV<S> {
         let (hi, lo) = alg::to_dd(&self.c);
         DV { hi, lo }
     }
     /// quad-double, to about 2^-212 relative (as `OD::to_qd`)
-    #[inline(always)]
+    #[inline]
     pub fn to_qv(self) -> QV<S> {
         let [a, b, c, d] = alg::to_qd_parts(&self.c);
         QV {
@@ -263,14 +263,14 @@ impl<S: Simd> OV<S> {
         }
     }
     /// nearest f64 (as `OD::to_f64`: a zero tail leaves the leading part as it is, so a zero keeps its sign)
-    #[inline(always)]
+    #[inline]
     pub fn to_v8(self) -> V8<S> {
         let (h, t) = alg::to_f64_parts(&self.c);
         t.eq(V8::zero()).sel(h, h.add(t))
     }
     /// from the eight parts' arrays (8 values each), the parts as they are: largest first, as the arithmetic returns
     /// them (`new` takes them in any order)
-    #[inline(always)]
+    #[inline]
     pub fn load(c: [&[f64]; 8]) -> Self {
         let mut v = [V8::zero(); 8];
         for k in 0..8 {
@@ -279,14 +279,14 @@ impl<S: Simd> OV<S> {
         OV { c: v }
     }
     /// into the eight parts' arrays (8 values each)
-    #[inline(always)]
+    #[inline]
     pub fn store(self, c: [&mut [f64]; 8]) {
         for (v, s) in self.c.iter().zip(c) {
             v.store(s);
         }
     }
     /// lane j = x\[j\]
-    #[inline(always)]
+    #[inline]
     pub fn from_lanes(x: &[OD; 8]) -> Self {
         let mut a = [[0.0f64; 8]; 8];
         for (j, o) in x.iter().enumerate() {
@@ -301,7 +301,7 @@ impl<S: Simd> OV<S> {
         OV { c }
     }
     /// lane j as a scalar octo-double
-    #[inline(always)]
+    #[inline]
     pub fn lane(self, j: usize) -> OD {
         let mut x = [0.0; 8];
         for k in 0..8 {
@@ -320,14 +320,14 @@ impl<S: Simd> OV<S> {
         })
     }
     /// all lanes = lane j
-    #[inline(always)]
+    #[inline]
     pub fn bcast(self, j: usize) -> Self {
         OV {
             c: self.c.map(|v| v.bcast(j)),
         }
     }
     /// |leading part|
-    #[inline(always)]
+    #[inline]
     pub fn abs_hi(self) -> V8<S> {
         self.c[0].abs()
     }
@@ -335,7 +335,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn abs(self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let neg = V8::zero().gt(self.c[0]);
                 let n = -self;
@@ -346,7 +346,7 @@ impl<S: Simd> OV<S> {
         )
     }
     /// times a power of two b (`dd::is_pwr2`): every part scaled, exact barring overflow and underflow
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2(self, b: f64) -> Self {
         debug_assert!(crate::dd::is_pwr2(b), "mul_pwr2: {b} is not a power of two");
         OV {
@@ -357,7 +357,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn add_v(self, b: V8<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::add_f(&self.c, b),
             },
@@ -372,7 +372,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn mul_v(self, b: V8<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::mul_f(&self.c, b),
             },
@@ -387,7 +387,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn add_dv(self, b: DV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::add_dd(&self.c, b.hi, b.lo),
             },
@@ -397,7 +397,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn mul_dv(self, b: DV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::mul_dd(&self.c, b.hi, b.lo),
             },
@@ -407,7 +407,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn sloppy_mul(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::sloppy_mul(&self.c, &b.c),
             },
@@ -418,12 +418,12 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn div_by(self, b: Self, r: Divisor<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::div(
                     &self.c,
                     &b.c,
-                    #[inline(always)]
+                    #[inline]
                     |x: V8<S>| x.div_by(r),
                 ),
             },
@@ -438,7 +438,7 @@ impl<S: Simd> OV<S> {
     #[inline]
     pub fn sqrt(self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let w = |c: &[V8<S>; 8]| OV { c: *c };
                 OV {
@@ -453,7 +453,7 @@ impl<S: Simd> OV<S> {
         )
     }
     /// per lane self < o, lexicographic on the parts (as `OD`'s `PartialOrd`)
-    #[inline(always)]
+    #[inline]
     pub fn lt(self, o: Self) -> M8<S> {
         let mut r = self.c[7].gt(self.c[7]); // all false
         let mut eq = self.c[0].eq(self.c[0]).or(self.c[0].ne(self.c[0])); // all true
@@ -464,12 +464,12 @@ impl<S: Simd> OV<S> {
         r
     }
     /// per lane self > o
-    #[inline(always)]
+    #[inline]
     pub fn gt(self, o: Self) -> M8<S> {
         o.lt(self)
     }
     /// per lane every part equal (so -0 equals +0, and a NaN part is unequal)
-    #[inline(always)]
+    #[inline]
     pub fn eq(self, o: Self) -> M8<S> {
         let mut eq = self.c[0].eq(o.c[0]);
         for k in 1..8 {
@@ -478,12 +478,12 @@ impl<S: Simd> OV<S> {
         eq
     }
     /// per lane self <= o (no part NaN)
-    #[inline(always)]
+    #[inline]
     pub fn le(self, o: Self) -> M8<S> {
         self.lt(o).or(self.eq(o))
     }
     /// per lane self >= o (no part NaN)
-    #[inline(always)]
+    #[inline]
     pub fn ge(self, o: Self) -> M8<S> {
         o.le(self)
     }
@@ -492,7 +492,7 @@ impl<S: Simd> OV<S> {
 impl<S: Simd> Neg for OV<S> {
     type Output = Self;
     /// as `OD`'s: the leading part's sign bit flipped, the lower seven as -x + 0 (a zero lower part is +0)
-    #[inline(always)]
+    #[inline]
     fn neg(self) -> Self {
         OV { c: alg::neg(&self.c) }
     }
@@ -504,7 +504,7 @@ impl<S: Simd> Add for OV<S> {
     #[inline]
     fn add(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::add(&self.c, &b.c),
             },
@@ -527,7 +527,7 @@ impl<S: Simd> Mul for OV<S> {
     #[inline]
     fn mul(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::mul(&self.c, &b.c),
             },
@@ -541,7 +541,7 @@ impl<S: Simd> Div for OV<S> {
     #[inline]
     fn div(self, b: Self) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || OV {
                 c: alg::div(&self.c, &b.c, |x: V8<S>| x.div(b.c[0])),
             },
@@ -558,7 +558,7 @@ pub struct ODotAcc<S: Simd> {
 
 impl<S: Simd> ODotAcc<S> {
     /// the empty sum on every lane
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         ODotAcc { s: [V8::zero(); 9] }
     }
@@ -566,7 +566,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add_prod(self, a: OV<S>, b: OV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let t = alg::expand(&a.c, &b.c);
                 let mut s = self.s;
@@ -581,7 +581,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add_prod_mut(&mut self, a: &OV<S>, b: &OV<S>) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let t = alg::expand(&a.c, &b.c);
                 alg::acc_levels(&mut self.s, &t);
@@ -592,7 +592,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add_prod_dv(self, a: OV<S>, b: DV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let t = alg::expand_dd(&a.c, b.hi, b.lo);
                 let mut s = self.s;
@@ -606,7 +606,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add_prod_sloppy(self, a: OV<S>, b: OV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let t = alg::expand_sloppy(&a.c, &b.c);
                 let mut s = self.s;
@@ -619,7 +619,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add_prod_dv_mut(&mut self, a: &OV<S>, b: &DV<S>) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let t = alg::expand_dd(&a.c, b.hi, b.lo);
                 alg::acc_levels(&mut self.s, &t);
@@ -630,7 +630,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add_prod_sloppy_mut(&mut self, a: &OV<S>, b: &OV<S>) {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let t = alg::expand_sloppy(&a.c, &b.c);
                 alg::acc_levels(&mut self.s, &t);
@@ -641,7 +641,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn add(self, a: OV<S>) -> Self {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = self.s;
                 alg::acc_levels(&mut s, &a.c);
@@ -653,7 +653,7 @@ impl<S: Simd> ODotAcc<S> {
     #[inline]
     pub fn finish(self) -> OV<S> {
         S::vectorize(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut r = OV::from_v8(self.s[0]);
                 for l in 1..9 {
@@ -688,73 +688,73 @@ impl<S: Simd> crate::dual::Lane for OV<S> {
     dd_param!();
     const TANGENT: bool = false;
     const VAL_OD: bool = true;
-    #[inline(always)]
+    #[inline]
     fn zero() -> Self {
         OV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn cst(c: DV<S>) -> Self {
         OV::from_dv(c)
     }
-    #[inline(always)]
+    #[inline]
     fn mulc(self, c: DV<S>) -> Self {
         self.mul_dv(c)
     }
-    #[inline(always)]
+    #[inline]
     fn mulf(self, s: f64) -> Self {
         self.mul_f(s)
     }
-    #[inline(always)]
+    #[inline]
     fn mul_pwr2(self, s: f64) -> Self {
         OV::mul_pwr2(self, s)
     }
-    #[inline(always)]
+    #[inline]
     fn addc(self, c: DV<S>) -> Self {
         self.add_dv(c)
     }
-    #[inline(always)]
+    #[inline]
     fn bcast(self, j: usize) -> Self {
         OV::bcast(self, j)
     }
-    #[inline(always)]
+    #[inline]
     fn val(self) -> DV<S> {
         self.to_dv()
     }
-    #[inline(always)]
+    #[inline]
     fn tan(self) -> DV<S> {
         DV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn from_vt(v: DV<S>, _t: DV<S>) -> Self {
         OV::from_dv(v)
     }
-    #[inline(always)]
+    #[inline]
     fn acc0() -> ODotAcc<S> {
         ODotAcc::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn acc(a: ODotAcc<S>, x: Self, y: Self) -> ODotAcc<S> {
         a.add_prod(x, y)
     }
     /// `acc` in place (`ODotAcc::add_prod_mut`)
-    #[inline(always)]
+    #[inline]
     fn acc_mut(a: &mut ODotAcc<S>, x: &Self, y: &Self) {
         a.add_prod_mut(x, y);
     }
-    #[inline(always)]
+    #[inline]
     fn accc(a: ODotAcc<S>, x: Self, c: DV<S>) -> ODotAcc<S> {
         a.add_prod_dv(x, c)
     }
-    #[inline(always)]
+    #[inline]
     fn acc1(a: ODotAcc<S>, x: Self) -> ODotAcc<S> {
         a.add(x)
     }
-    #[inline(always)]
+    #[inline]
     fn fin(a: ODotAcc<S>) -> Self {
         a.finish()
     }
     /// the value rounded to quad-double (k = 0), zero past it
-    #[inline(always)]
+    #[inline]
     fn coef_qd(self, k: usize) -> QV<S> {
         if k == 0 {
             self.to_qv()
@@ -763,7 +763,7 @@ impl<S: Simd> crate::dual::Lane for OV<S> {
         }
     }
     /// the value itself (k = 0), zero past it
-    #[inline(always)]
+    #[inline]
     fn coef_od(self, k: usize) -> OV<S> {
         if k == 0 {
             self
@@ -789,7 +789,7 @@ struct AxpyParts<'a> {
 impl Kernel for AxpyParts<'_> {
     type Output = ();
     /// the lanes, then the scalar tail
-    #[inline(always)]
+    #[inline]
     fn run<S: Simd>(self) {
         let n = self.y[0].len();
         let full = n / 8 * 8;

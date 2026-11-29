@@ -128,14 +128,14 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[inline]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[inline]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -171,62 +171,62 @@ pub(crate) trait Limb: Copy {
     fn sel(m: Self::M, t: Self, f: Self) -> Self;
     /// the renormalization of N >= 8 parts to eight (the scalar one branches on zero errors, the lanes' masks them)
     fn renorm<const N: usize>(c: [Self; N]) -> [Self; 8];
-    /// f, an `#[inline(always)]` closure, run as a function of its own on the lane backends that need no target
+    /// f, an `#[inline]` closure, run as a function of its own on the lane backends that need no target
     /// features (`Simd::outline`) and inlined elsewhere: the steps of the operations below
     fn outline<T>(f: impl FnOnce() -> T) -> T;
 }
 
 impl Limb for f64 {
     type M = bool;
-    #[inline(always)]
+    #[inline]
     fn zero() -> f64 {
         0.0
     }
-    #[inline(always)]
+    #[inline]
     fn splat(x: f64) -> f64 {
         x
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, o: f64) -> f64 {
         self + o
     }
-    #[inline(always)]
+    #[inline]
     fn sub(self, o: f64) -> f64 {
         self - o
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, o: f64) -> f64 {
         self * o
     }
-    #[inline(always)]
+    #[inline]
     fn div(self, o: f64) -> f64 {
         self / o
     }
-    #[inline(always)]
+    #[inline]
     fn fma(self, b: f64, c: f64) -> f64 {
         self.mul_add(b, c)
     }
-    #[inline(always)]
+    #[inline]
     fn fms(self, b: f64, c: f64) -> f64 {
         self.mul_add(b, -c)
     }
-    #[inline(always)]
+    #[inline]
     fn neg(self) -> f64 {
         -self
     }
-    #[inline(always)]
+    #[inline]
     fn sqrt(self) -> f64 {
         f64::sqrt(self)
     }
-    #[inline(always)]
+    #[inline]
     fn pow2_floor(self) -> f64 {
         f64::from_bits(self.to_bits() & 0x7ff0_0000_0000_0000)
     }
-    #[inline(always)]
+    #[inline]
     fn is_zero(self) -> bool {
         self == 0.0
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: bool, t: f64, f: f64) -> f64 {
         if m {
             t
@@ -234,18 +234,18 @@ impl Limb for f64 {
             f
         }
     }
-    #[inline(always)]
+    #[inline]
     fn renorm<const N: usize>(c: [f64; N]) -> [f64; 8] {
         renorm_scalar(c)
     }
-    #[inline(always)]
+    #[inline]
     fn outline<T>(f: impl FnOnce() -> T) -> T {
         f()
     }
 }
 
 /// (a + b) as (s, e) with s = RN(a + b), error-free (Knuth's two-sum, as `dd::two_sum`)
-#[inline(always)]
+#[inline]
 pub(crate) fn two_sum<L: Limb>(a: L, b: L) -> (L, L) {
     let s = a.add(b);
     let bb = s.sub(a);
@@ -259,14 +259,14 @@ pub(crate) fn two_sum<L: Limb>(a: L, b: L) -> (L, L) {
 }
 
 /// (a + b) as (s, e), error-free when |a| >= |b| (Dekker's fast two-sum, as `dd::quick_two_sum`)
-#[inline(always)]
+#[inline]
 pub(crate) fn quick_two_sum<L: Limb>(a: L, b: L) -> (L, L) {
     let s = a.add(b);
     (s, b.sub(s.sub(a)))
 }
 
 /// a b as (p, e), error-free barring underflow (the FMA two-product, as `dd::two_prod`)
-#[inline(always)]
+#[inline]
 pub(crate) fn two_prod<L: Limb>(a: L, b: L) -> (L, L) {
     let p = a.mul(b);
     (p, a.fms(b, p))
@@ -274,7 +274,7 @@ pub(crate) fn two_prod<L: Limb>(a: L, b: L) -> (L, L) {
 
 /// t added into level l of the levels s: two-sums at levels l..K-2, each error carried to the next level, and a
 /// plain add at the last level K-1. All levels but the last stay error-free.
-#[inline(always)]
+#[inline]
 fn dep<L: Limb, const K: usize>(s: &mut [L; K], l: usize, t: L) {
     let mut e = t;
     for m in l..K - 1 {
@@ -287,7 +287,7 @@ fn dep<L: Limb, const K: usize>(s: &mut [L; K], l: usize, t: L) {
 
 /// The first pass of the renormalization, from the smallest part up: s = c[N-1], then (s, c[i+1]) = two-sum(c[i],
 /// s) for i = N-2 down to 0, and c[0] = s. Error-free (VecSum), whatever the order of the parts' magnitudes.
-#[inline(always)]
+#[inline]
 pub(crate) fn vecsum<L: Limb, const N: usize>(c: [L; N]) -> [L; N] {
     let mut c = c;
     let mut s = c[N - 1];
@@ -304,7 +304,7 @@ pub(crate) fn vecsum<L: Limb, const N: usize>(c: [L; N]) -> [L; N] {
 /// the smallest part up (`vecsum`), then a two-sum pass from the top (a quick-two-sum where |acc| >= |c_i|, which is
 /// exact and gives the same bits) that emits a part only where the error is nonzero, and once seven parts are out adds
 /// the rest into the eighth. An infinite first part returns the first eight parts as they are.
-#[inline(always)]
+#[inline]
 pub(crate) fn renorm_scalar<const N: usize>(c: [f64; N]) -> [f64; 8] {
     if c[0].is_infinite() {
         return std::array::from_fn(|i| if i < N { c[i] } else { 0.0 });
@@ -342,10 +342,10 @@ pub(crate) mod alg {
     use super::{dep, mutate, quick_two_sum, two_prod, two_sum, Limb};
 
     /// a + b (the default `+`): the parts pairwise by two-sums, the errors carried down nine levels, renormalized
-    #[inline(always)]
+    #[inline]
     pub fn add<L: Limb>(a: &[L; 8], b: &[L; 8]) -> [L; 8] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let mut t = [L::zero(); 8];
@@ -369,10 +369,10 @@ pub(crate) mod alg {
     }
 
     /// a + b for an exact f64 b: b down the parts by two-sums, renormalized from nine parts
-    #[inline(always)]
+    #[inline]
     pub fn add_f<L: Limb>(a: &[L; 8], b: L) -> [L; 8] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let mut e = b;
@@ -386,10 +386,10 @@ pub(crate) mod alg {
     }
 
     /// a b for an exact f64 b: eight two-products, their errors carried down nine levels, renormalized
-    #[inline(always)]
+    #[inline]
     pub fn mul_f<L: Limb>(a: &[L; 8], b: L) -> [L; 8] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let mut e = [L::zero(); 8];
@@ -414,10 +414,10 @@ pub(crate) mod alg {
 
     /// a b by order: levels 0..7 hold the partial products of their order and the errors carried into them, all
     /// summed with two-sums, and level 8 the products of order 8 (by FMA) and everything below, in plain f64
-    #[inline(always)]
+    #[inline]
     pub fn expand<L: Limb>(a: &[L; 8], b: &[L; 8]) -> [L; 9] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let mut e = [L::zero(); 8];
@@ -466,7 +466,7 @@ pub(crate) mod alg {
     }
 
     /// a b (the default `*`): the nine levels of `expand`, renormalized
-    #[inline(always)]
+    #[inline]
     pub fn mul<L: Limb>(a: &[L; 8], b: &[L; 8]) -> [L; 8] {
         L::renorm(expand(a, b))
     }
@@ -479,10 +479,10 @@ pub(crate) mod alg {
     /// carry erases. An infinite or NaN part makes some skipped products NaN. A non-finite a0 makes e0 NaN, whose
     /// carry fills levels 1..8. A non-finite a_i, i >= 1, makes the kept a_i b0's error NaN, whose carry fills
     /// levels i + 1..8, where every skipped NaN lands.
-    #[inline(always)]
+    #[inline]
     pub fn expand_dd<L: Limb>(a: &[L; 8], b0: L, b1: L) -> [L; 9] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let (p0, e0) = two_prod(a[0], b0);
@@ -524,7 +524,7 @@ pub(crate) mod alg {
 
     /// `dep` on the sloppy product's eight levels: two-sums at levels l..6, a plain add at level 7 (with
     /// `mutate::SLOPPY_C6`, the carry out of level 6 dropped)
-    #[inline(always)]
+    #[inline]
     fn dep_sloppy<L: Limb>(s: &mut [L; 8], l: usize, t: L) {
         if l <= 6 && mutate::on(mutate::SLOPPY_C6) {
             let mut e = t;
@@ -539,10 +539,10 @@ pub(crate) mod alg {
     /// The sloppy product's eight levels: levels 0..6 as in `expand`, each deposit carried down with two-sums to
     /// level 6 only, and level 7 in plain f64. Level 7 holds the products of orders 7 and 8 by fused multiply-adds,
     /// the smallest first, the errors of the products of order 6, and the carries out of level 6.
-    #[inline(always)]
+    #[inline]
     pub fn expand_sloppy<L: Limb>(a: &[L; 8], b: &[L; 8]) -> [L; 8] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 8];
                 let mut e = [L::zero(); 7];
@@ -595,7 +595,7 @@ pub(crate) mod alg {
     }
 
     /// a b for a double-double b = (b0, b1): bitwise `mul(a, b)`, the levels of `expand_dd` renormalized
-    #[inline(always)]
+    #[inline]
     pub fn mul_dd<L: Limb>(a: &[L; 8], b0: L, b1: L) -> [L; 8] {
         L::renorm(expand_dd(a, b0, b1))
     }
@@ -605,10 +605,10 @@ pub(crate) mod alg {
     /// the part, a -0 as +0, with a zero error, and the carry of a0 + b0's error erases that difference as in
     /// `expand_dd`. For an infinite or NaN part its error is NaN, and that carry, passing the part's level, makes
     /// every level below it NaN.
-    #[inline(always)]
+    #[inline]
     pub fn add_dd<L: Limb>(a: &[L; 8], b0: L, b1: L) -> [L; 8] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let (s0, t0) = two_sum(a[0], b0);
@@ -629,17 +629,17 @@ pub(crate) mod alg {
     }
 
     /// a b by the sloppy multiply: the eight levels of `expand_sloppy`, renormalized (exactly, as eight terms)
-    #[inline(always)]
+    #[inline]
     pub fn sloppy_mul<L: Limb>(a: &[L; 8], b: &[L; 8]) -> [L; 8] {
         L::renorm(expand_sloppy(a, b))
     }
 
     /// r - b q for an f64 q in one pass: r_i - RN(b_i q) by two-sums, those errors and the errors of the products
     /// carried down nine levels, renormalized (the remainder of long division)
-    #[inline(always)]
+    #[inline]
     pub fn sub_mul_f<L: Limb>(r: &[L; 8], b: &[L; 8], q: L) -> [L; 8] {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 let mut s = [L::zero(); 9];
                 let mut t = [L::zero(); 8];
@@ -666,7 +666,7 @@ pub(crate) mod alg {
 
     /// a / b by long division (QD's accurate divide with nine quotient terms), each quotient term q(r_0) = r_0 / b_0
     /// (so that `ov::OV::div_by` can pass a shared divisor)
-    #[inline(always)]
+    #[inline]
     pub fn div<L: Limb>(a: &[L; 8], b: &[L; 8], q: impl Fn(L) -> L) -> [L; 8] {
         let mut qs = [L::zero(); 9];
         let mut r = *a;
@@ -681,7 +681,7 @@ pub(crate) mod alg {
     }
 
     /// times a power of two, every part
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2<L: Limb>(a: &[L; 8], s: L) -> [L; 8] {
         let mut r = *a;
         for k in 0..8 {
@@ -691,7 +691,7 @@ pub(crate) mod alg {
     }
 
     /// -a: the first part's sign bit flipped, the others as -x + 0, so a zero lower part is +0 (as `QD`'s)
-    #[inline(always)]
+    #[inline]
     pub fn neg<L: Limb>(a: &[L; 8]) -> [L; 8] {
         let z = L::zero();
         let mut r = *a;
@@ -706,7 +706,7 @@ pub(crate) mod alg {
     /// root of a's two leading parts, the first with its second-order term, then times a, applied to a scaled by an
     /// exact power of four into [1, 4) and the result scaled back. A zero gives zero. The products and sums are the
     /// caller's (`mul`, `add`, `add_f`: the type's own operations, so that they are not inlined here at every call).
-    #[inline(always)]
+    #[inline]
     pub fn sqrt<L: Limb>(
         x: &[L; 8],
         mul: impl Fn(&[L; 8], &[L; 8]) -> [L; 8],
@@ -757,10 +757,10 @@ pub(crate) mod alg {
 
     /// the levels of `expand` (or a's parts) added into the running levels acc: level l by two-sums into acc[l],
     /// each error carried down to level 8, which sums in plain f64
-    #[inline(always)]
+    #[inline]
     pub fn acc_levels<L: Limb, const K: usize>(acc: &mut [L; 9], t: &[L; K]) {
         L::outline(
-            #[inline(always)]
+            #[inline]
             || {
                 for l in 0..K.min(8) {
                     if l == 3 && mutate::on(mutate::ACC_L3) {
@@ -778,20 +778,20 @@ pub(crate) mod alg {
     }
 
     /// quick-two-sum of a0 and the sum of the lower parts (a's value to about 2^-106)
-    #[inline(always)]
+    #[inline]
     pub fn to_dd<L: Limb>(a: &[L; 8]) -> (L, L) {
         let t = a[1].add(a[2].add(a[3].add(a[4].add(a[5].add(a[6].add(a[7]))))));
         quick_two_sum(a[0], t)
     }
 
     /// the four leading parts, the fourth with the sum of the lower four added (renormalized by the caller)
-    #[inline(always)]
+    #[inline]
     pub fn to_qd_parts<L: Limb>(a: &[L; 8]) -> [L; 4] {
         [a[0], a[1], a[2], a[3].add(a[4].add(a[5].add(a[6].add(a[7]))))]
     }
 
     /// a0 and the sum of the lower parts (a's nearest f64 to within that sum's rounding)
-    #[inline(always)]
+    #[inline]
     pub fn to_f64_parts<L: Limb>(a: &[L; 8]) -> (L, L) {
         (a[0], a[1].add(a[2].add(a[3].add(a[4].add(a[5].add(a[6].add(a[7])))))))
     }
@@ -834,14 +834,14 @@ impl OD {
         }
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_f64(x: f64) -> OD {
         let mut o = OD::ZERO;
         o.x[0] = x;
         o
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_dd(d: DD) -> OD {
         let mut o = OD::ZERO;
         o.x[0] = d.hi;
@@ -849,7 +849,7 @@ impl OD {
         o
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_qd(q: QD) -> OD {
         let mut o = OD::ZERO;
         o.x[..4].copy_from_slice(&q.x);
@@ -857,7 +857,7 @@ impl OD {
     }
     /// nearest f64 (to within the rounding of the seven lower parts' sum); a zero tail leaves the leading part as it
     /// is, so a zero keeps its sign
-    #[inline(always)]
+    #[inline]
     pub fn to_f64(self) -> f64 {
         let (h, t) = alg::to_f64_parts(&self.x);
         if t == 0.0 {
@@ -867,25 +867,25 @@ impl OD {
         }
     }
     /// double-double, to about 2^-106 relative (as `QD::to_dd`)
-    #[inline(always)]
+    #[inline]
     pub fn to_dd(self) -> DD {
         let (hi, lo) = alg::to_dd(&self.x);
         DD { hi, lo }
     }
     /// quad-double, to about 2^-212 relative: the four leading parts with the lower four's sum added to the fourth,
     /// renormalized (`QD::new`)
-    #[inline(always)]
+    #[inline]
     pub fn to_qd(self) -> QD {
         let [a, b, c, d] = alg::to_qd_parts(&self.x);
         QD::new(a, b, c, d)
     }
     /// the leading part is zero (so, renormalized, every part is)
-    #[inline(always)]
+    #[inline]
     pub fn is_zero(self) -> bool {
         self.x[0] == 0.0
     }
     /// |self|: negated where the leading part is negative
-    #[inline(always)]
+    #[inline]
     pub fn abs(self) -> OD {
         if self.x[0] < 0.0 {
             -self
@@ -894,7 +894,7 @@ impl OD {
         }
     }
     /// times a power of two b (`dd::is_pwr2`): every part scaled, exact barring overflow and underflow
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2(self, b: f64) -> OD {
         debug_assert!(crate::dd::is_pwr2(b), "mul_pwr2: {b} is not a power of two");
         OD {
@@ -1048,7 +1048,7 @@ impl PartialOrd for OD {
 impl Neg for OD {
     type Output = OD;
     /// every part negated, the lower seven as -x + 0, so that a zero lower part is +0 (as `QD`'s)
-    #[inline(always)]
+    #[inline]
     fn neg(self) -> OD {
         OD { x: alg::neg(&self.x) }
     }

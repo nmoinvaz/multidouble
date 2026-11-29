@@ -16,41 +16,41 @@ pub struct DV<S: Simd> {
     pub lo: V8<S>,
 }
 
-#[inline(always)]
+#[inline]
 pub fn two_sum<S: Simd>(a: V8<S>, b: V8<S>) -> (V8<S>, V8<S>) {
     let s = a.add(b);
     let bb = s.sub(a);
     (s, a.sub(s.sub(bb)).add(b.sub(bb)))
 }
 
-#[inline(always)]
+#[inline]
 pub fn quick_two_sum<S: Simd>(a: V8<S>, b: V8<S>) -> (V8<S>, V8<S>) {
     let s = a.add(b);
     (s, b.sub(s.sub(a)))
 }
 
-#[inline(always)]
+#[inline]
 pub fn two_prod<S: Simd>(a: V8<S>, b: V8<S>) -> (V8<S>, V8<S>) {
     let p = a.mul(b);
     (p, a.fms(b, p))
 }
 
 impl<S: Simd> DV<S> {
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         DV {
             hi: V8::zero(),
             lo: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn splat(x: DD) -> Self {
         DV {
             hi: V8::splat(x.hi),
             lo: V8::splat(x.lo),
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn splat_f(x: f64) -> Self {
         DV {
             hi: V8::splat(x),
@@ -59,26 +59,26 @@ impl<S: Simd> DV<S> {
     }
     /// from the hi and lo arrays (8 values each), the parts as they are: |lo| at most ulp(hi)/2, as the arithmetic
     /// returns them (`DD::new` takes them in either order)
-    #[inline(always)]
+    #[inline]
     pub fn load(hi: &[f64], lo: &[f64]) -> Self {
         DV {
             hi: V8::load(hi),
             lo: V8::load(lo),
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn store(self, hi: &mut [f64], lo: &mut [f64]) {
         self.hi.store(hi);
         self.lo.store(lo);
     }
-    #[inline(always)]
+    #[inline]
     pub fn lane(self, j: usize) -> DD {
         DD {
             hi: self.hi.to_array()[j],
             lo: self.lo.to_array()[j],
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn bcast(self, j: usize) -> Self {
         DV {
             hi: self.hi.bcast(j),
@@ -86,19 +86,19 @@ impl<S: Simd> DV<S> {
         }
     }
     /// times an exact f64 vector
-    #[inline(always)]
+    #[inline]
     pub fn mul_v(self, b: V8<S>) -> Self {
         let (p, e) = two_prod(self.hi, b);
         let e = self.lo.fma(b, e);
         let (h, l) = quick_two_sum(p, e);
         DV { hi: h, lo: l }
     }
-    #[inline(always)]
+    #[inline]
     pub fn mul_f(self, b: f64) -> Self {
         self.mul_v(V8::splat(b))
     }
     /// times a power of two b, as `DD::mul_pwr2`: both parts scaled, exact barring overflow and underflow
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2(self, b: f64) -> Self {
         debug_assert!(crate::dd::is_pwr2(b), "mul_pwr2: {b} is not a power of two");
         let c = V8::splat(b);
@@ -107,19 +107,19 @@ impl<S: Simd> DV<S> {
             lo: self.lo.mul(c),
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn add_v(self, b: V8<S>) -> Self {
         let (s, e) = two_sum(self.hi, b);
         let e = e.add(self.lo);
         let (h, l) = quick_two_sum(s, e);
         DV { hi: h, lo: l }
     }
-    #[inline(always)]
+    #[inline]
     pub fn abs_hi(self) -> V8<S> {
         self.hi.abs()
     }
     /// `DD::fast_div` on all lanes (two divisions, within 15 u^2 + 56 u^3), bitwise the same per lane
-    #[inline(always)]
+    #[inline]
     pub fn fast_div(self, b: Self) -> Self {
         let th = self.hi.div(b.hi);
         let (ch, cl1) = two_prod(b.hi, th);
@@ -134,7 +134,7 @@ impl<S: Simd> DV<S> {
     }
     /// self / b for r = b.hi.divisor(), bitwise the same as `/`. Its three quotients by b.hi go through r, so
     /// several divisions by one b share it (on AVX-512 its reciprocal).
-    #[inline(always)]
+    #[inline]
     pub fn div_by(self, b: Self, r: Divisor<S>) -> Self {
         let q1 = self.hi.div_by(r);
         let t = self - b.mul_v(q1);
@@ -148,7 +148,7 @@ impl<S: Simd> DV<S> {
 
 impl<S: Simd> Add for DV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn add(self, b: Self) -> Self {
         let (s, e) = two_sum(self.hi, b.hi);
         let (t, f) = two_sum(self.lo, b.lo);
@@ -162,7 +162,7 @@ impl<S: Simd> Add for DV<S> {
 
 impl<S: Simd> Neg for DV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     /// as DD's: the sign bit of hi flipped, lo as -lo + 0 (a zero lo is +0)
     fn neg(self) -> Self {
         DV {
@@ -174,7 +174,7 @@ impl<S: Simd> Neg for DV<S> {
 
 impl<S: Simd> Sub for DV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn sub(self, b: Self) -> Self {
         self + (-b)
     }
@@ -182,7 +182,7 @@ impl<S: Simd> Sub for DV<S> {
 
 impl<S: Simd> Mul for DV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: Self) -> Self {
         let (p, e) = two_prod(self.hi, b.hi);
         let e = self.hi.fma(b.lo, e);
@@ -194,7 +194,7 @@ impl<S: Simd> Mul for DV<S> {
 
 impl<S: Simd> Div for DV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn div(self, b: Self) -> Self {
         let q1 = self.hi.div(b.hi);
         let r = self - b.mul_v(q1);
@@ -218,7 +218,7 @@ pub struct DDotAcc<S: Simd> {
 }
 
 impl<S: Simd> DDotAcc<S> {
-    #[inline(always)]
+    #[inline]
     pub fn zero() -> Self {
         DDotAcc {
             s: V8::zero(),
@@ -226,7 +226,7 @@ impl<S: Simd> DDotAcc<S> {
         }
     }
     /// self + a * b
-    #[inline(always)]
+    #[inline]
     pub fn add_prod(self, a: DV<S>, b: DV<S>) -> Self {
         let (p, pe) = two_prod(a.hi, b.hi);
         let pe = a.hi.fma(b.lo, pe);
@@ -238,7 +238,7 @@ impl<S: Simd> DDotAcc<S> {
         }
     }
     /// self + a
-    #[inline(always)]
+    #[inline]
     pub fn add(self, a: DV<S>) -> Self {
         let (s, t) = two_sum(self.s, a.hi);
         DDotAcc {
@@ -246,7 +246,7 @@ impl<S: Simd> DDotAcc<S> {
             e: self.e.add(t.add(a.lo)),
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn finish(self) -> DV<S> {
         // s and e may be of comparable size after cancellation: a full two-sum, not the quick one
         let (h, l) = two_sum(self.s, self.e);

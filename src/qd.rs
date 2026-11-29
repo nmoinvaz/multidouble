@@ -93,20 +93,20 @@ pub mod mutate {
     }
 
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[inline]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[inline]
     pub fn on(_id: u32) -> bool {
         false
     }
 }
 
 /// (a + b + c) as (s, e1, e2), error-free (QD's three_sum)
-#[inline(always)]
+#[inline]
 pub fn three_sum(a: f64, b: f64, c: f64) -> (f64, f64, f64) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
@@ -115,7 +115,7 @@ pub fn three_sum(a: f64, b: f64, c: f64) -> (f64, f64, f64) {
 }
 
 /// (a + b + c) as (s, e), the last error rounded (QD's three_sum2)
-#[inline(always)]
+#[inline]
 pub fn three_sum2(a: f64, b: f64, c: f64) -> (f64, f64) {
     let (t1, t2) = two_sum(a, b);
     let (a, t3) = two_sum(c, t1);
@@ -123,14 +123,14 @@ pub fn three_sum2(a: f64, b: f64, c: f64) -> (f64, f64) {
 }
 
 /// QD's renormalization of four parts (no-op if c0 is infinite)
-#[inline(always)]
+#[inline]
 pub fn renorm4(c0: f64, c1: f64, c2: f64, c3: f64) -> [f64; 4] {
     renorm4_by(c0, c1, c2, c3, quick_two_sum)
 }
 
 /// a + b as (s, e), error-free in any order: the quick two-sum where |a| >= |b|, which is then exact and gives the
 /// two-sum's bits (up to the sign of a zero e), and the two-sum elsewhere
-#[inline(always)]
+#[inline]
 fn exact_two_sum(a: f64, b: f64) -> (f64, f64) {
     if a.abs() >= b.abs() {
         quick_two_sum(a, b)
@@ -141,13 +141,13 @@ fn exact_two_sum(a: f64, b: f64) -> (f64, f64) {
 
 /// `renorm4` with every step error-free whatever the order of the parts (`exact_two_sum`), so the four parts' sum is
 /// kept exactly; bitwise `renorm4` wherever each of its quick two-sums is exact
-#[inline(always)]
+#[inline]
 fn renorm4_exact(c: [f64; 4]) -> [f64; 4] {
     renorm4_by(c[0], c[1], c[2], c[3], exact_two_sum)
 }
 
 /// QD's renormalization of four parts with the two-sum `f` at every step
-#[inline(always)]
+#[inline]
 fn renorm4_by(c0: f64, c1: f64, c2: f64, c3: f64, f: impl Fn(f64, f64) -> (f64, f64)) -> [f64; 4] {
     if c0.is_infinite() {
         return [c0, c1, c2, c3];
@@ -181,7 +181,7 @@ fn renorm4_by(c0: f64, c1: f64, c2: f64, c3: f64, f: impl Fn(f64, f64) -> (f64, 
 /// Grow-Expansion step (Shewchuk, Discrete Comput. Geom. 18 (1997) 305-363, doi 10.1007/PL00009321): b added to the
 /// expansion e[..m] (nonoverlapping, increasing in magnitude, zeros allowed) by a two-sum through its components,
 /// smallest first, leaving e[..m + 1] with the same properties, exactly
-#[inline(always)]
+#[inline]
 pub fn grow_expansion(e: &mut [f64; 8], m: usize, b: f64) {
     let mut q = b;
     for x in e.iter_mut().take(m) {
@@ -198,7 +198,7 @@ pub fn grow_expansion(e: &mut [f64; 8], m: usize, b: f64) {
 /// then `QD::new`'s. Otherwise the result is `renorm4` of the
 /// parts' Grow-Expansion, largest component first. `renorm4` assumes ordered parts, and on (1, 1e16, -1, -1e16) it
 /// gives 1. Parts that are not all finite give `renorm4` of the parts as they are.
-#[inline(always)]
+#[inline]
 pub fn renorm4_any(c0: f64, c1: f64, c2: f64, c3: f64) -> [f64; 4] {
     let r = renorm4(c0, c1, c2, c3);
     if !(c0.is_finite() && c1.is_finite() && c2.is_finite() && c3.is_finite()) {
@@ -222,7 +222,7 @@ pub fn renorm4_any(c0: f64, c1: f64, c2: f64, c3: f64) -> [f64; 4] {
 }
 
 /// QD's renormalization of five parts to four (no-op if c0 is infinite)
-#[inline(always)]
+#[inline]
 pub fn renorm5(c0: f64, c1: f64, c2: f64, c3: f64, c4: f64) -> [f64; 4] {
     if c0.is_infinite() {
         return [c0, c1, c2, c3];
@@ -275,7 +275,7 @@ pub fn renorm5(c0: f64, c1: f64, c2: f64, c3: f64, c4: f64) -> [f64; 4] {
 }
 
 /// QD's quick_three_accum: adds c to the pair (a, b); returns the part that does not fit (0 if it all fits)
-#[inline(always)]
+#[inline]
 fn quick_three_accum(a: &mut f64, b: &mut f64, c: f64) -> f64 {
     let (s, bb) = two_sum(*b, c);
     let (s, aa) = two_sum(*a, s);
@@ -335,7 +335,7 @@ impl QD {
     /// returns them, are renormalized by `renorm4` with its bits. Others are sorted by decreasing magnitude and
     /// renormalized with error-free steps, and a result off the ladder (parts that overlap in one binade) is replaced
     /// by the parts' exact expansion, compressed. With an infinite or NaN part the result is not finite.
-    #[inline(always)]
+    #[inline]
     pub fn new(x0: f64, x1: f64, x2: f64, x3: f64) -> QD {
         if crate::any_order::mutate::on(crate::any_order::mutate::AS_GIVEN) {
             return QD {
@@ -347,25 +347,25 @@ impl QD {
         }
     }
     /// the exact sum of four parts in any order, renormalized (`renorm4_any`); bitwise `new` on normalized parts
-    #[inline(always)]
+    #[inline]
     pub fn from_sum(x0: f64, x1: f64, x2: f64, x3: f64) -> QD {
         QD {
             x: renorm4_any(x0, x1, x2, x3),
         }
     }
-    #[inline(always)]
+    #[inline]
     pub fn from_f64(x: f64) -> QD {
         QD { x: [x, 0.0, 0.0, 0.0] }
     }
     /// exact
-    #[inline(always)]
+    #[inline]
     pub fn from_dd(d: DD) -> QD {
         QD {
             x: [d.hi, d.lo, 0.0, 0.0],
         }
     }
     /// nearest f64 (to within the rounding of the three lower parts' sum)
-    #[inline(always)]
+    #[inline]
     pub fn to_f64(self) -> f64 {
         let t = self.x[1] + (self.x[2] + self.x[3]);
         // a zero tail leaves the leading part as it is, so a zero keeps its sign
@@ -376,15 +376,15 @@ impl QD {
         }
     }
     /// double-double, to about 2^-106 relative
-    #[inline(always)]
+    #[inline]
     pub fn to_dd(self) -> DD {
         DD::new(self.x[0], self.x[1] + (self.x[2] + self.x[3]))
     }
-    #[inline(always)]
+    #[inline]
     pub fn is_zero(self) -> bool {
         self.x[0] == 0.0
     }
-    #[inline(always)]
+    #[inline]
     pub fn abs(self) -> QD {
         if self.x[0] < 0.0 {
             -self
@@ -393,7 +393,7 @@ impl QD {
         }
     }
     /// times a power of two b (`dd::is_pwr2`): every part scaled, exact barring overflow and underflow
-    #[inline(always)]
+    #[inline]
     pub fn mul_pwr2(self, b: f64) -> QD {
         debug_assert!(crate::dd::is_pwr2(b), "mul_pwr2: {b} is not a power of two");
         QD {
@@ -406,7 +406,7 @@ impl QD {
     // ---------------------------------------------------------------------------------------------------------
 
     /// QD's sloppy add (the default `+`): Cray-style error bound
-    #[inline(always)]
+    #[inline]
     pub fn sloppy_add(self, b: QD) -> QD {
         let (a, b) = (self.x, b.x);
         let (s0, t0) = two_sum(a[0], b[0]);
@@ -517,13 +517,13 @@ impl QD {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn ieee_sub(self, b: QD) -> QD {
         self.ieee_add(-b)
     }
 
     /// qd + f64
-    #[inline(always)]
+    #[inline]
     pub fn add_f(self, b: f64) -> QD {
         let a = self.x;
         let (c0, e) = two_sum(a[0], b);
@@ -557,7 +557,7 @@ impl QD {
     // ---------------------------------------------------------------------------------------------------------
 
     /// qd x f64
-    #[inline(always)]
+    #[inline]
     pub fn mul_f(self, b: f64) -> QD {
         let a = self.x;
         let (p0, q0) = two_prod(a[0], b);
@@ -604,7 +604,7 @@ impl QD {
     }
 
     /// QD's sloppy multiply (the default `*`): partial products to O(eps^3)
-    #[inline(always)]
+    #[inline]
     pub fn sloppy_mul(self, b: QD) -> QD {
         let (a, b) = (self.x, b.x);
         let (p0, q0) = two_prod(a[0], b[0]);
@@ -744,7 +744,7 @@ impl QD {
         }
     }
 
-    #[inline(always)]
+    #[inline]
     pub fn recip(self) -> QD {
         QD::ONE / self
     }
@@ -1087,13 +1087,13 @@ fn acc_any_below(acc: &[u64; ACC_LIMBS], n: usize) -> bool {
 }
 
 /// a0 b3 + a1 b2 + a2 b1 + a3 b0 (the O(eps^3) partial products), by FMA in QD's order
-#[inline(always)]
+#[inline]
 fn eps3(a: [f64; 4], b: [f64; 4]) -> f64 {
     a[3].mul_add(b[0], a[2].mul_add(b[1], a[1].mul_add(b[2], a[0] * b[3])))
 }
 
 /// a1 b3 + a2 b2 + a3 b1 (the O(eps^4) partial products), by FMA in QD's order
-#[inline(always)]
+#[inline]
 fn eps4(a: [f64; 4], b: [f64; 4]) -> f64 {
     a[3].mul_add(b[1], a[2].mul_add(b[2], a[1] * b[3]))
 }
@@ -1114,7 +1114,7 @@ impl std::str::FromStr for QD {
 
 impl Neg for QD {
     type Output = QD;
-    #[inline(always)]
+    #[inline]
     /// every part negated, the lower three as -x + 0, so that a zero lower part is +0 (as DD's lo)
     fn neg(self) -> QD {
         let x = self.x;
@@ -1126,7 +1126,7 @@ impl Neg for QD {
 
 impl Add for QD {
     type Output = QD;
-    #[inline(always)]
+    #[inline]
     fn add(self, b: QD) -> QD {
         self.sloppy_add(b)
     }
@@ -1134,7 +1134,7 @@ impl Add for QD {
 
 impl Sub for QD {
     type Output = QD;
-    #[inline(always)]
+    #[inline]
     fn sub(self, b: QD) -> QD {
         self.sloppy_add(-b)
     }
@@ -1142,7 +1142,7 @@ impl Sub for QD {
 
 impl Mul for QD {
     type Output = QD;
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: QD) -> QD {
         self.sloppy_mul(b)
     }
@@ -1150,7 +1150,7 @@ impl Mul for QD {
 
 impl Div for QD {
     type Output = QD;
-    #[inline(always)]
+    #[inline]
     fn div(self, b: QD) -> QD {
         self.sloppy_div(b)
     }
@@ -1188,7 +1188,7 @@ impl QdAcc {
         QdAcc::default()
     }
     /// self + a b
-    #[inline(always)]
+    #[inline]
     pub fn add_prod(self, a: QD, b: QD) -> QdAcc {
         let (a, b) = (a.x, b.x);
         let (p00, e00) = two_prod(a[0], b[0]);
@@ -1231,7 +1231,7 @@ impl QdAcc {
         }
     }
     /// self + a
-    #[inline(always)]
+    #[inline]
     pub fn add(self, a: QD) -> QdAcc {
         let a = a.x;
         let (s0, t0) = two_sum(self.s[0], a[0]);
@@ -1248,7 +1248,7 @@ impl QdAcc {
         }
     }
     /// the sum as a quad-double: the five levels added in turn with qd + f64
-    #[inline(always)]
+    #[inline]
     pub fn finish(self) -> QD {
         QD::from_f64(self.s[0])
             .add_f(self.s[1])
