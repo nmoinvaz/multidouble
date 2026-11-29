@@ -141,11 +141,13 @@ impl Prec {
 pub const SPREAD: i32 = 32;
 
 /// How the planted coefficients' sizes spread: `Random` draws each lane's leading exponent d in [0, SPREAD) (a block
-/// of the series), `Full` takes d = 0 (every coefficient at full width, the worst case for a range).
+/// of the series), `Full` takes d = 0 (every coefficient at full width), `Worst` plants every digit at +2^(b-1), so the
+/// weights reach their bounds and the float FFT its largest error.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Random,
     Full,
+    Worst,
 }
 
 /// A block of coefficients: lanes of NP-part values, and the scale 2^k to the integers the digits hold.
@@ -186,7 +188,7 @@ pub fn operand<E: Make>(n: usize, prec: Prec, kind: Kind, seed: u64) -> Operand<
             let v: [OD; 8] = std::array::from_fn(|_| {
                 let d = match kind {
                     Kind::Random => (r.next() % SPREAD as u64) as i32,
-                    Kind::Full => 0,
+                    Kind::Full | Kind::Worst => 0,
                 };
                 r.od(d)
             });

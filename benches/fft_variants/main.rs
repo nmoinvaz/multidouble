@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! cargo bench --bench fft_variants -- --machine NAME [--lens 13,14,15,16,17] [--precs dd,qd,od] \
-//!     [--variants float16,float15,float14,float12,ntt32x2,ntt64] [--reps 7] [--kind random|full] [--check 4]
+//!     [--variants float16,..,float11,ntt32x2,ntt32x3,ntt64] [--reps 7] [--kind random|full|worst] [--check 4]
 //! ```
 //! Build with RUSTFLAGS="-C target-cpu=native" (AVX-512), "-C target-feature=+avx2,+fma" or the default (NEON on
 //! aarch64). Prints one CSV row per run (header first).
@@ -54,10 +54,24 @@ fn parse_spec(s: &str) -> Spec {
     }
 }
 
-/// the conservative estimate of the float FFT's largest distance from an integer: 2^-52 (log2 L + 2) times the largest
-/// weight's bound t min(la, lb) 2^(2b-2); inside when it is under 1/4
-fn float_est(p: &Plan) -> f64 {
-    (2f64).powi(-52) * ((p.l as f64).log2() + 2.0) * (2f64).powf(max_weight_log2(p))
+/// The widest digit width the float FFT keeps exact at transform length 2^lg (libm twiddles), from
+/// choptuik-large-d notes/RELAXED_RANGE.md section 7.3: proved (B < 3/4, all data), measured worst case under 1/8 and
+/// under 1/4 (full-magnitude digits, aligned signs). Index lg - 12.
+const PROVED: [i32; 6] = [14, 13, 13, 12, 11, 11];
+const MEAS18: [i32; 6] = [16, 15, 15, 14, 13, 13];
+const MEAS14: [i32; 6] = [16, 16, 15, 15, 14, 13];
+
+fn class(lg: usize, b: i32) -> &'static str {
+    let i = lg.clamp(12, 17) - 12;
+    if b <= PROVED[i] {
+        "proved"
+    } else if b <= MEAS18[i] {
+        "meas18"
+    } else if b <= MEAS14[i] {
+        "meas14"
+    } else {
+        "outside"
+    }
 }
 
 /// the one-minute load average from `uptime`
@@ -91,6 +105,7 @@ fn run<E: Make>(
     prec: Prec,
     reps: usize,
     check: usize,
+    kind: Kind,
 ) -> Row {
     let (mut da, mut db) = (Vec::new(), Vec::new());
     let (mut out, mut parts) = (Vec::new(), Vec::new());
@@ -107,8 +122,16 @@ fn run<E: Make>(
     let terms = pl.lc as f64;
     for rep in 0..=reps {
         let (c0, w0) = (cpu(), wall());
-        digits_of(a, pl.t, pl.b, pl.la, &mut da);
-        digits_of(bb, pl.t, pl.b, pl.lb, &mut db);
+        if kind == Kind::Worst {
+            let d = multidouble::native::V8::splat((1i64 << (pl.b - 1)) as f64);
+            da.clear();
+            da.resize(pl.la * pl.t, d);
+            db.clear();
+            db.resize(pl.lb * pl.t, d);
+        } else {
+            digits_of(a, pl.t, pl.b, pl.la, &mut da);
+            digits_of(bb, pl.t, pl.b, pl.lb, &mut db);
+        }
         let c1 = cpu();
         let mut st = Stages::default();
         let fr = eng.conv(pl, &da, &db, &mut out, &mut st);
@@ -139,7 +162,7 @@ fn run<E: Make>(
 
 fn header() -> &'static str {
     "machine,prec,variant,b,lg,t,q0,nq,reps,ns_cpu,cv_cpu,ns_wall,cv_wall,ns_digits,ns_fwd,ns_pointwise,ns_inv,ns_recover,\
-     max_frac,float_est,inside,checked_terms,mismatches,carry_ok,load1"
+     max_frac,class,checked_terms,mismatches,carry_ok,load1"
 }
 
 fn main() {
@@ -159,16 +182,20 @@ fn main() {
         .split(',')
         .map(|s| Prec::parse(s).unwrap())
         .collect();
-    let specs: Vec<Spec> = get("--variants", "float16,float15,float14,float12,ntt32x2,ntt64")
-        .split(',')
-        .map(parse_spec)
-        .collect();
+    let specs: Vec<Spec> = get(
+        "--variants",
+        "float16,float15,float14,float13,float12,float11,ntt32x2,ntt64",
+    )
+    .split(',')
+    .map(parse_spec)
+    .collect();
     let reps: usize = get("--reps", "7").parse().unwrap();
     let check: usize = get("--check", "4").parse().unwrap();
-    let kind = if get("--kind", "random") == "full" {
-        Kind::Full
-    } else {
-        Kind::Random
+    let kind = match get("--kind", "random").as_str() {
+        "random" => Kind::Random,
+        "full" => Kind::Full,
+        "worst" => Kind::Worst,
+        k => panic!("--kind {k}"),
     };
     let full = get("--weights", "truncated") == "all";
 
@@ -214,21 +241,20 @@ fn sweep<E: Make>(
             };
             p
         };
-        let est = float_est(&pl);
         let is_float = spec.name.starts_with("float");
         if !eng.feasible(&pl) {
             eprintln!("{} {} b {} lg {}: out of range", prec.name(), spec.name, pl.b, lg);
             continue;
         }
         let l0 = load1();
-        let r = run::<E>(eng.as_mut(), &a, &b, &pl, prec, reps, check);
+        let r = run::<E>(eng.as_mut(), &a, &b, &pl, prec, reps, check, kind);
         let (mc, cc) = med_cv(&r.cpu_ns);
         let (mw, cw) = med_cv(&r.wall_ns);
         let sm: Vec<f64> = r.st.iter().map(|v| med_cv(v).0).collect();
-        let inside = if is_float { (est < 0.25) as u8 } else { 1 };
+        let cls = if is_float { class(lg, pl.b) } else { "exact" };
         let name = if is_float { spec.name.clone() } else { eng.name() };
         println!(
-            "{machine},{},{name},{},{lg},{},{},{},{reps},{mc:.1},{cc:.4},{mw:.1},{cw:.4},{:.1},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{inside},{},{},{},{l0}",
+            "{machine},{},{name},{},{lg},{},{},{},{reps},{mc:.1},{cc:.4},{mw:.1},{cw:.4},{:.1},{:.1},{:.1},{:.1},{:.1},{:.4},{cls},{},{},{},{l0}",
             prec.name(),
             pl.b,
             pl.t,
@@ -240,7 +266,6 @@ fn sweep<E: Make>(
             sm[3],
             sm[4],
             r.frac,
-            if is_float { est } else { 0.0 },
             r.checked,
             r.mism,
             r.carry_ok as u8,
