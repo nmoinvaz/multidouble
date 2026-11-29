@@ -526,31 +526,41 @@ fn twiddles(pi: usize, m: usize) -> &'static Tw {
     })
 }
 
+/// one forward butterfly stage of half-width h over rows lo..hi of each group's first half
+#[inline(always)]
+fn dif_stage(x: &mut [R], tw: &[Mw], p: u32, h: usize) {
+    let step = x.len() / (2 * h);
+    for g in x.chunks_exact_mut(2 * h) {
+        let (lo, hi) = g.split_at_mut(h);
+        for (k, (a, b)) in lo.iter_mut().zip(hi.iter_mut()).enumerate() {
+            let (u, v) = (*a, *b);
+            *a = add(&u, &v, p);
+            *b = mulw(&sub(&u, &v, p), tw[k * step], p);
+        }
+    }
+}
+
 /// forward DIF NTT of one slab of L rows (rows nz.. zero on input), output in bit-reversed order
 fn ntt_dif(x: &mut [R], tw: &[Mw], pr: &Prime, nz: usize) {
     let p = pr.p;
     let l = x.len();
-    let mut h = l / 2;
-    let mut first = true;
-    while h >= 1 {
-        let step = l / (2 * h);
-        for g in (0..l).step_by(2 * h) {
-            let (lo, hi) = x[g..g + 2 * h].split_at_mut(h);
-            for (k, (a, b)) in lo.iter_mut().zip(hi.iter_mut()).enumerate() {
-                let w = tw[k * step];
-                if first && g + k + h >= nz {
-                    if g + k >= nz {
-                        continue;
-                    }
-                    *b = mulw(a, w, p);
-                } else {
-                    let (u, v) = (*a, *b);
-                    *a = add(&u, &v, p);
-                    *b = mulw(&sub(&u, &v, p), w, p);
-                }
+    // the first stage: b = a w where the partner row is zero, nothing where both are
+    let h = l / 2;
+    let (lo, hi) = x.split_at_mut(h);
+    for (k, (a, b)) in lo.iter_mut().zip(hi.iter_mut()).enumerate() {
+        if k + h >= nz {
+            if k < nz {
+                *b = mulw(a, tw[k], p);
             }
+        } else {
+            let (u, v) = (*a, *b);
+            *a = add(&u, &v, p);
+            *b = mulw(&sub(&u, &v, p), tw[k], p);
         }
-        first = false;
+    }
+    let mut h = l / 4;
+    while h >= 1 {
+        dif_stage(x, tw, p, h);
         h /= 2;
     }
 }
