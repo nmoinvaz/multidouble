@@ -68,3 +68,8 @@ harness = false
 [[bench]]
 name = "pack_simd"
 harness = false
+
+[[bench]]
+name = "fft_variants"
+path = "benches/fft_variants/main.rs"
+harness = false

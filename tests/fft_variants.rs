@@ -1,0 +1,170 @@
+//! The exact long convolutions of benches/fft_variants against the integer reference, each check with a control that
+//! feeds it a wrong result.
+#![allow(dead_code, clippy::needless_range_loop, clippy::manual_is_multiple_of)]
+
+#[path = "../benches/fft_variants/common.rs"]
+mod common;
+#[path = "../benches/fft_variants/fft.rs"]
+mod fft;
+#[path = "../benches/fft_variants/ntt32.rs"]
+mod ntt32;
+#[path = "../benches/fft_variants/ntt64.rs"]
+mod ntt64;
+
+use common::*;
+use multidouble::native::{DV, OV, QV};
+
+type Out = Vec<[i64; LN]>;
+
+fn digits2<E: Make>(prec: Prec, p: &Plan, kind: Kind) -> (Vec<multidouble::native::V8>, Vec<multidouble::native::V8>) {
+    let a = operand::<E>(p.la, prec, kind, 11);
+    let b = operand::<E>(p.lb, prec, kind, 12);
+    let (mut da, mut db) = (Vec::new(), Vec::new());
+    digits_of(&a, p.t, p.b, p.la, &mut da);
+    digits_of(&b, p.t, p.b, p.lb, &mut db);
+    (da, db)
+}
+
+fn run(e: &mut dyn Engine, p: &Plan, da: &[multidouble::native::V8], db: &[multidouble::native::V8]) -> (Out, f64) {
+    let mut out = Vec::new();
+    let fr = e.conv(p, da, db, &mut out, &mut Stages::default());
+    (out, fr)
+}
+
+fn engines() -> Vec<Box<dyn Engine>> {
+    vec![
+        Box::new(fft::Float::new(12)),
+        Box::new(ntt32::Ntt32::new(2)),
+        Box::new(ntt32::Ntt32::new(3)),
+        Box::new(ntt64::Ntt64::new()),
+    ]
+}
+
+/// every engine at one digit width equals the reference at the sampled terms and the engines equal each other at all
+fn agree<E: Make>(prec: Prec, lg: usize, b: i32, kind: Kind) {
+    let n = 1usize << (lg - 1);
+    let mut first: Option<(String, Out)> = None;
+    for mut e in engines() {
+        // the same digits for all: the float engine's even t decides
+        let p = plan(prec, b, n, n, true, false);
+        let (da, db) = digits2::<E>(prec, &p, kind);
+        assert!(e.feasible(&p), "{} b {b} lg {lg}", e.name());
+        let (out, fr) = run(e.as_mut(), &p, &da, &db);
+        assert!(fr < 0.25, "{} frac {fr}", e.name());
+        let ks = sample_ks(p.lc, 24);
+        assert_eq!(
+            mismatches(&out, &da, &db, &p, &ks),
+            0,
+            "{} {} lg {lg} b {b}",
+            prec.name(),
+            e.name()
+        );
+        // the control: a weight off by one is seen
+        let mut bad = out.clone();
+        bad[ks[2] * p.nq + p.nq / 2][3] += 1;
+        assert_eq!(mismatches(&bad, &da, &db, &p, &ks), 1, "control {}", e.name());
+        match &first {
+            None => first = Some((e.name(), out)),
+            Some((n0, o0)) => assert!(o0 == &out, "{n0} and {} differ", e.name()),
+        }
+    }
+}
+
+#[test]
+fn agree_dd() {
+    for lg in [4, 7, 10] {
+        agree::<DV>(Prec::Dd, lg, 12, Kind::Random);
+        agree::<DV>(Prec::Dd, lg, 12, Kind::Full);
+    }
+}
+
+#[test]
+fn agree_qd() {
+    for lg in [5, 9] {
+        agree::<QV>(Prec::Qd, lg, 12, Kind::Random);
+        agree::<QV>(Prec::Qd, lg, 12, Kind::Full);
+    }
+}
+
+#[test]
+fn agree_od() {
+    for lg in [6, 8] {
+        agree::<OV>(Prec::Od, lg, 12, Kind::Random);
+        agree::<OV>(Prec::Od, lg, 12, Kind::Full);
+    }
+}
+
+/// every digit at its balanced maximum 2^(b-1): the weights reach their bound
+fn planted(p: &Plan) -> (Vec<multidouble::native::V8>, Vec<multidouble::native::V8>) {
+    let d = multidouble::native::V8::splat((1i64 << (p.b - 1)) as f64);
+    (vec![d; p.la * p.t], vec![d; p.lb * p.t])
+}
+
+/// the NTTs at the widest digits their range allows, on operands that reach the bound; one bit wider they wrap
+#[test]
+fn ntt_widest() {
+    for (prec, lg) in [(Prec::Dd, 13usize), (Prec::Qd, 12), (Prec::Od, 11)] {
+        let n = 1usize << (lg - 1);
+        let mut es: Vec<Box<dyn Engine>> = vec![
+            Box::new(ntt32::Ntt32::new(2)),
+            Box::new(ntt32::Ntt32::new(3)),
+            Box::new(ntt64::Ntt64::new()),
+        ];
+        for e in es.iter_mut() {
+            let b = (8..=40)
+                .rev()
+                .find(|&b| e.feasible(&plan(prec, b, n, n, false, false)))
+                .unwrap();
+            let p = plan(prec, b, n, n, false, false);
+            let (da, db) = planted(&p);
+            let (out, _) = run(e.as_mut(), &p, &da, &db);
+            let ks = sample_ks(p.lc, 16);
+            assert_eq!(
+                mismatches(&out, &da, &db, &p, &ks),
+                0,
+                "{} {} b {b}",
+                prec.name(),
+                e.name()
+            );
+            // wider digits leave the range (the three-prime engine's weights are cut at i64, so it wraps later)
+            assert!(
+                !e.feasible(&plan(prec, b + 1, n, n, false, false)),
+                "{} b {}",
+                e.name(),
+                b + 1
+            );
+            let wrapped = (b + 1..=(b + 4).min(30)).any(|b1| {
+                let p1 = plan(prec, b1, n, n, false, false);
+                let (da, db) = planted(&p1);
+                let (out, _) = run(e.as_mut(), &p1, &da, &db);
+                mismatches(&out, &da, &db, &p1, &sample_ks(p1.lc, 16)) > 0
+            });
+            assert!(wrapped, "control {} b {}", e.name(), b + 1);
+        }
+    }
+}
+
+/// the float engine at a digit width past its accuracy: the weights are wrong, and the largest distance from an integer
+/// says so
+#[test]
+fn float_too_wide() {
+    let (prec, lg) = (Prec::Dd, 12usize);
+    let n = 1usize << (lg - 1);
+    let mut e = fft::Float::new(26);
+    let p = plan(prec, 26, n, n, true, false);
+    let (da, db) = digits2::<DV>(prec, &p, Kind::Full);
+    let (out, fr) = run(&mut e, &p, &da, &db);
+    let ks = sample_ks(p.lc, 16);
+    assert!(fr > 0.25 || mismatches(&out, &da, &db, &p, &ks) > 0, "frac {fr}");
+}
+
+/// the CRT's centered residue and the reference for a sum near the range's ends
+#[test]
+fn crt_range() {
+    let pr: Vec<_> = ntt32::PRIMES[..2].iter().map(|&p| ntt32::Prime::new(p)).collect();
+    let m = pr[0].p as i128 * pr[1].p as i128;
+    for v in [0i128, 1, -1, 12345678901234, -12345678901234, m / 2 - 1, -(m / 2) + 1] {
+        let x: Vec<u32> = pr.iter().map(|p| v.rem_euclid(p.p as i128) as u32).collect();
+        assert_eq!(ntt32::crt_test(&x, &pr) as i128, v);
+    }
+}

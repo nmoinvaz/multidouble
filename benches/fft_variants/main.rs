@@ -1,0 +1,250 @@
+//! Exact long convolutions for the relaxed products (nmoinvaz/choptuik-large-d#1120): the float FFT at the digit widths
+//! its error allows, NTT with two (or three) 32-bit primes and CRT, and NTT with the 64-bit prime 2^64 - 2^32 + 1, on
+//! one thread. Each variant forms the weights of one block pair of 2^(lg-1) + 2^(lg-1) terms (transform length 2^lg)
+//! from its digits; the digit stage in front and the recovery of the product's parts behind are the same code for all.
+//!
+//! ```text
+//! cargo bench --bench fft_variants -- --machine NAME [--lens 13,14,15,16,17] [--precs dd,qd,od] \
+//!     [--variants float16,float15,float14,float12,ntt32x2,ntt64] [--reps 7] [--kind random|full] [--check 4]
+//! ```
+//! Build with RUSTFLAGS="-C target-cpu=native" (AVX-512), "-C target-feature=+avx2,+fma" or the default (NEON on
+//! aarch64). Prints one CSV row per run (header first).
+#![allow(clippy::needless_range_loop, clippy::manual_is_multiple_of)]
+
+mod common;
+mod fft;
+mod ntt32;
+mod ntt64;
+
+use common::*;
+use multidouble::native::{DV, OV, QV};
+use std::io::Write;
+
+/// the variants of the command line: engine and the digit width (0: the widest the range allows)
+struct Spec {
+    name: String,
+    b: i32,
+}
+
+fn engine(spec: &Spec) -> Box<dyn Engine> {
+    let n = spec.name.as_str();
+    if let Some(b) = n.strip_prefix("float") {
+        Box::new(fft::Float::new(b.parse().unwrap()))
+    } else if n == "ntt32x2" {
+        Box::new(ntt32::Ntt32::new(2))
+    } else if n == "ntt32x3" {
+        Box::new(ntt32::Ntt32::new(3))
+    } else if n == "ntt64" {
+        Box::new(ntt64::Ntt64::new())
+    } else {
+        panic!("variant {n}")
+    }
+}
+
+fn parse_spec(s: &str) -> Spec {
+    match s.split_once('@') {
+        Some((n, b)) => Spec {
+            name: n.to_string(),
+            b: b.parse().unwrap(),
+        },
+        None => Spec {
+            name: s.to_string(),
+            b: s.strip_prefix("float").map_or(0, |b| b.parse().unwrap()),
+        },
+    }
+}
+
+/// the conservative estimate of the float FFT's largest distance from an integer: 2^-52 (log2 L + 2) times the largest
+/// weight's bound t min(la, lb) 2^(2b-2); inside when it is under 1/4
+fn float_est(p: &Plan) -> f64 {
+    (2f64).powi(-52) * ((p.l as f64).log2() + 2.0) * (2f64).powf(max_weight_log2(p))
+}
+
+/// the one-minute load average from `uptime`
+fn load1() -> String {
+    let o = std::process::Command::new("uptime").output().ok();
+    let s = o
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    let tail = s.split("load average").nth(1).unwrap_or("");
+    let tail = tail.trim_start_matches(|c: char| !c.is_ascii_digit());
+    tail.split([' ', ',']).next().unwrap_or("").to_string()
+}
+
+struct Row {
+    cpu_ns: Vec<f64>,
+    wall_ns: Vec<f64>,
+    st: [Vec<f64>; 5],
+    frac: f64,
+    mism: usize,
+    checked: usize,
+    carry_ok: bool,
+    sum: u64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run<E: Make>(
+    eng: &mut dyn Engine,
+    a: &Operand<E>,
+    bb: &Operand<E>,
+    pl: &Plan,
+    prec: Prec,
+    reps: usize,
+    check: usize,
+) -> Row {
+    let (mut da, mut db) = (Vec::new(), Vec::new());
+    let (mut out, mut parts) = (Vec::new(), Vec::new());
+    let mut row = Row {
+        cpu_ns: vec![],
+        wall_ns: vec![],
+        st: Default::default(),
+        frac: 0.0,
+        mism: 0,
+        checked: 0,
+        carry_ok: true,
+        sum: 0,
+    };
+    let terms = pl.lc as f64;
+    for rep in 0..=reps {
+        let (c0, w0) = (cpu(), wall());
+        digits_of(a, pl.t, pl.b, pl.la, &mut da);
+        digits_of(bb, pl.t, pl.b, pl.lb, &mut db);
+        let c1 = cpu();
+        let mut st = Stages::default();
+        let fr = eng.conv(pl, &da, &db, &mut out, &mut st);
+        let c2 = cpu();
+        let (sum, ok) = recover(&out, pl, prec.np(), &mut parts);
+        let (c3, w3) = (cpu(), wall());
+        std::hint::black_box(&parts);
+        if rep == 0 {
+            continue; // the first run touches the buffers
+        }
+        let ns = |s: f64| s * 1e9 / terms;
+        row.cpu_ns.push(ns(c3 - c0));
+        row.wall_ns.push(ns(w3 - w0));
+        for (v, x) in row.st.iter_mut().zip([c1 - c0, st.fwd, st.pw, st.inv, c3 - c2]) {
+            v.push(ns(x));
+        }
+        row.frac = row.frac.max(fr);
+        row.carry_ok &= ok;
+        row.sum = sum;
+    }
+    if check > 0 {
+        let ks = sample_ks(pl.lc, check);
+        row.checked = ks.len();
+        row.mism = mismatches(&out, &da, &db, pl, &ks);
+    }
+    row
+}
+
+fn header() -> &'static str {
+    "machine,prec,variant,b,lg,t,q0,nq,reps,ns_cpu,cv_cpu,ns_wall,cv_wall,ns_digits,ns_fwd,ns_pointwise,ns_inv,ns_recover,\
+     max_frac,float_est,inside,checked_terms,mismatches,carry_ok,load1"
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let get = |k: &str, d: &str| -> String {
+        args.iter()
+            .position(|a| a == k)
+            .map(|i| args[i + 1].clone())
+            .unwrap_or_else(|| d.to_string())
+    };
+    let machine = get("--machine", "unknown");
+    let lens: Vec<usize> = get("--lens", "13,14,15,16,17")
+        .split(',')
+        .map(|s| s.parse().unwrap())
+        .collect();
+    let precs: Vec<Prec> = get("--precs", "dd,qd,od")
+        .split(',')
+        .map(|s| Prec::parse(s).unwrap())
+        .collect();
+    let specs: Vec<Spec> = get("--variants", "float16,float15,float14,float12,ntt32x2,ntt64")
+        .split(',')
+        .map(parse_spec)
+        .collect();
+    let reps: usize = get("--reps", "7").parse().unwrap();
+    let check: usize = get("--check", "4").parse().unwrap();
+    let kind = if get("--kind", "random") == "full" {
+        Kind::Full
+    } else {
+        Kind::Random
+    };
+    let full = get("--weights", "truncated") == "all";
+
+    println!("{}", header());
+    for &prec in &precs {
+        for &lg in &lens {
+            match prec {
+                Prec::Dd => sweep::<DV>(&machine, prec, lg, &specs, reps, check, kind, full),
+                Prec::Qd => sweep::<QV>(&machine, prec, lg, &specs, reps, check, kind, full),
+                Prec::Od => sweep::<OV>(&machine, prec, lg, &specs, reps, check, kind, full),
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sweep<E: Make>(
+    machine: &str,
+    prec: Prec,
+    lg: usize,
+    specs: &[Spec],
+    reps: usize,
+    check: usize,
+    kind: Kind,
+    full: bool,
+) {
+    let (la, lb) = (1usize << (lg - 1), 1usize << (lg - 1));
+    let a = operand::<E>(la, prec, kind, 0x1120_0001);
+    let b = operand::<E>(lb, prec, kind, 0x1120_0002);
+    for spec in specs {
+        let mut eng = engine(spec);
+        // the digit width: given, or the widest the engine's range allows
+        let pl = if spec.b > 0 {
+            plan(prec, spec.b, la, lb, eng.even(), full)
+        } else {
+            let Some(p) = (8..=40)
+                .rev()
+                .map(|b| plan(prec, b, la, lb, eng.even(), full))
+                .find(|p| eng.feasible(p))
+            else {
+                eprintln!("{} {} lg {}: no feasible width", prec.name(), spec.name, lg);
+                continue;
+            };
+            p
+        };
+        let est = float_est(&pl);
+        let is_float = spec.name.starts_with("float");
+        if !eng.feasible(&pl) {
+            eprintln!("{} {} b {} lg {}: out of range", prec.name(), spec.name, pl.b, lg);
+            continue;
+        }
+        let l0 = load1();
+        let r = run::<E>(eng.as_mut(), &a, &b, &pl, prec, reps, check);
+        let (mc, cc) = med_cv(&r.cpu_ns);
+        let (mw, cw) = med_cv(&r.wall_ns);
+        let sm: Vec<f64> = r.st.iter().map(|v| med_cv(v).0).collect();
+        let inside = if is_float { (est < 0.25) as u8 } else { 1 };
+        let name = if is_float { spec.name.clone() } else { eng.name() };
+        println!(
+            "{machine},{},{name},{},{lg},{},{},{},{reps},{mc:.1},{cc:.4},{mw:.1},{cw:.4},{:.1},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{inside},{},{},{},{l0}",
+            prec.name(),
+            pl.b,
+            pl.t,
+            pl.q0,
+            pl.nq,
+            sm[0],
+            sm[1],
+            sm[2],
+            sm[3],
+            sm[4],
+            r.frac,
+            if is_float { est } else { 0.0 },
+            r.checked,
+            r.mism,
+            r.carry_ok as u8,
+        );
+        std::io::stdout().flush().ok();
+    }
+}
