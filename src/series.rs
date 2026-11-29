@@ -356,7 +356,85 @@ pub fn mullow_naive<S: Simd, E: Expansion<S>>(a: &[E], b: &[E], n: usize) -> Vec
 
 /// c_k for k < n added into acc\[k\] (acc of n entries or more) by the block-scaled exact product (module doc)
 pub fn mullow<S: Simd, E: Expansion<S>>(a: &[E], b: &[E], n: usize, cfg: &Cfg, acc: &mut [E::Acc]) -> Stats {
-    mullow_pow2(a, b, n, cfg, 0, acc)
+    let t0 = std::time::Instant::now();
+    let st = mullow_pow2(a, b, n, cfg, 0, acc);
+    prof::record(a.len().max(b.len()), E::NP, &st, t0.elapsed());
+    st
+}
+
+/// timing builds only (not for merge): the time in `mullow` by the larger factor's length and the route
+mod prof {
+    use super::Stats;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    // [np 1,2,4,8 -> 0..4][log2 side 0..24][kind 0 float, 1 tiles, 2 ntt, 3 direct]: calls, ns, pairs, tiles, ntt, direct
+    type Row = [u64; 6];
+    struct P {
+        t: [[[Row; 4]; 24]; 4],
+        last: Instant,
+        t0: Instant,
+    }
+    static PROF: Mutex<Option<P>> = Mutex::new(None);
+
+    pub fn record(side: usize, np: usize, st: &Stats, d: Duration) {
+        if side == 0 {
+            return;
+        }
+        let mut g = PROF.lock().unwrap();
+        let now = Instant::now();
+        let p = g.get_or_insert_with(|| P {
+            t: [[[[0; 6]; 4]; 24]; 4],
+            last: now,
+            t0: now,
+        });
+        let lg = (usize::BITS - 1 - side.leading_zeros()) as usize;
+        let k = if st.ntt > 0 {
+            2
+        } else if st.tiles > 0 {
+            1
+        } else if st.direct > 0 {
+            3
+        } else {
+            0
+        };
+        let ni = match np {
+            1 => 0,
+            2 => 1,
+            4 => 2,
+            _ => 3,
+        };
+        let r = &mut p.t[ni][lg.min(23)][k];
+        r[0] += 1;
+        r[1] += d.as_nanos() as u64;
+        r[2] += st.pairs as u64;
+        r[3] += st.tiles as u64;
+        r[4] += st.ntt as u64;
+        r[5] += st.direct as u64;
+        if now.duration_since(p.last).as_secs() >= 30 {
+            p.last = now;
+            let el = now.duration_since(p.t0).as_secs_f64();
+            for ni in 0..4 {
+                for lg in 0..24 {
+                    for k in 0..4 {
+                        let r = p.t[ni][lg][k];
+                        if r[0] > 0 {
+                            eprintln!(
+                                "MDPROF t {el:.0} np {} side 2^{lg} kind {k} calls {} secs {:.2} pairs {} tiles {} ntt {} direct {}",
+                                1 << ni,
+                                r[0],
+                                r[1] as f64 * 1e-9,
+                                r[2],
+                                r[3],
+                                r[4],
+                                r[5]
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// `mullow` with c_k 2^e2 added (exactly: e2 enters the parts' exponents)
