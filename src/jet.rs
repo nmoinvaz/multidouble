@@ -236,6 +236,29 @@ impl<S: Simd, const N: usize> Div for Jet<S, N> {
 }
 
 impl<S: Simd, const N: usize> Lane for Jet<S, N> {
+    /// s = sqrt(x) by s_0 = sqrt(x_0) and s_k = (x_k - sum_(0<i<k) s_i s_(k-i)) / (2 s_0), each coefficient by
+    /// `sqrt_at`
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let mut s = self;
+        for k in 0..N {
+            Self::sqrt_at(&self, k, &mut s);
+        }
+        s
+    }
+    /// `sqrt`'s coefficient k, from the root's lower coefficients in `into`
+    #[inline(always)]
+    fn sqrt_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].sqrt();
+            return;
+        }
+        let mut a = DDotAcc::zero();
+        for i in 1..k {
+            a = a.add_prod(into.c[i], into.c[k - i]);
+        }
+        into.c[k] = (x.c[k] - a.finish()) / into.c[0].mul_pwr2(2.0);
+    }
     type S = S;
     type Acc = [DDotAcc<S>; N];
     type P = Series<N>;
@@ -679,6 +702,29 @@ impl<S: Simd, const N: usize> Div for QJet<S, N> {
 }
 
 impl<S: Simd, const N: usize> Lane for QJet<S, N> {
+    /// s = sqrt(x) by s_0 = sqrt(x_0) and s_k = (x_k - sum_(0<i<k) s_i s_(k-i)) / (2 s_0), each coefficient by
+    /// `sqrt_at`
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let mut s = self;
+        for k in 0..N {
+            Self::sqrt_at(&self, k, &mut s);
+        }
+        s
+    }
+    /// `sqrt`'s coefficient k, from the root's lower coefficients in `into`
+    #[inline(always)]
+    fn sqrt_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].sqrt();
+            return;
+        }
+        let mut a = QDotAcc::zero();
+        for i in 1..k {
+            a = a.add_prod(into.c[i], into.c[k - i]);
+        }
+        into.c[k] = (x.c[k] - a.finish()) / into.c[0].mul_pwr2(2.0);
+    }
     type S = S;
     type Acc = [QDotAcc<S>; N];
     type P = QSeries<N>;
@@ -1162,6 +1208,29 @@ impl<S: Simd, const N: usize> Div for OJet<S, N> {
 }
 
 impl<S: Simd, const N: usize> Lane for OJet<S, N> {
+    /// s = sqrt(x) by s_0 = sqrt(x_0) and s_k = (x_k - sum_(0<i<k) s_i s_(k-i)) / (2 s_0), each coefficient by
+    /// `sqrt_at`
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        let mut s = self;
+        for k in 0..N {
+            Self::sqrt_at(&self, k, &mut s);
+        }
+        s
+    }
+    /// `sqrt`'s coefficient k, from the root's lower coefficients in `into`
+    #[inline(always)]
+    fn sqrt_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].sqrt();
+            return;
+        }
+        let mut a = ODotAcc::zero();
+        for i in 1..k {
+            a.add_prod_mut(&into.c[i], &into.c[k - i]);
+        }
+        into.c[k] = (x.c[k] - a.finish()) / into.c[0].mul_pwr2(2.0);
+    }
     type S = S;
     type Acc = [ODotAcc<S>; N];
     type P = OSeries<N>;

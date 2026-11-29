@@ -78,6 +78,9 @@ derivatives, or its own Taylor coefficients in a parameter entered as `Lane::var
 Taylor continuation. The quad-double and octo-double jets keep the coefficients accurate where cancellation in the
 computation amplifies double-double rounding. `Counted<L>` returns L's results bit for bit and counts every operation on
 the thread that runs it (`dual::take_counts`), so counting a whole computation takes running it on one thread.
+`Lane::sqrt` takes the root on every lane: the value's with the scalar root's bits, each tangent t / (2 sqrt v), and on
+a jet the root's series by its recurrence, one order at a time with `Lane::sqrt_at`; `field::Fl::sqrt` takes it on a
+field.
 
 The dual numbers give a derivative to within the precision's own rounding, with no step to choose, where central
 differences at their best step lose about a third of the digits:
