@@ -826,6 +826,87 @@ fn relaxed_without_squares_is_cs_range() {
     }
 }
 
+/// `sum_lane` is lane vector b of `sum`, bit for bit, on the ranges of a Cauchy product's online use (0..=k, 1..=k and
+/// 0..=k-1), with squares from side s0, each order released once read when `release`. Returns whether every lane
+/// vector is, and whether the other lane's `sum_lane` (the control) differs somewhere.
+fn relaxed_sum_lane<T: Lane<S = Native>>(n: usize, s0: usize, release: bool) -> (bool, bool) {
+    let mut r = Rng(11);
+    let tab: Vec<DD> = (0..4 * n * 8 * B).map(|_| DD::new(r.sym(), r.sym() * 1e-17)).collect();
+    let tab = &tab;
+    let at = |a: usize| move |i: usize, p: usize| tab[(a * n + i) * 8 * B + p];
+    let x = field_series::<T>(n, at(0), at(1));
+    let y = field_series::<T>(n, at(2), at(3));
+    let mut pr = Relaxed::<T, B>::with_min(n, s0);
+    let (mut ok, mut differs) = (true, false);
+    for k in 0..n {
+        let mut ranges = vec![(0, k)];
+        if k >= 1 {
+            ranges.extend([(1, k), (0, k - 1)]);
+        }
+        for (lo, hi) in ranges {
+            let want = [pr.sum(&x, &y, k, lo, hi)];
+            let got = [Fl::<T, B>(std::array::from_fn(|b| pr.sum_lane(b, &x, &y, k, lo, hi)))];
+            let other = [Fl::<T, B>(std::array::from_fn(|b| {
+                pr.sum_lane((b + 1) % B, &x, &y, k, lo, hi)
+            }))];
+            ok &= same(&want, &got);
+            differs |= !same(&want, &other);
+        }
+        pr.step(&x, &y, k);
+        if release {
+            pr.release_below(k + 1);
+        }
+    }
+    (ok, differs)
+}
+
+#[test]
+fn relaxed_sum_lane_is_sum() {
+    let all = [
+        relaxed_sum_lane::<DV>(150, 4, false),
+        relaxed_sum_lane::<QV>(150, 4, false),
+        relaxed_sum_lane::<OV>(150, 4, false),
+        relaxed_sum_lane::<Du>(150, 4, false),
+        relaxed_sum_lane::<QV>(600, QV::BLOCK_MIN, false),
+        relaxed_sum_lane::<OV>(600, OV::BLOCK_MIN, false),
+    ];
+    println!("relaxed sum_lane, (equal, control differs) for DV QV OV Du, QV and OV own squares: {all:?}");
+    assert!(all.iter().all(|&(ok, _)| ok), "sum_lane is not lane vector b of sum");
+    assert!(all.iter().all(|&(_, d)| d), "the other-lane control did not differ");
+}
+
+/// `sum_lane` on a product that releases each order once read, so that its sums are drained from the front (past 128
+/// orders): still lane vector b of `sum`
+#[test]
+fn relaxed_sum_lane_after_release() {
+    let all = [
+        relaxed_sum_lane::<DV>(300, 4, true),
+        relaxed_sum_lane::<QV>(300, 4, true),
+        relaxed_sum_lane::<OV>(300, 4, true),
+        relaxed_sum_lane::<Du>(300, 4, true),
+    ];
+    println!("relaxed sum_lane after release, (equal, control differs) for DV QV OV Du: {all:?}");
+    assert!(
+        all.iter().all(|&(ok, _)| ok),
+        "sum_lane after release is not lane vector b of sum"
+    );
+    assert!(all.iter().all(|&(_, d)| d), "the other-lane control did not differ");
+}
+
+/// `sum_lane` refuses a read of a released order, as `sum` does (`relaxed_release_refuses_read`)
+#[test]
+#[should_panic(expected = "below the released")]
+fn relaxed_sum_lane_refuses_released_read() {
+    let z = vec![Fl::<DV, B>::zero(); 64];
+    let mut p = Relaxed::<DV, B>::with_min(64, 4);
+    for e in 0..40 {
+        p.step(&z, &z, e);
+    }
+    p.release_below(30);
+    let _ = p.sum_lane(0, &z, &z, 30, 1, 29); // not released: fine
+    let _ = p.sum_lane(0, &z, &z, 29, 1, 28);
+}
+
 /// The planted quotient on full-precision coefficients: a_0 = 1, |a_i| ~ 2^(-2i - 3), |y_i| ~ 2^-0.5i, r = a y in
 /// octo-double rounded to the lane; y solved online with relaxed sums (squares from s0) and with naive sums. Returns
 /// max_k max_lanes |y_relaxed - y_naive| / sum_i |a_i| |y_(k-i)|.
