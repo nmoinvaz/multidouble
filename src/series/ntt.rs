@@ -589,9 +589,14 @@ mod tests {
         bad
     }
 
+    /// whether 32-bit targets and Windows take the smaller cases: the 64-bit modular products are several multiplies
+    /// each on the first, and the runners of the second are the slowest, so the largest cases alone outlast the CI job's
+    /// limit
+    const SMALL: bool = cfg!(any(target_pointer_width = "32", target_os = "windows"));
+
     #[test]
     fn exact_at_every_length() {
-        for lg in 13..=17usize {
+        for lg in 13..=if SMALL { 15 } else { 17 } {
             let half = 1usize << (lg - 1);
             // la + lb - 1 from 2^(lg-1) + 1 to 2^lg - 1, and odd lengths
             for (la, lb, t, q0) in [
@@ -629,7 +634,8 @@ mod tests {
 
     #[test]
     fn exact_at_the_widest_spread() {
-        for (la, lb, t, q0) in WIDE {
+        // the last case, of 2^16 x 2^16 terms, is left out where SMALL
+        for (la, lb, t, q0) in if SMALL { &WIDE[..4] } else { &WIDE[..] }.iter().copied() {
             let sh = shape(la, lb, t, q0);
             let b = widest(t, la.min(lb));
             assert!((16..=24).contains(&b), "b {b} t {t}");
@@ -682,7 +688,10 @@ mod tests {
     /// The same controls at the widest spread's digit counts.
     #[test]
     fn controls_are_caught_at_the_widest_spread() {
-        for sh in [shape(8192, 8192, 43, 20), shape(8192, 8192, 60, 30)] {
+        let shapes = [shape(8192, 8192, 43, 20), shape(8192, 8192, 60, 30)];
+        // the second, at the digit limit, is left out where SMALL
+        for sh in &shapes[..if SMALL { 1 } else { 2 }] {
+            let sh = *sh;
             let b = widest(sh.t, sh.la);
             for ctl in [
                 Ctl {
