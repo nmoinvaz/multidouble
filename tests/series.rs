@@ -32,7 +32,8 @@ use multidouble::native::{Du, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::series::{
     mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR, MUT_DROP_TILE,
-    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_TILE, MUT_SLOPE, MUT_ZERO_LANE, RELAXED_MUT_DROP,
+    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_TILE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE,
+    RELAXED_MUT_DROP,
 };
 use multidouble::simd::Native;
 
@@ -1063,9 +1064,14 @@ const TILED: [Tcase; 5] = [
 /// the old route
 const TILED_SMALL: Tcase = ((0.0, 0.0), (4097, 4097), 8193);
 
+/// the smallest case whose first tile of a meets two tile pairs of one length (4096 x 4096 and 4096 x 2 terms, both
+/// transforms of 8192 rows), so that the second takes the first's transform of x; TILED_SMALL's tile pairs (8192,
+/// 4096, 4096 and 1 rows) share none
+const TILED_REUSE: Tcase = ((0.0, 0.0), (4097, 4098), 8194);
+
 /// Pairs of more than 2^13 terms (past the FFT tables) by tiles: at the sampled outputs within the bound of the
 /// octo-double sums relative to sum |a_i| |b_(k-i)|, every pair convolved (tiles formed, none term by term, none
-/// missing the 1/4 check). Reported: the error of the sums formed in the expansion itself (the old route's), and how
+/// missing the 1/4 check), and, but in TILED_SMALL, a tile of a transformed once for the tiles of b it meets. Reported: the error of the sums formed in the expansion itself (the old route's), and how
 /// far the product lies from them
 fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase]) -> bool {
     let tol = bound::<E>();
@@ -1074,7 +1080,8 @@ fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase]) -> bool {
         let (st, sm) = tiled_case::<E>(rates, len, n, 0);
         println!(
             "tiled {} rates {rates:?} {len:?} n {n}: error {:.1e} (bound {tol:.0e}), of the sums in the expansion \
-             {:.1e}, apart {:.1e} with {} of {} lanes differing in a bit; pairs {} tiles {} direct {} fallback {} \
+             {:.1e}, apart {:.1e} with {} of {} lanes differing in a bit; pairs {} tiles {} reused {} direct {} \
+             fallback {} \
              blocks {:?} max_frac {:.3}",
             E::NP,
             sm.fast,
@@ -1084,12 +1091,18 @@ fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase]) -> bool {
             sm.lanes,
             st.pairs,
             st.tiles,
+            st.reused,
             st.direct,
             st.fallback,
             st.blocks,
             st.max_frac
         );
-        ok &= sm.fast <= tol && st.tiles > 0 && st.direct == 0 && st.fallback == 0 && st.max_frac < 0.25;
+        ok &= sm.fast <= tol
+            && st.tiles > 0
+            && (st.reused > 0 || (rates, len, n) == TILED_SMALL)
+            && st.direct == 0
+            && st.fallback == 0
+            && st.max_frac < 0.25;
     }
     ok
 }
@@ -1111,14 +1124,18 @@ fn untiled_ok<E: Expansion<Native>>() -> bool {
     sm.fast <= bound::<E>() && st.tiles == 0 && st.direct == 0 && st.fallback == 0
 }
 
-/// the controls: the first tile dropped puts the result past the bound; the old route (MUT_NO_TILE) forms the pair
-/// term by term, so `direct` and no tiles, which `tiled_ok` fails (not for octo-double, where it takes half a minute)
+/// the controls: the first tile dropped, or a's first tile's transform taken for its second (MUT_STALE_X, a reuse keyed
+/// on t and L alone), puts the result past the bound; the old route (MUT_NO_TILE) forms the pair term by term, so
+/// `direct` and no tiles, which `tiled_ok` fails (not for octo-double, where it takes half a minute)
 fn tiled_controls<E: Expansion<Native>>(old_route: bool) {
     let tol = bound::<E>();
     let (rates, len, n) = TILED_SMALL;
     let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
     println!("tiled {} dropped tile: error {:.1e} tiles {}", E::NP, sm.fast, st.tiles);
     assert!(sm.fast > tol, "{} the dropped-tile control did not fail", E::NP);
+    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_STALE_X);
+    println!("tiled {} stale x: error {:.1e} reused {}", E::NP, sm.fast, st.reused);
+    assert!(sm.fast > tol, "{} the stale-x control did not fail", E::NP);
     if old_route {
         let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_TILE);
         println!(
@@ -1139,8 +1156,12 @@ fn tiled_controls<E: Expansion<Native>>(old_route: bool) {
 
 #[test]
 fn mullow_tiled() {
-    // under emulation only the smallest case, and not octo-double
-    let cases: &[Tcase] = if common::emulated() { &[TILED_SMALL] } else { &TILED };
+    // under emulation only the smallest cases, and not octo-double
+    let cases: &[Tcase] = if common::emulated() {
+        &[TILED_SMALL, TILED_REUSE]
+    } else {
+        &TILED
+    };
     assert!(
         untiled_ok::<DV>() && untiled_ok::<QV>() && untiled_ok::<OV>(),
         "the untiled pair"
