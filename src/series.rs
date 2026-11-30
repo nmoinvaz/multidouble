@@ -2108,6 +2108,40 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
         self.sum_into(&mut out, x, y, k, lo, hi);
         out
     }
+    /// Lane vector b of `sum`, bitwise, so that a caller can form the B lane vectors on separate threads. Not on the
+    /// f64 lanes without squares (`F8`, `Fu`, ...): `cs_range_into` sums those as one chunked product, which a lane
+    /// vector alone does not reproduce
+    pub fn sum_lane(&self, b: usize, x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize, lo: usize, hi: usize) -> T {
+        let d = self.direct_below();
+        let mut out = T::zero();
+        if self.s0 == 0 || k < 2 * d {
+            crate::field::cs_lane_into(&mut out, b, x, y, k, lo, hi);
+            return out;
+        }
+        assert!(
+            self.next >= k,
+            "Relaxed::sum_lane: order {k} before step {} is formed",
+            k - 1
+        );
+        assert!(
+            lo <= d && hi + d >= k,
+            "Relaxed::sum_lane: range {lo}..={hi} at order {k} cuts the squares' terms"
+        );
+        assert!(
+            k >= self.floor,
+            "Relaxed::sum_lane: order {k} below the released {}",
+            self.floor
+        );
+        let (a1, b0) = (hi.min(d - 1), lo.max(k + 1 - d));
+        let mut a = self.acc[b].get(k - self.base).copied().unwrap_or_else(T::acc0);
+        for i in lo..=a1 {
+            T::acc_mut(&mut a, &x[i].0[b], &y[k - i].0[b]);
+        }
+        for i in b0..=hi {
+            T::acc_mut(&mut a, &x[i].0[b], &y[k - i].0[b]);
+        }
+        T::fin(a)
+    }
     /// `sum` into out
     pub fn sum_into(&self, out: &mut Fl<T, B>, x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize, lo: usize, hi: usize) {
         let d = self.direct_below();
