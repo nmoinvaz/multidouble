@@ -12,12 +12,12 @@
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
-use multidouble::dual::{Lane, Param, Tangents};
+use multidouble::dual::{Counted, Lane, Param, Tangents};
 use multidouble::field::{cs, cs_range, cs_w, horner, DMat, FieldSolve, Fl, MatLane};
 use multidouble::linalg::{ld_for, DDLu};
 use multidouble::native::{Du, Dun, Qu, Qun, DV, QV};
 use multidouble::qd::QD;
-use multidouble::series::{Relaxed, RELAXED_MUT_DROP};
+use multidouble::series::{mullow, Cfg, Expansion, Relaxed, RELAXED_MUT_DROP};
 use multidouble::simd::Native;
 
 const B: usize = 2;
@@ -190,26 +190,57 @@ fn qun_tangents_are_qu_bitwise() {
     tangents_case::<QV, Qun<N>, Qu>("Qun<4> against Qu", 43);
 }
 
+/// a lane's value and tangents, and a projection of one onto a part of it
+type Proj<'a, V> = &'a dyn Fn(&(V, Vec<V>)) -> V;
+
 /// `Lane::block_mul` on its own, added into accumulators that already hold a sum: the N-tangent lane's sums, finished,
-/// are the one-tangent lane's, for each tangent, at sizes that take the naive, the split and the FFT products.
-/// Control: tangent k against the one-tangent sums of tangent k + 1 (mod N) differs at every size.
+/// are the one-tangent lane's, for each tangent, at sizes that take the naive, the split and the FFT products, and
+/// at 4097 x 4097 terms of one exponent range, whose pair past the FFT tables `mullow` convolves by tiles.
+/// Control: tangent k against the one-tangent sums of tangent k + 1 (mod N) differs at every size. `mullow` on the
+/// factors of each of the lane's three products reports tile pairs exactly at the size that is past the tables,
+/// none at the 1100 x 1100 terms below it.
 fn block_case<V, W, U>(name: &str, seed: u64)
 where
-    V: Gen,
+    V: Gen + Expansion<Native>,
     W: Lane<S = Native> + Tangents<V = V>,
     U: Lane<S = Native> + Tangents<V = V>,
 {
     let mut r = Rng(seed);
-    let lane = |r: &mut Rng, h: f64| -> (V, Vec<V>) { (V::rand(r, h), (0..N).map(|_| V::rand(r, 0.0)).collect()) };
-    for (lx, ly, n) in [
-        (8usize, 8usize, 16usize),
-        (70, 70, 70),
-        (300, 200, 350),
-        (1100, 1100, 1100),
+    let lane =
+        |r: &mut Rng, h: f64, ht: f64| -> (V, Vec<V>) { (V::rand(r, h), (0..N).map(|_| V::rand(r, ht)).collect()) };
+    for (lx, ly, n, tiled) in [
+        (8usize, 8usize, 16usize, false),
+        (70, 70, 70, false),
+        (300, 200, 350, false),
+        (1100, 1100, 1100, false),
+        (4097, 4097, 8193, true),
     ] {
-        let xs: Vec<(V, Vec<V>)> = (0..lx).map(|_| lane(&mut r, 0.0)).collect();
-        let ys: Vec<(V, Vec<V>)> = (0..ly).map(|_| lane(&mut r, 0.0)).collect();
-        let start: Vec<(V, Vec<V>)> = (0..n).map(|_| lane(&mut r, 1.0)).collect();
+        if tiled && common::emulated() {
+            continue;
+        }
+        // the tiled case's factors lie in one exponent range (the others' in many), so that `mullow` convolves them
+        let hf = if tiled { 2.0 } else { 0.0 };
+        let xs: Vec<(V, Vec<V>)> = (0..lx).map(|_| lane(&mut r, hf, hf)).collect();
+        let ys: Vec<(V, Vec<V>)> = (0..ly).map(|_| lane(&mut r, hf, hf)).collect();
+        let start: Vec<(V, Vec<V>)> = (0..n).map(|_| lane(&mut r, 1.0, 0.0)).collect();
+        let mut tiles = [0usize; 3];
+        for k in 0..N {
+            let part = |f: Proj<V>, g: Proj<V>| {
+                let (a, b): (Vec<V>, Vec<V>) = (xs.iter().map(f).collect(), ys.iter().map(g).collect());
+                mullow(&a, &b, n, &Cfg::default(), &mut vec![V::acc_zero(); n]).tiles
+            };
+            tiles[0] += part(&|p| p.0, &|p| p.0);
+            tiles[1] += part(&|p| p.0, &|p| p.1[k]);
+            tiles[2] += part(&|p| p.1[k], &|p| p.0);
+        }
+        println!("{name} block_mul {lx} x {ly} to {n}: tile pairs of the three products {tiles:?}");
+        for t in tiles {
+            assert_eq!(
+                t > 0,
+                tiled,
+                "{name} block_mul {lx} x {ly} to {n}: {tiles:?} tile pairs"
+            );
+        }
         let got: Vec<W> = {
             let at = |p: &(V, Vec<V>)| W::from_tangents(p.0, &p.1);
             let x: Vec<W> = xs.iter().map(at).collect();
@@ -331,19 +362,20 @@ fn scaled<V: Gen>(f: Fl<V, B>, decay: bool, i: usize) -> Fl<V, B> {
 
 /// Pass: on the online quotient of full-precision series with N tangents, with squares from side s0, the N-tangent
 /// run's value and tangent k of every coefficient are bit for bit the one-tangent run's of tangent k. Control: with
-/// the first square dropped the N-tangent run differs from the one-tangent runs in the value and in every tangent.
+/// the first square dropped the N-tangent run differs from the one-tangent runs in the value and, counted for each
+/// tangent separately, in every tangent.
 fn relaxed_case<V, W, U>(name: &str, n: usize, s0: usize)
 where
     V: Gen,
     W: Lane<S = Native> + Tangents<V = V>,
     U: Lane<S = Native> + Tangents<V = V>,
 {
-    let diff = |many: &[Fl<W, B>], one: &[Vec<Fl<U, B>>]| -> (usize, usize) {
-        let (mut val, mut tan) = (0, 0);
+    let diff = |many: &[Fl<W, B>], one: &[Vec<Fl<U, B>>]| -> (usize, [usize; N]) {
+        let (mut val, mut tan) = (0, [0; N]);
         for i in 0..n {
             for k in 0..N {
                 val += (bits(&many[i].value()) != bits(&one[k][i].value())) as usize;
-                tan += (bits(&many[i].tangent(k)) != bits(&one[k][i].tangent(0))) as usize;
+                tan[k] += (bits(&many[i].tangent(k)) != bits(&one[k][i].tangent(0))) as usize;
             }
         }
         (val, tan)
@@ -353,17 +385,17 @@ where
     let (bad, _) = quotient_runs::<V, W, U>(n, s0, RELAXED_MUT_DROP, 23);
     let (cval, ctan) = diff(&bad, &one);
     println!(
-        "{name} relaxed quotient, n {n}, squares from {s0}: {val} value, {tan} tangent coefficients differ; \
-         control {cval}, {ctan}"
+        "{name} relaxed quotient, n {n}, squares from {s0}: {val} value, {tan:?} tangent coefficients differ; \
+         control {cval}, {ctan:?}"
     );
     assert_eq!(
         (val, tan),
-        (0, 0),
+        (0, [0; N]),
         "{name}: the N-tangent product is not the one-tangent lane's"
     );
     assert!(
-        cval > 0 && ctan > 0,
-        "{name}: the dropped-square control did not differ"
+        cval > 0 && ctan.iter().all(|&c| c > 0),
+        "{name}: the dropped-square control did not differ in the value and in every tangent"
     );
 }
 
@@ -555,7 +587,7 @@ fn tangent_counts_and_round_trips() {
     }
     assert_eq!(
         (dx.tan_k(N).bits(), qx.tan_k(N).bits()),
-        (zero.clone(), zero),
+        (zero.clone(), zero.clone()),
         "tangent N is zero"
     );
     let (q, qt): (QV, Vec<QV>) = (QV::rand(&mut r, 1.0), (0..N).map(|_| QV::rand(&mut r, 0.0)).collect());
@@ -574,4 +606,84 @@ fn tangent_counts_and_round_trips() {
     assert!((0..N).all(|k| od(y.coef_od(1 + k)) == od(multidouble::native::OV::from_qv(qt[k]))));
     assert!((0..N).all(|k| od(z.coef_od(1 + k)) == od(multidouble::native::OV::from_dv(dt[k]))));
     assert!(od(z.coef_od(N + 1)) == od(multidouble::native::OV::zero()));
+    // coef: the value rounded to double-double, then each tangent, as `coef_qd` rounded, at every index, on each lane
+    let rd = |x: DV| x.bits();
+    for k in 0..=N + 1 {
+        let (want_q, want_d) = match k {
+            0 => (rd(y.val()), rd(z.val())),
+            k if k <= N => (rd(y.tan_k(k - 1)), rd(z.tan_k(k - 1))),
+            _ => (zero.clone(), zero.clone()),
+        };
+        assert_eq!(rd(y.coef(k)), want_q, "Qun coef {k}");
+        assert_eq!(rd(y.coef_qd(k).to_dv()), want_q, "Qun coef_qd {k} rounded");
+        assert_eq!(rd(z.coef(k)), want_d, "Dun coef {k}");
+    }
+}
+
+/// `Counted<L>` carries L's tangents (`NTD`, `tan_k`, `from_vt_n` forwarded): the generic code of `tangents_case`,
+/// its refined solve included, run on `Counted<L>` gives L's value and every tangent, to the bit. Control: a
+/// tangent against the next one (mod N) differs in every output, so a `Counted` that kept one tangent would fail.
+fn counted_case<L: MatLane<S = Native>>(name: &str, seed: u64) {
+    let mut r = Rng(seed);
+    let (d, lu) = matrix(&mut r);
+    let (xv, yv) = (field::<DV>(&mut r, 0.0), field::<DV>(&mut r, 1.5));
+    let xt: Vec<Fl<DV, B>> = (0..N).map(|_| field(&mut r, 0.0)).collect();
+    let yt: Vec<Fl<DV, B>> = (0..N).map(|_| field(&mut r, 0.0)).collect();
+    let ov = DV::rand(&mut r, 2.0);
+    let ot: Vec<DV> = (0..N).map(|_| DV::rand(&mut r, 0.0)).collect();
+    fn run<T: MatLane<S = Native>>(
+        (xv, xt): (&Fl<DV, B>, &[Fl<DV, B>]),
+        (yv, yt): (&Fl<DV, B>, &[Fl<DV, B>]),
+        (ov, ot): (DV, &[DV]),
+        (d, lu): (&DMat<Native, B>, &DDLu),
+    ) -> Vec<Vec<Vec<u64>>> {
+        compute(
+            &Fl::<T, B>::from_vt_n(xv, xt),
+            &Fl::<T, B>::from_vt_n(yv, yt),
+            T::from_vt_n(ov, ot),
+            d,
+            lu,
+        )
+        .iter()
+        .map(|f| {
+            std::iter::once(bits(&f.val()))
+                .chain((0..N).map(|k| bits(&f.tan_k(k))))
+                .collect()
+        })
+        .collect()
+    }
+    let args = ((&xv, &xt[..]), (&yv, &yt[..]), (ov, &ot[..]), (&d, &lu));
+    let (own, counted) = (
+        run::<L>(args.0, args.1, args.2, args.3),
+        run::<Counted<L>>(args.0, args.1, args.2, args.3),
+    );
+    let same = own.iter().zip(&counted).all(|(a, c)| a == c);
+    let control = own
+        .iter()
+        .map(|o| (0..N).filter(|&k| o[1 + k] != o[1 + (k + 1) % N]).count())
+        .sum::<usize>();
+    println!(
+        "{name}: Counted gives the lane's bits: {same}; control {control} of {}",
+        own.len() * N
+    );
+    assert!(same, "{name}: Counted<L> is not L, bit for bit");
+    assert_eq!(
+        control,
+        own.len() * N,
+        "{name}: the control did not differ in every output"
+    );
+}
+
+#[test]
+fn counted_keeps_every_tangent() {
+    assert_eq!(
+        [
+            <Counted<Dun<N>> as Lane>::NTD,
+            <Counted<Qun<N>> as Lane>::NTD,
+            <Counted<Du> as Lane>::NTD
+        ],
+        [N, N, 1]
+    );
+    counted_case::<Dun<N>>("Counted<Dun<4>>", 61);
+    counted_case::<Qun<N>>("Counted<Qun<4>>", 62);
 }
