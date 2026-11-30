@@ -224,7 +224,8 @@ pub struct Cfg {
     /// splits it between the factors by their top exponents, MUT_DROP_PAIR drops the first block pair formed by
     /// convolution, MUT_SLOPE takes the output's scale from the slope plus one, MUT_CHUNK_TOP reads double- and
     /// quad-double outputs in chunks also at the top of f64's range, MUT_DROP_TILE leaves out the first tile pair,
-    /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term
+    /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term, MUT_STALE_X takes the pair before's transform
+    /// of x whenever it has the same digits and length
     pub mutate: u8,
 }
 
@@ -249,6 +250,9 @@ pub const MUT_CHUNK_TOP: u8 = 8;
 pub const MUT_DROP_TILE: u8 = 9;
 /// `Cfg::mutate`: a pair of more than 2^13 terms formed term by term, where the cost model prices tile pairs
 pub const MUT_NO_TILE: u8 = 10;
+/// `Cfg::mutate`: a pair takes the transform of the pair before's x when it has the same t and L, whatever block or
+/// tile of a its x is
+pub const MUT_STALE_X: u8 = 11;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -285,6 +289,9 @@ pub struct Stats {
     pub tiles: usize,
     /// of the pairs and tile pairs convolved, those that missed the 1/4 check and were then formed term by term
     pub fallback: usize,
+    /// of the pairs and tile pairs convolved, those that took x's transform from the pair before (the same block or
+    /// tile of a, the same digits and length)
+    pub reused: usize,
     /// blocks of a and of b
     pub blocks: (usize, usize),
     /// the largest distance of an inverse transform's value from the nearest integer, which the check keeps below 1/4
@@ -302,6 +309,7 @@ impl Stats {
         self.direct += o.direct;
         self.tiles += o.tiles;
         self.fallback += o.fallback;
+        self.reused += o.reused;
         self.blocks = (self.blocks.0.max(o.blocks.0), self.blocks.1.max(o.blocks.1));
         self.max_frac = self.max_frac.max(o.max_frac);
         self.digits = self.digits.max(o.digits);
@@ -431,6 +439,8 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
     st: &mut Stats,
     ws: &mut Work<S>,
 ) {
+    // xs is of an earlier call's slices, whose values may have changed
+    ws.xkey = None;
     // the control MUT_DROP_PAIR: the first pair that would be convolved (as one pair or by tiles)
     let mut drop = None;
     if cfg.mutate == MUT_DROP_PAIR {
@@ -1101,9 +1111,15 @@ fn mirror_blocks(nb: usize) -> impl Iterator<Item = (usize, usize)> {
     )
 }
 
+/// what fixes a factor's transform: its slice's address and length, the coefficients used, the block's start and
+/// frame, t and L
+type XKey = (usize, usize, usize, usize, [i32; LN], usize, usize);
+
 /// scratch of a block pair
 struct Work<S: Simd> {
     xs: Vec<C8<S>>,
+    /// what xs is the whole forward transform of, in this call
+    xkey: Option<XKey>,
     ys: Vec<C8<S>>,
     vs: Vec<C8<S>>,
     dig: Vec<V8<S>>,
@@ -1117,6 +1133,7 @@ impl<S: Simd> Work<S> {
     fn new() -> Self {
         Work {
             xs: Vec::new(),
+            xkey: None,
             ys: Vec::new(),
             vs: Vec::new(),
             dig: Vec::new(),
@@ -1266,19 +1283,28 @@ fn pair<S: Simd, E: Expansion<S>>(
     let tb = tables(m);
     let Plan { t, w, q0, nq } = plan(cfg, xa.spread, xb.spread, la, lb).expect("a pair within T_MAX digits");
     st.digits = st.digits.max(t);
-    load(
-        x,
-        la,
-        xa.start,
-        &xa.frame,
-        s,
-        t,
-        l,
-        &mut ws.xs,
-        &mut ws.dig,
-        tb,
-        cfg.mutate,
-    );
+    // x's transform from the pair before when its x was the same (consecutive pairs of a block, or tiles of a tile of
+    // a), the same digits and length
+    let xkey = (x.as_ptr() as usize, x.len(), la, xa.start, xa.frame, t, l);
+    let stale = cfg.mutate == MUT_STALE_X && ws.xkey.is_some_and(|k| (k.5, k.6) == (t, l));
+    let xdone = ws.xkey == Some(xkey) || stale;
+    st.reused += xdone as usize;
+    if !xdone {
+        ws.xkey = None;
+        load(
+            x,
+            la,
+            xa.start,
+            &xa.frame,
+            s,
+            t,
+            l,
+            &mut ws.xs,
+            &mut ws.dig,
+            tb,
+            cfg.mutate,
+        );
+    }
     load(
         y,
         lb,
@@ -1307,8 +1333,9 @@ fn pair<S: Simd, E: Expansion<S>>(
     for (b0, b1) in mirror_blocks(l / bl) {
         let firsts = [b0 * bl, b1 * bl];
         let firsts = &firsts[..1 + (b1 != b0) as usize];
-        for (sl, nz) in ws
-            .xs
+        // x's slabs only when they are not already transformed
+        let xsl = if xdone { &mut ws.xs[..0] } else { &mut ws.xs[..] };
+        for (sl, nz) in xsl
             .chunks_exact_mut(l)
             .map(|sl| (sl, la))
             .chain(ws.ys.chunks_exact_mut(l).map(|sl| (sl, lb)))
@@ -1346,6 +1373,9 @@ fn pair<S: Simd, E: Expansion<S>>(
                 dit_stages(sl, tb, 1, bl / 2, r0..r0 + bl);
             }
         }
+    }
+    if !xdone {
+        ws.xkey = Some(xkey);
     }
     for slab in ws.vs.chunks_exact_mut(l) {
         dit_stages(slab, tb, bl, l / 2, 0..l);
