@@ -8,7 +8,7 @@
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
-use multidouble::dual::{take_counts, Counted, Dc, Dtn, Du, Fu, Fun, Lane, Ou, Oun, Qu, COUNTED_OPS, F8};
+use multidouble::dual::{take_counts, Counted, Dc, Dtn, Du, Dun, Fu, Fun, Lane, Ou, Oun, Qu, Qun, COUNTED_OPS, F8};
 use multidouble::dv::DV;
 use multidouble::field::Fl;
 use multidouble::jet::{Jet, OJet, QJet};
@@ -192,6 +192,11 @@ fn dual_errors(wrong: bool) -> Vec<(&'static str, f64, bool)> {
 
     let s = Du { v: vd, d: one }.sqrt();
     out.push(("Du", worst(&od_of_dv(s.d.mul_f(w)), &od), same_dv(s.v, vd.sqrt())));
+    let s = Dun::<Native, 3> { v: vd, d: [one; 3] }.sqrt();
+    let e = (0..3)
+        .map(|k| worst(&od_of_dv(s.d[k].mul_f(w)), &od))
+        .fold(0.0, f64::max);
+    out.push(("Dun<3>", e, same_dv(s.v, vd.sqrt())));
     let s = Dc {
         v: vd,
         r: one,
@@ -210,7 +215,16 @@ fn dual_errors(wrong: bool) -> Vec<(&'static str, f64, bool)> {
     }
     .sqrt();
     let t = s.d.mul_pwr2(w).lanes().map(OD::from_qd);
-    out.push(("Qu", worst(&t, &oq), same_lanes(&s.v.lanes(), &vq.sqrt().lanes())));
+    out.push(("Qu", worst(&t, &oq), same_qd(&s.v.lanes(), &vq.sqrt().lanes())));
+    let s = Qun::<Native, 3> {
+        v: vq,
+        d: [QV::splat(QD::from_f64(1.0)); 3],
+    }
+    .sqrt();
+    let e = (0..3)
+        .map(|k| worst(&s.d[k].mul_pwr2(w).lanes().map(OD::from_qd), &oq))
+        .fold(0.0, f64::max);
+    out.push(("Qun<3>", e, same_qd(&s.v.lanes(), &vq.sqrt().lanes())));
     let s = Ou {
         v: vo,
         d: OV::splat(OD::from_f64(1.0)),
@@ -277,12 +291,29 @@ fn same_lanes<T: PartialEq>(a: &[T; 8], b: &[T; 8]) -> bool {
     a == b
 }
 
+/// every part of every quad-double lane, bit for bit (`==` takes +0.0 and -0.0 as equal)
+fn same_qd(a: &[QD; 8], b: &[QD; 8]) -> bool {
+    a.iter()
+        .zip(b)
+        .all(|(x, y)| (0..4).all(|i| x.x[i].to_bits() == y.x[i].to_bits()))
+}
+
+/// Control of `same_qd`: a trailing part that is -0.0 where the other is +0.0 differs, though the lanes are `==`
+#[test]
+fn same_qd_sees_the_sign_of_a_zero() {
+    let a = [QD::from_f64(1.0); 8];
+    let mut b = a;
+    assert!(same_qd(&a, &b));
+    b[3].x[3] = -0.0;
+    assert!(a == b && !same_qd(&a, &b));
+}
+
 /// the tolerance of each dual lane's tangent, relative: 2^-100 for double-double tangents, 2^-200 quad-double,
 /// 2^-400 octo-double, 2^-50 f64 (F8 has none)
 fn dual_tol(name: &str) -> f64 {
     match name {
-        "Du" | "Dc" => 2f64.powi(-100),
-        "Qu" => 2f64.powi(-200),
+        "Du" | "Dun<3>" | "Dc" => 2f64.powi(-100),
+        "Qu" | "Qun<3>" => 2f64.powi(-200),
         "Ou" | "Oun<3>" => 2f64.powi(-400),
         _ => 2f64.powi(-50),
     }
@@ -290,9 +321,9 @@ fn dual_tol(name: &str) -> f64 {
 
 /// Pass, written before the first run: at the values of `values()` with tangent 1, every dual lane's tangent is
 /// within its precision's tolerance (`dual_tol`: 2^-100 relative for double-double tangents, 2^-200 quad-double,
-/// 2^-400 octo-double, 2^-50 f64) of 1 / (2 sqrt v) in octo-double, every tangent of `Dc`, `Oun`, `Dtn` and `Fun`
-/// included, and every lane's value is bitwise its value lane's root. The controls: the tangents doubled fail every
-/// tolerance, and one NaN tangent fails the check.
+/// 2^-400 octo-double, 2^-50 f64) of 1 / (2 sqrt v) in octo-double, every tangent of `Dc`, `Dun`, `Qun`, `Oun`, `Dtn`
+/// and `Fun` included, and every lane's value is bitwise its value lane's root. The controls: the tangents doubled
+/// fail every tolerance, and one NaN tangent fails the check.
 #[test]
 fn dual_tangents_are_half_the_reciprocal_root() {
     let mut nan = od_of_dv(DV::splat_f(1.0));
