@@ -242,7 +242,7 @@ pub struct Cfg {
     /// convolution, MUT_SLOPE takes the output's scale from the slope plus one, MUT_CHUNK_TOP reads double- and
     /// quad-double outputs in chunks also at the top of f64's range, MUT_DROP_TILE leaves out the first tile pair,
     /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term, MUT_NO_NTT by the f64 FFT, MUT_NTT_TWIDDLE and
-    /// MUT_NTT_GARNER give the NTT a wrong twiddle and a wrong CRT step; MUT_NO_NTT is a flag, alone or with another code
+    /// MUT_NTT_GARNER give the NTT a wrong twiddle and a wrong CRT step, MUT_NTT_EDGE moves quad-double's NTT edge; MUT_NO_NTT is a flag, alone or with another code
     pub mutate: u8,
 }
 
@@ -274,6 +274,9 @@ pub const MUT_NO_NTT: u8 = 0x80;
 pub const MUT_NTT_TWIDDLE: u8 = 12;
 /// `Cfg::mutate`: the NTT's Garner step without its second term (the CRT's result is the residue mod the first prime)
 pub const MUT_NTT_GARNER: u8 = 13;
+/// `Cfg::mutate`: quad-double's entry of the NTT's edge table moved from 2^13 to 2^16 terms, so a pair of up to 2^16
+/// terms is formed by the f64 FFT's tiles (the other expansions keep 2^13)
+pub const MUT_NTT_EDGE: u8 = 14;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -480,7 +483,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 let o = xa.start + xb.start;
                 if o < n {
                     let (la, lb) = ((xa.end - xa.start).min(n - o), (xb.end - xb.start).min(n - o));
-                    if !matches!(route(cfg, xa.spread, xb.spread, la, lb), Route::Direct) {
+                    if !matches!(route(cfg, E::NP, xa.spread, xb.spread, la, lb), Route::Direct) {
                         drop = Some((ia, ib));
                         break 'find;
                     }
@@ -497,7 +500,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             st.pairs += 1;
             let (x, y) = (&a[xa.start..xa.end], &b[xb.start..xb.end]);
             let (la, lb) = (x.len().min(n - o), y.len().min(n - o));
-            let rt = route(cfg, xa.spread, xb.spread, la, lb);
+            let rt = route(cfg, E::NP, xa.spread, xb.spread, la, lb);
             // digits too wide for digits and parts_of: the pair term by term (`cost` prices the same)
             if matches!(rt, Route::Direct) {
                 st.direct += 1;
@@ -578,14 +581,28 @@ enum Route {
     Ntt(NttPlan),
 }
 
-/// The route of a pair of la x lb terms (cut to the outputs below n): the f64 FFT up to 2^13 terms, the NTT above (bits
-/// at 2^13 terms and below are those of the f64 FFT alone), term by term where the digits do not fit.
-fn route(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Route {
+/// The most terms (la + lb - 1) of a pair the f64 FFT forms, by the expansion's parts (double-, quad- and octo-double):
+/// the NTT forms a longer one. One table for every backend, so that the bits depend on it alone, and at least 2^13, the
+/// f64 FFT's tables. The rows of the NTT against the f64 tiles (#1121 on NEON, #1120 on x86 and NEON) put it at 2^13 for
+/// each: the NTT wins every row from 2^14 terms but quad-double's decaying series of 16384 and 32768 terms (+10.5%, a
+/// pricing of the blocks and not of the transform).
+fn ntt_edge(cfg: &Cfg, parts: usize) -> usize {
+    const TABLE: [(usize, usize); 3] = [(2, 1 << 13), (4, 1 << 13), (8, 1 << 13)];
+    if parts == 4 && cfg.code() == MUT_NTT_EDGE {
+        return 1 << 16;
+    }
+    TABLE.iter().find(|e| e.0 == parts).map_or(1 << LMAX_LOG2, |e| e.1)
+}
+
+/// The route of a pair of la x lb terms (cut to the outputs below n), of coefficients of `parts` f64 parts: the f64 FFT up to the
+/// NTT's edge (2^13 terms or more, `ntt_edge`), the NTT above (bits at 2^13 terms and below are those of the f64 FFT
+/// alone), term by term where the digits do not fit.
+fn route(cfg: &Cfg, parts: usize, ha: i32, hb: i32, la: usize, lb: usize) -> Route {
     if tiled(la, lb) {
         if cfg.code() == MUT_NO_TILE {
             return Route::Direct;
         }
-        if cfg.mutate & MUT_NO_NTT == 0 {
+        if cfg.mutate & MUT_NO_NTT == 0 && la + lb - 1 > ntt_edge(cfg, parts) {
             if let Some(np) = ntt_plan(cfg, ha, hb, la, lb) {
                 return Route::Ntt(np);
             }
@@ -921,7 +938,7 @@ fn cost<S: Simd, E: Expansion<S>>(ba: &[Block], bb: &[Block], n: usize, cfg: &Cf
                 continue;
             }
             let (la, lb) = ((xa.end - xa.start).min(n - o), (xb.end - xb.start).min(n - o));
-            match route(cfg, xa.spread, xb.spread, la, lb) {
+            match route(cfg, E::NP, xa.spread, xb.spread, la, lb) {
                 Route::Direct => c += E::PROD_S * (la * lb) as f64,
                 Route::Float if !tiled(la, lb) => c += pair_cost::<S, E>(cfg, xa.spread, xb.spread, la, lb, n - o),
                 Route::Float => {
