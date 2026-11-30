@@ -6,9 +6,11 @@
 //!   unit tangent on one unknown gives one exact Jacobian column.
 //! * `F8`, `Fu`: the same in plain f64 (one `V8` per value / tangent), for the mixed-precision Newton's f64 Jacobian.
 //!   Constants and inputs, which the trait passes as double-double, enter as their hi parts.
+//! * `Dun<N>`: a double-double value with N double-double tangents, each bit for bit the tangent of a `Du` evaluation.
 //! * `Dtn<N>`: a double-double value with N plain-f64 tangents: N Jacobian columns from one evaluation, the base
 //!   trajectory computed once (and to double-double accuracy) for all of them. `Fun<N>` is the same in plain f64.
 //! * `Qu`: value + one tangent, both quad-double (`QV`): exact Jacobian columns to quad-double accuracy.
+//!   `Qun<N>` carries N quad-double tangents, each bit for bit a `Qu` evaluation's.
 //! * `Ou`: value + one tangent, both octo-double (`crate::ov::OV`): exact Jacobian columns to octo-double accuracy.
 //!   `Oun<N>` carries N octo-double tangents, each bit for bit an `Ou` evaluation's.
 //! * `crate::ov::OV`: values in octo-double (`VAL_OD`), with double-double constants and inputs, as `QV` is.
@@ -178,8 +180,8 @@ pub trait Lane:
     const TAN_F64: bool = false;
     /// number of f64 tangents (`tan64`; 0 unless TAN_F64)
     const NT: usize = 0;
-    /// values in quad-double (`QV`, `Qu`, `crate::jet::QJet<N>`): a solve with a double-double LU is refined for such
-    /// a lane with the residual formed in its arithmetic (`crate::field::FieldSolve::solve_lanes_refine`; a jet's
+    /// values in quad-double (`QV`, `Qu`, `Qun`, `crate::jet::QJet<N>`): a solve with a double-double LU is refined for
+    /// such a lane with the residual formed in its arithmetic (`crate::field::FieldSolve::solve_lanes_refine`; a jet's
     /// solve goes order by order, `NJ`)
     const VAL_QD: bool = false;
     /// values in octo-double (`crate::ov::OV`, `Ou`, `Oun`, `crate::jet::OJet<N>`): as for `VAL_QD`, a solve with a
@@ -286,7 +288,7 @@ pub trait Lane:
     /// a + x y into a, with the accumulator and the operands borrowed: bitwise `acc`. Moving them copies the jets'
     /// accumulators and coefficients, several kilobytes each (`[QDotAcc; N]` and N quad-double coefficients for
     /// `crate::jet::QJet<N>`), once per term of a sum. The default is `acc`. The jets, `Dtn` and `Fun` add in place,
-    /// `QV` and `Qu` through `QDotAcc::add_prod_mut`, `crate::ov::OV`, `Ou` and `Oun` through
+    /// `QV`, `Qu` and `Qun` through `QDotAcc::add_prod_mut`, `crate::ov::OV`, `Ou` and `Oun` through
     /// `crate::ov::ODotAcc::add_prod_mut`.
     #[inline(always)]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
@@ -341,8 +343,8 @@ pub trait Lane:
         *into = *from
     }
     /// number of tangents carried in the value's arithmetic (`tan_k`, `from_vt_n`): one on a dual lane with a
-    /// tangent of its value's precision, N on `Oun<N>`, none on every other lane (jets; the f64 tangents of `TAN_F64` lanes
-    /// are `NT`'s)
+    /// tangent of its value's precision, N on `Dun<N>`, `Qun<N>` and `Oun<N>`, none on every other lane (jets; the f64
+    /// tangents of `TAN_F64` lanes are `NT`'s)
     const NTD: usize = (Self::TANGENT && !Self::TAN_F64 && Self::NJ == 0) as usize;
     /// tangent k < NTD rounded to double-double; by default `tan()` for k = 0
     #[inline(always)]
@@ -597,6 +599,230 @@ impl<S: Simd> Lane for Du<S> {
         Du {
             v: a.0.finish(),
             d: a.1.finish(),
+        }
+    }
+}
+
+/// Forward-mode dual number over double-double lanes with N tangents: value `v` and tangents `d`, all `DV`, so
+/// that one evaluation with a unit tangent on each of N unknowns gives N Jacobian columns, the value's operations
+/// done once for all of them. Each tangent runs `Du`'s operations on its own (`Du`'s product, quotient, root and dot
+/// accumulators, in the same order, and its squares `Lane::block_mul` of the relaxed products, from the same side
+/// `BLOCK_MIN`), so tangent k is bit for bit the tangent of a `Du` evaluation seeded as tangent k, and the value bit
+/// for bit its value. A series of N + 1 double-double coefficients per order holds the evaluation's sums, against 2 N
+/// for N `Du` evaluations.
+#[derive(Clone, Copy, Debug)]
+pub struct Dun<S: Simd, const N: usize> {
+    /// the value
+    pub v: DV<S>,
+    /// the tangents
+    pub d: [DV<S>; N],
+}
+
+impl<S: Simd, const N: usize> Add for Dun<S, N> {
+    type Output = Self;
+    /// value and tangents added
+    #[inline(always)]
+    fn add(self, o: Self) -> Self {
+        Dun {
+            v: self.v + o.v,
+            d: std::array::from_fn(|k| self.d[k] + o.d[k]),
+        }
+    }
+}
+impl<S: Simd, const N: usize> Sub for Dun<S, N> {
+    type Output = Self;
+    /// value and tangents subtracted
+    #[inline(always)]
+    fn sub(self, o: Self) -> Self {
+        Dun {
+            v: self.v - o.v,
+            d: std::array::from_fn(|k| self.d[k] - o.d[k]),
+        }
+    }
+}
+impl<S: Simd, const N: usize> Neg for Dun<S, N> {
+    type Output = Self;
+    /// value and tangents negated
+    #[inline(always)]
+    fn neg(self) -> Self {
+        Dun {
+            v: -self.v,
+            d: self.d.map(|x| -x),
+        }
+    }
+}
+impl<S: Simd, const N: usize> Mul for Dun<S, N> {
+    type Output = Self;
+    /// the product, each tangent v o.d + d o.v through the dot accumulator as `Du`'s
+    #[inline(always)]
+    fn mul(self, o: Self) -> Self {
+        let d = std::array::from_fn(|k| {
+            DDotAcc::zero()
+                .add_prod(self.v, o.d[k])
+                .add_prod(self.d[k], o.v)
+                .finish()
+        });
+        Dun { v: self.v * o.v, d }
+    }
+}
+impl<S: Simd, const N: usize> Div for Dun<S, N> {
+    type Output = Self;
+    /// the quotient q = v / o.v, each tangent (d - q o.d) / o.v (the quotient rule, whose - and * the lint flags)
+    #[inline(always)]
+    #[allow(clippy::suspicious_arithmetic_impl)]
+    fn div(self, o: Self) -> Self {
+        let q = self.v / o.v;
+        Dun {
+            v: q,
+            d: std::array::from_fn(|k| (self.d[k] - q * o.d[k]) / o.v),
+        }
+    }
+}
+
+impl<S: Simd, const N: usize> Lane for Dun<S, N> {
+    const BLOCK_MIN: usize = 512;
+    /// the squares of the relaxed products: the value's and each tangent's two by `crate::series::mullow`, as `Du`'s
+    fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
+        crate::series::block_mul_dual_n::<S, DV<S>, Self, N>(x, y, acc, |u| (u.v, u.d))
+    }
+    type S = S;
+    type Acc = (DDotAcc<S>, [DDotAcc<S>; N]);
+    dd_param!();
+    const TANGENT: bool = true;
+    const NTD: usize = N;
+    /// zero value and tangents
+    #[inline(always)]
+    fn zero() -> Self {
+        Dun {
+            v: DV::zero(),
+            d: [DV::zero(); N],
+        }
+    }
+    /// the constant c, exactly, with zero tangents
+    #[inline(always)]
+    fn cst(c: DV<S>) -> Self {
+        Dun {
+            v: c,
+            d: [DV::zero(); N],
+        }
+    }
+    /// value and tangents times the constant c
+    #[inline(always)]
+    fn mulc(self, c: DV<S>) -> Self {
+        Dun {
+            v: self.v * c,
+            d: self.d.map(|x| x * c),
+        }
+    }
+    /// value and tangents times an exact f64
+    #[inline(always)]
+    fn mulf(self, s: f64) -> Self {
+        Dun {
+            v: self.v.mul_f(s),
+            d: self.d.map(|x| x.mul_f(s)),
+        }
+    }
+    /// value and tangents times a power of two, exactly
+    #[inline(always)]
+    fn mul_pwr2(self, s: f64) -> Self {
+        Dun {
+            v: self.v.mul_pwr2(s),
+            d: self.d.map(|x| x.mul_pwr2(s)),
+        }
+    }
+    /// the value plus the constant c
+    #[inline(always)]
+    fn addc(self, c: DV<S>) -> Self {
+        Dun {
+            v: self.v + c,
+            d: self.d,
+        }
+    }
+    /// all 8 lanes of value and tangents = lane j
+    #[inline(always)]
+    fn bcast(self, j: usize) -> Self {
+        Dun {
+            v: self.v.bcast(j),
+            d: self.d.map(|x| x.bcast(j)),
+        }
+    }
+    /// the value rounded to double-double
+    #[inline(always)]
+    fn val(self) -> DV<S> {
+        self.v
+    }
+    /// the first tangent rounded to double-double
+    #[inline(always)]
+    fn tan(self) -> DV<S> {
+        self.tan_k(0)
+    }
+    /// tangent k rounded to double-double
+    #[inline(always)]
+    fn tan_k(self, k: usize) -> DV<S> {
+        if k < N {
+            self.d[k]
+        } else {
+            DV::zero()
+        }
+    }
+    /// value v and first tangent t, exactly, the other tangents zero
+    #[inline(always)]
+    fn from_vt(v: DV<S>, t: DV<S>) -> Self {
+        let mut x = Self::cst(v);
+        if N > 0 {
+            x.d[0] = t;
+        }
+        x
+    }
+    /// value v and tangents t, exactly (zero past t)
+    #[inline(always)]
+    fn from_vt_n(v: DV<S>, t: &[DV<S>]) -> Self {
+        Dun {
+            v,
+            d: std::array::from_fn(|k| t.get(k).copied().unwrap_or_else(DV::zero)),
+        }
+    }
+    /// the empty sums of the value and of the tangents
+    #[inline(always)]
+    fn acc0() -> Self::Acc {
+        (DDotAcc::zero(), [DDotAcc::zero(); N])
+    }
+    /// a + x y: the value's product and each tangent's two, as `Du`'s
+    #[inline(always)]
+    fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
+        (
+            a.0.add_prod(x.v, y.v),
+            std::array::from_fn(|k| a.1[k].add_prod(x.v, y.d[k]).add_prod(x.d[k], y.v)),
+        )
+    }
+    /// a + x c, c a constant lane vector
+    #[inline(always)]
+    fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
+        (
+            a.0.add_prod(x.v, c),
+            std::array::from_fn(|k| a.1[k].add_prod(x.d[k], c)),
+        )
+    }
+    /// a + x
+    #[inline(always)]
+    fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
+        (a.0.add(x.v), std::array::from_fn(|k| a.1[k].add(x.d[k])))
+    }
+    /// the sums of the value and of the tangents
+    #[inline(always)]
+    fn fin(a: Self::Acc) -> Self {
+        Dun {
+            v: a.0.finish(),
+            d: a.1.map(|x| x.finish()),
+        }
+    }
+    /// the value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
+    #[inline(always)]
+    fn coef(self, k: usize) -> DV<S> {
+        match k {
+            0 => self.v,
+            k if k <= N => self.d[k - 1],
+            _ => DV::zero(),
         }
     }
 }
@@ -952,6 +1178,242 @@ impl<S: Simd> Lane for Qu<S> {
         match k {
             0 => self.v,
             1 => self.d,
+            _ => QV::zero(),
+        }
+    }
+}
+
+/// Forward-mode dual number over quad-double lanes with N tangents: value `v` and tangents `d`, all `QV`, so
+/// that one evaluation with a unit tangent on each of N unknowns gives N Jacobian columns, the value's operations
+/// done once for all of them. Each tangent runs `Qu`'s operations on its own (`Qu`'s product, quotient, root and dot
+/// accumulators, in the same order, and its squares `Lane::block_mul` of the relaxed products, from the same side
+/// `BLOCK_MIN`), so tangent k is bit for bit the tangent of a `Qu` evaluation seeded as tangent k, and the value bit
+/// for bit its value. A series of N + 1 quad-double coefficients per order holds the evaluation's sums, against 2 N
+/// for N `Qu` evaluations.
+#[derive(Clone, Copy, Debug)]
+pub struct Qun<S: Simd, const N: usize> {
+    /// the value
+    pub v: QV<S>,
+    /// the tangents
+    pub d: [QV<S>; N],
+}
+
+impl<S: Simd, const N: usize> Add for Qun<S, N> {
+    type Output = Self;
+    /// value and tangents added
+    #[inline(always)]
+    fn add(self, o: Self) -> Self {
+        Qun {
+            v: self.v + o.v,
+            d: std::array::from_fn(|k| self.d[k] + o.d[k]),
+        }
+    }
+}
+impl<S: Simd, const N: usize> Sub for Qun<S, N> {
+    type Output = Self;
+    /// value and tangents subtracted
+    #[inline(always)]
+    fn sub(self, o: Self) -> Self {
+        Qun {
+            v: self.v - o.v,
+            d: std::array::from_fn(|k| self.d[k] - o.d[k]),
+        }
+    }
+}
+impl<S: Simd, const N: usize> Neg for Qun<S, N> {
+    type Output = Self;
+    /// value and tangents negated
+    #[inline(always)]
+    fn neg(self) -> Self {
+        Qun {
+            v: -self.v,
+            d: self.d.map(|x| -x),
+        }
+    }
+}
+impl<S: Simd, const N: usize> Mul for Qun<S, N> {
+    type Output = Self;
+    /// the product, each tangent v o.d + d o.v through the dot accumulator as `Qu`'s
+    #[inline(always)]
+    fn mul(self, o: Self) -> Self {
+        let d = std::array::from_fn(|k| {
+            QDotAcc::zero()
+                .add_prod(self.v, o.d[k])
+                .add_prod(self.d[k], o.v)
+                .finish()
+        });
+        Qun { v: self.v * o.v, d }
+    }
+}
+impl<S: Simd, const N: usize> Div for Qun<S, N> {
+    type Output = Self;
+    /// the quotient q = v / o.v, each tangent (d - q o.d) / o.v (the quotient rule, whose - and * the lint flags)
+    #[inline(always)]
+    #[allow(clippy::suspicious_arithmetic_impl)]
+    fn div(self, o: Self) -> Self {
+        let q = self.v / o.v;
+        Qun {
+            v: q,
+            d: std::array::from_fn(|k| (self.d[k] - q * o.d[k]) / o.v),
+        }
+    }
+}
+
+impl<S: Simd, const N: usize> Lane for Qun<S, N> {
+    const BLOCK_MIN: usize = 64;
+    /// the squares of the relaxed products: the value's and each tangent's two by `crate::series::mullow`, as `Qu`'s
+    fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
+        crate::series::block_mul_dual_n::<S, QV<S>, Self, N>(x, y, acc, |u| (u.v, u.d))
+    }
+    type S = S;
+    type Acc = (QDotAcc<S>, [QDotAcc<S>; N]);
+    dd_param!();
+    const TANGENT: bool = true;
+    const VAL_QD: bool = true;
+    const NTD: usize = N;
+    /// zero value and tangents
+    #[inline(always)]
+    fn zero() -> Self {
+        Qun {
+            v: QV::zero(),
+            d: [QV::zero(); N],
+        }
+    }
+    /// the constant c, exactly, with zero tangents
+    #[inline(always)]
+    fn cst(c: DV<S>) -> Self {
+        Qun {
+            v: QV::from_dv(c),
+            d: [QV::zero(); N],
+        }
+    }
+    /// value and tangents times the constant c
+    #[inline(always)]
+    fn mulc(self, c: DV<S>) -> Self {
+        let c = QV::from_dv(c);
+        Qun {
+            v: self.v * c,
+            d: self.d.map(|x| x * c),
+        }
+    }
+    /// value and tangents times an exact f64
+    #[inline(always)]
+    fn mulf(self, s: f64) -> Self {
+        Qun {
+            v: self.v.mul_f(s),
+            d: self.d.map(|x| x.mul_f(s)),
+        }
+    }
+    /// value and tangents times a power of two, exactly
+    #[inline(always)]
+    fn mul_pwr2(self, s: f64) -> Self {
+        Qun {
+            v: self.v.mul_pwr2(s),
+            d: self.d.map(|x| x.mul_pwr2(s)),
+        }
+    }
+    /// the value plus the constant c
+    #[inline(always)]
+    fn addc(self, c: DV<S>) -> Self {
+        Qun {
+            v: self.v + QV::from_dv(c),
+            d: self.d,
+        }
+    }
+    /// all 8 lanes of value and tangents = lane j
+    #[inline(always)]
+    fn bcast(self, j: usize) -> Self {
+        Qun {
+            v: self.v.bcast(j),
+            d: self.d.map(|x| x.bcast(j)),
+        }
+    }
+    /// the value rounded to double-double
+    #[inline(always)]
+    fn val(self) -> DV<S> {
+        self.v.to_dv()
+    }
+    /// the first tangent rounded to double-double
+    #[inline(always)]
+    fn tan(self) -> DV<S> {
+        self.tan_k(0)
+    }
+    /// tangent k rounded to double-double
+    #[inline(always)]
+    fn tan_k(self, k: usize) -> DV<S> {
+        if k < N {
+            self.d[k].to_dv()
+        } else {
+            DV::zero()
+        }
+    }
+    /// value v and first tangent t, exactly, the other tangents zero
+    #[inline(always)]
+    fn from_vt(v: DV<S>, t: DV<S>) -> Self {
+        let mut x = Self::cst(v);
+        if N > 0 {
+            x.d[0] = QV::from_dv(t);
+        }
+        x
+    }
+    /// value v and tangents t, exactly (zero past t)
+    #[inline(always)]
+    fn from_vt_n(v: DV<S>, t: &[DV<S>]) -> Self {
+        Qun {
+            v: QV::from_dv(v),
+            d: std::array::from_fn(|k| t.get(k).map_or_else(QV::zero, |&x| QV::from_dv(x))),
+        }
+    }
+    /// the empty sums of the value and of the tangents
+    #[inline(always)]
+    fn acc0() -> Self::Acc {
+        (QDotAcc::zero(), [QDotAcc::zero(); N])
+    }
+    /// a + x y: the value's product and each tangent's two, as `Qu`'s
+    #[inline(always)]
+    fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
+        (
+            a.0.add_prod(x.v, y.v),
+            std::array::from_fn(|k| a.1[k].add_prod(x.v, y.d[k]).add_prod(x.d[k], y.v)),
+        )
+    }
+    /// `acc` in place (`QDotAcc::add_prod_mut`)
+    #[inline(always)]
+    fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
+        a.0.add_prod_mut(&x.v, &y.v);
+        for k in 0..N {
+            a.1[k].add_prod_mut(&x.v, &y.d[k]);
+            a.1[k].add_prod_mut(&x.d[k], &y.v);
+        }
+    }
+    /// a + x c, c a constant lane vector
+    #[inline(always)]
+    fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
+        let c = QV::from_dv(c);
+        (
+            a.0.add_prod(x.v, c),
+            std::array::from_fn(|k| a.1[k].add_prod(x.d[k], c)),
+        )
+    }
+    /// a + x
+    #[inline(always)]
+    fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
+        (a.0.add(x.v), std::array::from_fn(|k| a.1[k].add(x.d[k])))
+    }
+    /// the sums of the value and of the tangents
+    #[inline(always)]
+    fn fin(a: Self::Acc) -> Self {
+        Qun {
+            v: a.0.finish(),
+            d: a.1.map(|x| x.finish()),
+        }
+    }
+    /// the quad-double value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
+    #[inline(always)]
+    fn coef_qd(self, k: usize) -> QV<S> {
+        match k {
+            0 => self.v,
+            k if k <= N => self.d[k - 1],
             _ => QV::zero(),
         }
     }
@@ -1414,8 +1876,9 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
     }
 }
 
-/// A dual lane whose value and tangents are in one lane type `V` (octo-double for `Ou` and `Oun<N>`): built from them
-/// exactly and read back exactly, for code that seeds several tangents at once (a Jacobian's columns)
+/// A dual lane whose value and tangents are in one lane type `V` (double-double for `Du` and `Dun<N>`, quad-double for
+/// `Qu` and `Qun<N>`, octo-double for `Ou` and `Oun<N>`): built from them exactly and read back exactly, for code
+/// that seeds several tangents at once (a Jacobian's columns)
 pub trait Tangents: Lane {
     /// the lane type of the value and of each tangent
     type V: Lane<S = Self::S>;
@@ -1444,6 +1907,84 @@ impl<S: Simd> Tangents for Ou<S> {
     fn tangent(&self, k: usize) -> OV<S> {
         debug_assert_eq!(k, 0, "Ou has one tangent");
         self.d
+    }
+}
+
+impl<S: Simd> Tangents for Du<S> {
+    type V = DV<S>;
+    #[inline(always)]
+    fn from_tangents(v: DV<S>, t: &[DV<S>]) -> Self {
+        Du {
+            v,
+            d: t.first().copied().unwrap_or_else(DV::zero),
+        }
+    }
+    #[inline(always)]
+    fn value(&self) -> DV<S> {
+        self.v
+    }
+    #[inline(always)]
+    fn tangent(&self, k: usize) -> DV<S> {
+        debug_assert_eq!(k, 0, "Du has one tangent");
+        self.d
+    }
+}
+
+impl<S: Simd> Tangents for Qu<S> {
+    type V = QV<S>;
+    #[inline(always)]
+    fn from_tangents(v: QV<S>, t: &[QV<S>]) -> Self {
+        Qu {
+            v,
+            d: t.first().copied().unwrap_or_else(QV::zero),
+        }
+    }
+    #[inline(always)]
+    fn value(&self) -> QV<S> {
+        self.v
+    }
+    #[inline(always)]
+    fn tangent(&self, k: usize) -> QV<S> {
+        debug_assert_eq!(k, 0, "Qu has one tangent");
+        self.d
+    }
+}
+
+impl<S: Simd, const N: usize> Tangents for Dun<S, N> {
+    type V = DV<S>;
+    #[inline(always)]
+    fn from_tangents(v: DV<S>, t: &[DV<S>]) -> Self {
+        Dun {
+            v,
+            d: std::array::from_fn(|k| t.get(k).copied().unwrap_or_else(DV::zero)),
+        }
+    }
+    #[inline(always)]
+    fn value(&self) -> DV<S> {
+        self.v
+    }
+    #[inline(always)]
+    fn tangent(&self, k: usize) -> DV<S> {
+        self.d[k]
+    }
+}
+
+impl<S: Simd, const N: usize> Tangents for Qun<S, N> {
+    type V = QV<S>;
+    #[inline(always)]
+    fn from_tangents(v: QV<S>, t: &[QV<S>]) -> Self {
+        Qun {
+            v,
+            d: std::array::from_fn(|k| t.get(k).copied().unwrap_or_else(QV::zero)),
+        }
+    }
+    #[inline(always)]
+    fn value(&self) -> QV<S> {
+        self.v
+    }
+    #[inline(always)]
+    fn tangent(&self, k: usize) -> QV<S> {
+        self.d[k]
     }
 }
 
