@@ -758,6 +758,52 @@ fn relaxed_without_squares_is_cs_range() {
     }
 }
 
+/// `sum_lane` is lane vector b of `sum`, bit for bit, on the ranges of a Cauchy product's online use (0..=k, 1..=k and
+/// 0..=k-1), with squares from side s0. Returns whether every lane vector is, and whether the other lane's `sum_lane`
+/// (the control) differs somewhere.
+fn relaxed_sum_lane<T: Lane<S = Native>>(n: usize, s0: usize) -> (bool, bool) {
+    let mut r = Rng(11);
+    let tab: Vec<DD> = (0..4 * n * 8 * B).map(|_| DD::new(r.sym(), r.sym() * 1e-17)).collect();
+    let tab = &tab;
+    let at = |a: usize| move |i: usize, p: usize| tab[(a * n + i) * 8 * B + p];
+    let x = field_series::<T>(n, at(0), at(1));
+    let y = field_series::<T>(n, at(2), at(3));
+    let mut pr = Relaxed::<T, B>::with_min(n, s0);
+    let (mut ok, mut differs) = (true, false);
+    for k in 0..n {
+        let mut ranges = vec![(0, k)];
+        if k >= 1 {
+            ranges.extend([(1, k), (0, k - 1)]);
+        }
+        for (lo, hi) in ranges {
+            let want = [pr.sum(&x, &y, k, lo, hi)];
+            let got = [Fl::<T, B>(std::array::from_fn(|b| pr.sum_lane(b, &x, &y, k, lo, hi)))];
+            let other = [Fl::<T, B>(std::array::from_fn(|b| {
+                pr.sum_lane((b + 1) % B, &x, &y, k, lo, hi)
+            }))];
+            ok &= same(&want, &got);
+            differs |= !same(&want, &other);
+        }
+        pr.step(&x, &y, k);
+    }
+    (ok, differs)
+}
+
+#[test]
+fn relaxed_sum_lane_is_sum() {
+    let all = [
+        relaxed_sum_lane::<DV>(150, 4),
+        relaxed_sum_lane::<QV>(150, 4),
+        relaxed_sum_lane::<OV>(150, 4),
+        relaxed_sum_lane::<Du>(150, 4),
+        relaxed_sum_lane::<QV>(600, QV::BLOCK_MIN),
+        relaxed_sum_lane::<OV>(600, OV::BLOCK_MIN),
+    ];
+    println!("relaxed sum_lane, (equal, control differs) for DV QV OV Du, QV and OV own squares: {all:?}");
+    assert!(all.iter().all(|&(ok, _)| ok), "sum_lane is not lane vector b of sum");
+    assert!(all.iter().all(|&(_, d)| d), "the other-lane control did not differ");
+}
+
 /// The planted quotient on full-precision coefficients: a_0 = 1, |a_i| ~ 2^(-2i - 3), |y_i| ~ 2^-0.5i, r = a y in
 /// octo-double rounded to the lane; y solved online with relaxed sums (squares from s0) and with naive sums. Returns
 /// max_k max_lanes |y_relaxed - y_naive| / sum_i |a_i| |y_(k-i)|.

@@ -136,6 +136,43 @@ fn matrix(r: &mut Rng) -> (DMat<Native, B>, Vec<DD>) {
     (DMat::from_rows(&h, &l), a)
 }
 
+/// `DMat::apply_lane` is lane vector b of `DMat::apply`, bit for bit, on the lanes that take the default product
+/// (DV, QV, OV, Du) and on those with their own (F8, Fu, Dtn, Fun, through the whole product); the other lane's
+/// product, the control, differs.
+fn apply_lane_case<T: Lane<S = Native> + MatLane>(r: &mut Rng) -> (bool, bool) {
+    let (d, _) = matrix(r);
+    let (fv, _) = field(r, 1.0);
+    let (ft, _) = field(r, 1.0);
+    let f = Fl::<T, B>::from_vt(&fv, &ft);
+    let bits = |x: &T| -> Vec<[u64; 8]> {
+        (0..2)
+            .flat_map(|c| x.coef_od(c).c.map(|p| p.to_array().map(f64::to_bits)))
+            .collect()
+    };
+    let want = d.apply(&f);
+    let ok = (0..B).all(|b| bits(&d.apply_lane(b, &f)) == bits(&want.0[b]));
+    let differs = (0..B).any(|b| bits(&d.apply_lane((b + 1) % B, &f)) != bits(&want.0[b]));
+    (ok, differs)
+}
+
+#[test]
+fn apply_lane_is_apply() {
+    use multidouble::native::OV;
+    let mut r = Rng(77);
+    let all = [
+        apply_lane_case::<DV>(&mut r),
+        apply_lane_case::<QV>(&mut r),
+        apply_lane_case::<OV>(&mut r),
+        apply_lane_case::<Du>(&mut r),
+    ];
+    println!("apply_lane, (equal, control differs) for DV QV OV Du: {all:?}");
+    assert!(
+        all.iter().all(|&(ok, _)| ok),
+        "apply_lane is not lane vector b of apply"
+    );
+    assert!(all.iter().all(|&(_, d)| d), "the other-lane control did not differ");
+}
+
 /// D f for every lane type: double-double (DV, and Du's value and tangent) within 2^-100 of sum |D_ij f_j| of the
 /// quad-double product (control: D transposed misses it); quad-double (QV) within 2^-200; the f64 lanes bitwise the
 /// scalar fma chains over the columns' hi parts in column order (F8, Fu, Fun<2>, and Dtn<2>'s tangents, whose value is

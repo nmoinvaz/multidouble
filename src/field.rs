@@ -1025,6 +1025,26 @@ impl<S: Simd, const B: usize> DMat<S, B> {
         T::dmat_apply(self, f)
     }
 
+    /// Lane vector b of `apply`, bitwise (`MatLane::dmat_apply_lane`), so that a caller can form the B lane vectors
+    /// on separate threads
+    #[inline]
+    pub fn apply_lane<T: MatLane<S = S>>(&self, b: usize, f: &Fl<T, B>) -> T {
+        T::dmat_apply_lane(self, b, f)
+    }
+
+    /// Lane vector b of `apply_dd`: the columns in the order j, as `apply_dd`'s accumulator b
+    #[inline]
+    pub fn apply_dd_lane<T: Lane<S = S>>(&self, b: usize, f: &Fl<T, B>) -> T {
+        let mut acc = T::acc0();
+        for jb in 0..B {
+            for jl in 0..8 {
+                let s = f.0[jb].bcast(jl);
+                acc = T::accc(acc, s, self.cols[8 * jb + jl].0[b]);
+            }
+        }
+        T::fin(acc)
+    }
+
     /// D f with the double-double columns, accumulated by `Lane::accc` (column j's contribution in the order j)
     #[inline]
     pub fn apply_dd<T: Lane<S = S>>(&self, f: &Fl<T, B>) -> Fl<T, B> {
@@ -1054,6 +1074,12 @@ pub trait MatLane: Lane {
     #[inline]
     fn dmat_apply<const B: usize>(d: &DMat<Self::S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         d.apply_dd(f)
+    }
+    /// lane vector b of `dmat_apply`: the default's accumulator b alone; a lane type with its own `dmat_apply` forms
+    /// the whole product and takes lane vector b of it
+    #[inline]
+    fn dmat_apply_lane<const B: usize>(d: &DMat<Self::S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+        d.apply_dd_lane(b, f)
     }
 }
 
@@ -1089,6 +1115,10 @@ fn dmat_mutated<S: Simd>(v: V8<S>) -> V8<S> {
 
 impl<S: Simd> MatLane for F8<S> {
     #[inline]
+    fn dmat_apply_lane<const B: usize>(d: &DMat<S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+        Self::dmat_apply(d, f).0[b]
+    }
+    #[inline]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut acc = [V8::zero(); B];
         for jb in 0..B {
@@ -1110,6 +1140,10 @@ impl<S: Simd> MatLane for F8<S> {
 }
 
 impl<S: Simd> MatLane for Fu<S> {
+    #[inline]
+    fn dmat_apply_lane<const B: usize>(d: &DMat<S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+        Self::dmat_apply(d, f).0[b]
+    }
     #[inline]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut out = [Fu::zero(); B];
@@ -1134,6 +1168,10 @@ impl<S: Simd> MatLane for Fu<S> {
 }
 
 impl<S: Simd, const N: usize> MatLane for Dtn<S, N> {
+    #[inline]
+    fn dmat_apply_lane<const B: usize>(d: &DMat<S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+        Self::dmat_apply(d, f).0[b]
+    }
     #[inline]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut av = [DDotAcc::zero(); B];
@@ -1176,6 +1214,10 @@ impl<S: Simd, const N: usize> MatLane for Dtn<S, N> {
 
 impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
     #[inline]
+    fn dmat_apply_lane<const B: usize>(d: &DMat<S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+        Self::dmat_apply(d, f).0[b]
+    }
+    #[inline]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut out = [Self::zero(); B];
         for jb in 0..B {
@@ -1203,6 +1245,10 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
 
 /// The wrapped type's product, bitwise; counted as the default product would be (8 B x B `accc` and B `fin`).
 impl<L: MatLane> MatLane for Counted<L> {
+    #[inline]
+    fn dmat_apply_lane<const B: usize>(d: &DMat<Self::S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+        Self::dmat_apply(d, f).0[b]
+    }
     #[inline]
     fn dmat_apply<const B: usize>(d: &DMat<Self::S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         crate::dual::count_n(crate::dual::op::ACCC, (8 * B * B) as u64);
