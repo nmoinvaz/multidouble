@@ -101,8 +101,14 @@ pub fn emulated() -> bool {
 }
 
 /// Whether the NTT checks take their smaller cases: under QEMU, on 32-bit targets, where the transform's 64-bit
-/// modular products are several multiplies each, and on Windows, whose runners are the slowest. The largest cases alone
-/// outlast a job's limit there. The Linux and macOS targets take them all.
+/// modular products are several multiplies each, on Windows, whose runners are the slowest, and in debug builds (the
+/// coverage job's), where the largest cases take hours. The largest cases alone outlast a job's limit there. The
+/// release builds on Linux and macOS take them all.
 pub fn small_ntt() -> bool {
-    emulated() || cfg!(any(target_pointer_width = "32", target_os = "windows"))
+    emulated()
+        || cfg!(any(
+            target_pointer_width = "32",
+            target_os = "windows",
+            debug_assertions
+        ))
 }
