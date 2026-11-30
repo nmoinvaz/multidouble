@@ -16,7 +16,7 @@
 //! a product by its precision's cost), bitwise the same. A matrix product is `MatLane::dmat_apply`: the double-double
 //! columns through the accumulator by default, the columns' f64 copy for the f64 lanes.
 use crate::dd::DD;
-use crate::dual::{mutate, Counted, Dc, Dtn, Du, Fu, Fun, Lane, Ou, Oun, Qu, Tangents, F8};
+use crate::dual::{mutate, Counted, Dc, Dtn, Du, Dun, Fu, Fun, Lane, Ou, Oun, Qu, Qun, Tangents, F8};
 use crate::dv::{DDotAcc, DV};
 use crate::jet::{Jet, OJet, QJet};
 use crate::linalg::DDLu;
@@ -1059,10 +1059,12 @@ pub trait MatLane: Lane {
 
 impl<S: Simd> MatLane for DV<S> {}
 impl<S: Simd> MatLane for Du<S> {}
+impl<S: Simd, const N: usize> MatLane for Dun<S, N> {}
 impl<S: Simd> MatLane for Dc<S> {}
 impl<S: Simd> MatLane for QV<S> {}
 impl<S: Simd> MatLane for OV<S> {}
 impl<S: Simd> MatLane for Qu<S> {}
+impl<S: Simd, const N: usize> MatLane for Qun<S, N> {}
 impl<S: Simd> MatLane for Ou<S> {}
 impl<S: Simd, const N: usize> MatLane for Oun<S, N> {}
 impl<S: Simd, const N: usize> MatLane for Jet<S, N> {}

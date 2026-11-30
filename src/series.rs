@@ -1415,6 +1415,38 @@ pub(crate) fn block_mul_dual<S: Simd, E: Expansion<S>, L: Copy>(
     }
 }
 
+/// `block_mul_dual` for N tangents: the value's product into the accumulators' first parts and, for each tangent k,
+/// v_x d_y\[k\] + d_x\[k\] v_y into the k-th of the second. Each is the `mullow` calls of the one-tangent lane's, in
+/// its order, so tangent k's sums are bit for bit that lane's.
+pub(crate) fn block_mul_dual_n<S: Simd, E: Expansion<S>, L: Copy, const N: usize>(
+    x: &[L],
+    y: &[L],
+    acc: &mut [(E::Acc, [E::Acc; N])],
+    vd: impl Fn(&L) -> (E, [E; N]),
+) {
+    if x.is_empty() || y.is_empty() {
+        return;
+    }
+    let n = acc.len();
+    let cfg = Cfg::default();
+    let (xv, xd): (Vec<E>, Vec<[E; N]>) = x.iter().map(&vd).unzip();
+    let (yv, yd): (Vec<E>, Vec<[E; N]>) = y.iter().map(&vd).unzip();
+    let mut av: Vec<E::Acc> = acc.iter().map(|a| a.0).collect();
+    mullow(&xv, &yv, n, &cfg, &mut av);
+    for (a, v) in acc.iter_mut().zip(av) {
+        a.0 = v;
+    }
+    for k in 0..N {
+        let (xk, yk): (Vec<E>, Vec<E>) = (xd.iter().map(|d| d[k]).collect(), yd.iter().map(|d| d[k]).collect());
+        let mut ad: Vec<E::Acc> = acc.iter().map(|a| a.1[k]).collect();
+        mullow(&xv, &yk, n, &cfg, &mut ad);
+        mullow(&xk, &yv, n, &cfg, &mut ad);
+        for (a, d) in acc.iter_mut().zip(ad) {
+            a.1[k] = d;
+        }
+    }
+}
+
 impl<S: Simd> Du<S> {
     pub(crate) fn split(&self) -> (DV<S>, DV<S>) {
         (self.v, self.d)

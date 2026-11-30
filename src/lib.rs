@@ -28,7 +28,8 @@
 //!   each precision's own methods, so code written once gives bitwise the results of the code written for one
 //!   precision.
 //! * [`dual`]: forward-mode dual numbers over these lanes ([`dual::Du`] double-double value and tangent,
-//!   [`dual::Dtn`] a double-double value with N f64 tangents, [`dual::Qu`] quad-double value and tangent,
+//!   [`dual::Dun`] the same with N double-double tangents, [`dual::Dtn`] a double-double value with N f64 tangents,
+//!   [`dual::Qu`] quad-double value and tangent, [`dual::Qun`] the same with N tangents,
 //!   [`dual::Ou`] octo-double value and tangent, [`dual::Dc`] a double-double value with a complex tangent, and f64
 //!   variants), behind the [`dual::Lane`] trait, so one generic code gives values and exact derivatives;
 //!   [`dual::Counted`] counts the operations of such code.
@@ -108,7 +109,9 @@ pub mod native {
     pub type OV = crate::ov::OV<Native>;
     pub type ODotAcc = crate::ov::ODotAcc<Native>;
     pub type Du = crate::dual::Du<Native>;
+    pub type Dun<const N: usize> = crate::dual::Dun<Native, N>;
     pub type Qu = crate::dual::Qu<Native>;
+    pub type Qun<const N: usize> = crate::dual::Qun<Native, N>;
     pub type Ou = crate::dual::Ou<Native>;
     pub type Oun<const N: usize> = crate::dual::Oun<Native, N>;
     pub type Dc = crate::dual::Dc<Native>;
