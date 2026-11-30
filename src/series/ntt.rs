@@ -589,10 +589,14 @@ mod tests {
         bad
     }
 
-    /// whether 32-bit targets and Windows take the smaller cases: the 64-bit modular products are several multiplies
-    /// each on the first, and the runners of the second are the slowest, so the largest cases alone outlast the CI job's
-    /// limit
-    const SMALL: bool = cfg!(any(target_pointer_width = "32", target_os = "windows"));
+    /// whether QEMU (`MULTIDOUBLE_EMULATED`, set by CI), 32-bit targets and Windows take the smaller cases: software
+    /// floating point runs the expansions about 300 times slower than native, the 64-bit modular products are several
+    /// multiplies each on 32-bit targets, and the Windows runners are the slowest, so the largest cases alone outlast
+    /// the CI job's limit
+    fn small() -> bool {
+        std::env::var_os("MULTIDOUBLE_EMULATED").is_some()
+            || cfg!(any(target_pointer_width = "32", target_os = "windows"))
+    }
 
     /// whether this is a debug build (the coverage job's), which takes the least cases that reach the same lines: the
     /// release builds check the rest
@@ -602,7 +606,7 @@ mod tests {
     fn exact_at_every_length() {
         let top = if DEBUG {
             14
-        } else if SMALL {
+        } else if small() {
             15
         } else {
             17
@@ -645,10 +649,10 @@ mod tests {
 
     #[test]
     fn exact_at_the_widest_spread() {
-        // the last case, of 2^16 x 2^16 terms, is left out where SMALL, and the octo-double ones in a debug build
+        // the last case, of 2^16 x 2^16 terms, is left out where small, and the octo-double ones in a debug build
         let n = if DEBUG {
             2
-        } else if SMALL {
+        } else if small() {
             4
         } else {
             5
@@ -711,8 +715,8 @@ mod tests {
     )]
     fn controls_are_caught_at_the_widest_spread() {
         let shapes = [shape(8192, 8192, 43, 20), shape(8192, 8192, 60, 30)];
-        // the second, at the digit limit, is left out where SMALL
-        for sh in &shapes[..if SMALL { 1 } else { 2 }] {
+        // the second, at the digit limit, is left out where small
+        for sh in &shapes[..if small() { 1 } else { 2 }] {
             let sh = *sh;
             let b = widest(sh.t, sh.la);
             for ctl in [
