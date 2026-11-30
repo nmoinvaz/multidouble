@@ -1156,3 +1156,59 @@ fn mullow_tiled() {
         tiled_controls::<OV>(false);
     }
 }
+
+/// the bits of every part of every lane of the outputs
+fn words<E: Expansion<Native>>(x: &[E]) -> Vec<u64> {
+    x.iter()
+        .flat_map(|v| (0..E::NP).flat_map(move |i| v.part(i).to_array()))
+        .map(f64::to_bits)
+        .collect()
+}
+
+/// one case of `mullow_outputs_are_pinned`: the outputs' bits, a's first input nudged (the last bit of lane 0's first
+/// part flipped) or not. The coefficients' exponents fall as v |i - len/2| (two slopes, which split the series into
+/// blocks) within 2^+-1; `route` checks the stats show the route the case is for.
+fn pinned_case<E: Expansion<Native>>(
+    seed: u64,
+    v: f64,
+    (la, lb): (usize, usize),
+    n: usize,
+    nudged: bool,
+    route: impl Fn(&Stats) -> bool,
+) -> Vec<u64> {
+    let mut r = Rng(seed);
+    let vee = |len: usize| {
+        move |i: usize, _: usize, r: &mut Rng| -v * (i as f64 - (len / 2) as f64).abs() + 2.0 * (r.unit() - 0.5)
+    };
+    let mut a: Vec<E> = series(&mut r, la, vee(la), |_, _| false);
+    let b: Vec<E> = series(&mut r, lb, vee(lb), |_, _| false);
+    if nudged {
+        let mut p: Vec<V8> = (0..E::NP).map(|i| a[0].part(i)).collect();
+        let mut l0 = p[0].to_array();
+        l0[0] = f64::from_bits(l0[0].to_bits() ^ 1);
+        p[0] = V8::from_array(l0);
+        a[0] = E::from_parts(&p);
+    }
+    let (x, st) = fast(&a, &b, n, &Cfg::default());
+    assert!(route(&st) && st.direct == 0 && st.fallback == 0, "{st:?}");
+    words(&x)
+}
+
+fn mullow_outputs(nudged: bool) -> Vec<Vec<u64>> {
+    vec![
+        pinned_case::<OV>(1, 0.0, (600, 600), 1199, nudged, |st| st.pairs == 1),
+        pinned_case::<QV>(2, 0.8, (1200, 1000), 2199, nudged, |st| st.pairs > 1),
+        pinned_case::<DV>(3, 0.0, (4097, 4097), 8193, nudged, |st| st.tiles == 4),
+    ]
+}
+
+/// `mullow`'s outputs pinned bit for bit on fixed inputs, against hashes recorded with 6.2.1, so that a change of
+/// the transforms' order or layout that changes a bit fails: one octo-double pair of 1199 terms (transforms of 2048
+/// rows), quad-double series in 7 x 7 blocks, and a double-double pair past the FFT tables (four
+/// tile pairs). Every backend gives these bits. Control (`assert_pinned`'s): one bit of one input changes each hash.
+#[test]
+fn mullow_outputs_are_pinned() {
+    let names = ["OV pair", "QV blocks", "DV tiles"];
+    let want: [u64; 3] = [0x4946_bd7e_18b7_d5bc, 0xbfdd_5659_f3f3_1124, 0xf7e5_82e0_000c_7cbc];
+    common::assert_pinned(&names, &mullow_outputs(false), &mullow_outputs(true), &want);
+}
