@@ -110,14 +110,16 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -625,7 +627,8 @@ trait Prec: Copy {
     type C: Copy;
     fn from_f64(x: f64) -> Self;
     /// lane j (v_j, 0, ...)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64s(v: &[f64; 8]) -> Self {
         Self::from_f64(v[0])
     }
@@ -636,7 +639,8 @@ trait Prec: Copy {
     /// the first parts of a greedy eight-part constant
     fn konst(c: &[f64; 8]) -> Self;
     /// lane j the first parts of c_j
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konsts(c: &[&[f64; 8]; 8]) -> Self {
         Self::konst(c[0])
     }
@@ -646,7 +650,8 @@ trait Prec: Copy {
     /// times a normal power of two, exact barring underflow and overflow
     fn times_pwr2(self, b: f64) -> Self;
     /// lane j times b_j, a normal power of two
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2s(self, b: &[f64; 8]) -> Self {
         self.times_pwr2(b[0])
     }
@@ -670,13 +675,15 @@ trait Prec: Copy {
 }
 
 /// 2^k for -1022 <= k <= 1023
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn pow2(k: i32) -> f64 {
     f64::from_bits(((k + 1023) as u64) << 52)
 }
 
 /// floor(log2 |h|) for a normal h, -1023 for a zero or subnormal one (the biased exponent field less 1023)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn expo(h: f64) -> i32 {
     ((h.to_bits() >> 52) & 0x7ff) as i32 - 1023
 }
@@ -684,7 +691,8 @@ fn expo(h: f64) -> i32 {
 /// the exponent e of U = RN(RN(sum |v_i|) (1 + 2^-48)), 2^e <= U < 2^(e+1), -1023 for a zero or subnormal U: |v| <=
 /// sum |v_i| <= U < 2^(e+1) whatever v's parts, where the leading part's exponent alone bounds nothing (a renormalized
 /// expansion can be led by a part below half its value); per lane
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn bound_expos<T: Prec>(v: T) -> [i32; 8] {
     let s = v.abs_sums();
     let mut e = [0; 8];
@@ -697,13 +705,15 @@ fn bound_expos<T: Prec>(v: T) -> [i32; 8] {
 /// a b for a with sum |a_i| < 2^(e+1) (`bound_expos`), -1022 <= e: formed as 2^e ((a 2^-e) b), so that the product's
 /// parts are formed near b's scale and only the last power-of-two scaling, exact while the parts stay normal, can
 /// leave the normal range; p = (2^-e, 2^e) per lane
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn times_scaled<T: Prec>(a: T, p: &([f64; 8], [f64; 8]), b: T) -> T {
     a.times_pwr2s(&p.0).times(b).times_pwr2s(&p.1)
 }
 
 /// x 2^k in two exact steps, -1076 <= k <= 1076 (lane j k_j)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn scale<T: Prec>(x: T, k: &[i32; 8]) -> T {
     let (mut a, mut b) = ([1.0; 8], [1.0; 8]);
     for j in 0..T::L {
@@ -714,7 +724,8 @@ fn scale<T: Prec>(x: T, k: &[i32; 8]) -> T {
 }
 
 /// the greatest of the lanes' counts, and at least 0
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn most<T: Prec>(c: &[i32; 8]) -> i32 {
     let mut m = 0;
     for j in 0..T::L {
@@ -725,7 +736,8 @@ fn most<T: Prec>(c: &[i32; 8]) -> i32 {
 
 /// a loop's step: new for the lanes whose count c exceeds i, old for the others; a scalar type's loop runs to its own
 /// count, so it takes new without a select on its chain of steps
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn step<T: Prec>(c: T::C, i: i32, new: T, old: T) -> T {
     if T::L == 1 {
         new
@@ -735,7 +747,8 @@ fn step<T: Prec>(c: T::C, i: i32, new: T, old: T) -> T {
 }
 
 /// the controls of the lanes' own powers of two (`mutate::LANE_POW2_POLY` and the others): every lane takes lane 0's
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn lane0_pow2<T: Prec>(id: u32, p: &mut ([f64; 8], [f64; 8])) {
     if T::L > 1 && mutate::on(id) {
         *p = ([p.0[0]; 8], [p.1[0]; 8]);
@@ -743,7 +756,8 @@ fn lane0_pow2<T: Prec>(id: u32, p: &mut ([f64; 8], [f64; 8])) {
 }
 
 /// (k, t) with e^x ~ 2^k (1 + t), for |x_0| <= 745.2: the reduction, the Taylor polynomial and the squarings
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn expm1_red<T: Prec>(x: T) -> ([i32; 8], T) {
     let h = x.his();
     let (mut k, mut red) = ([0.0; 8], 0u8);
@@ -830,7 +844,8 @@ fn expm1_red<T: Prec>(x: T) -> ([i32; 8], T) {
 }
 
 /// e^x (see the module doc)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn exp_of<T: Prec>(x: T) -> T {
     // the special values: x_0 itself for a NaN, +inf above EXP_MAX, +0 at or below EXP_MIN; their lanes run e^0
     let h = x.his();
@@ -874,7 +889,8 @@ fn exp_of<T: Prec>(x: T) -> T {
 }
 
 /// (-1)^(i+1) / i, the coefficients of log(1 + c), 2 <= i <= 4
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn series<T: Prec>(i: usize) -> T {
     match i {
         2 => T::from_f64(-0.5),
@@ -884,7 +900,8 @@ fn series<T: Prec>(i: usize) -> T {
 }
 
 /// ln x (see the module doc)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn ln_of<T: Prec>(x: T) -> T {
     // the special values: NaN for a negative or NaN x_0, -inf for a zero one, +inf for +inf; their lanes run ln 1
     let h = x.his();
@@ -971,7 +988,8 @@ fn ln_of<T: Prec>(x: T) -> T {
 
 /// the start of the quad-double and octo-double ln: the double-double ln of x's double-double, or, for a leading part
 /// x_0 >= 2^1023, where that conversion can round past f64::MAX, the double-double ln of x/2's plus ln 2 (`LN2_DD`)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn start_dd(x0: f64, dd: impl Fn() -> DD, half: impl Fn() -> DD) -> DD {
     if x0 >= pow2(1023) {
         half().ln()
@@ -985,7 +1003,8 @@ fn start_dd(x0: f64, dd: impl Fn() -> DD, half: impl Fn() -> DD) -> DD {
 }
 
 /// `start_dd` on lanes: x/2's branch for the lanes with x_0 >= 2^1023, if any
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn start_dv<S: Simd>(x0: V8<S>, dd: impl Fn() -> DV<S>, half: impl Fn() -> DV<S>) -> DV<S> {
     let big = x0.ge(V8::splat(pow2(1023)));
     if big.bits() == 0 {
@@ -1005,14 +1024,16 @@ fn start_dv<S: Simd>(x0: V8<S>, dd: impl Fn() -> DV<S>, half: impl Fn() -> DV<S>
 /// 0.22 u relative; then e ln 2 is added by one fused multiply-add. No library logarithm is called, so the start of
 /// `DD::ln` has a proven error. Public for the tests only.
 #[doc(hidden)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn ln_f64(h: f64) -> f64 {
     let (m, e) = ln_f64_split(h);
     ln_f64_sum(m, e as f64)
 }
 
 /// (m, e) of `ln_f64`'s h = 2^e m
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn ln_f64_split(h: f64) -> (f64, i32) {
     let (h, e0) = if h < f64::MIN_POSITIVE {
         (h * pow2(54), -54)
@@ -1029,7 +1050,8 @@ fn ln_f64_split(h: f64) -> (f64, i32) {
 }
 
 /// `ln_f64` from its m and e, written once for f64 and the lanes
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn ln_f64_sum<L: Limb>(m: L, e: L) -> L {
     let one = L::splat(1.0);
     let s = m.sub(one).div(m.add(one));
@@ -1047,7 +1069,8 @@ fn ln_f64_sum<L: Limb>(m: L, e: L) -> L {
 }
 
 /// `ln_f64` on lanes: m and e per lane in f64, the rest on the lanes
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn ln_f64_lanes<S: Simd>(h: V8<S>) -> V8<S> {
     let h = h.to_array();
     let (mut m, mut e) = ([0.0; 8], [0.0; 8]);
@@ -1077,19 +1100,23 @@ macro_rules! one_lane {
     () => {
         type M = bool;
         type C = i32;
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn mask(m: u8) -> bool {
             m & 1 != 0
         }
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn counts(c: &[i32; 8]) -> i32 {
             c[0]
         }
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn above(c: i32, i: i32) -> bool {
             c > i
         }
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn sel(m: bool, a: Self, b: Self) -> Self {
             if m {
                 a
@@ -1109,45 +1136,55 @@ impl Prec for DD {
     const Q: usize = 3;
     const B: i32 = 118;
     one_lane!();
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> DD {
         DD::from_f64(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn his(self) -> [f64; 8] {
         [self.hi; 8]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn abs_sums(self) -> [f64; 8] {
         [self.hi.abs() + self.lo.abs(); 8]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konst(c: &[f64; 8]) -> DD {
         DD { hi: c[0], lo: c[1] }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus(self, b: DD) -> DD {
         self + b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times(self, b: DD) -> DD {
         let (hi, lo) = dw::dw_times_dw2((self.hi, self.lo), (b.hi, b.lo));
         DD { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus_one(self) -> DD {
         let (hi, lo) = dw::dw_plus_fp((self.hi, self.lo), 1.0);
         DD { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2(self, b: f64) -> DD {
         self.mul_pwr2(b)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> DD {
         -self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> DD {
         let k = k[0];
         let a = self.hi - k * LN2_HI;
@@ -1155,17 +1192,20 @@ impl Prec for DD {
         let (hi, lo) = dw::dw_plus_fp(dw::dw_plus_fp((p.hi, p.lo), self.lo), a);
         DD { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> DD {
         let (h, l) = two_sum(self.hi - 1.0, self.lo);
         DD { hi: h, lo: l }
     }
     /// the logarithm of the leading part (`ln_f64`), plus lo / hi
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_start(self) -> DD {
         DD::from_f64(ln_f64(self.hi) + self.lo / self.hi)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_finish(y0: DD, corr: DD) -> DD {
         let (hi, lo) = dw::dw_plus_fp((corr.hi, corr.lo), y0.hi);
         DD { hi, lo }
@@ -1179,60 +1219,73 @@ impl Prec for QD {
     const Q: usize = 2;
     const B: i32 = 224;
     one_lane!();
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> QD {
         QD::from_f64(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn his(self) -> [f64; 8] {
         [self.x[0]; 8]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn abs_sums(self) -> [f64; 8] {
         [self.x.iter().fold(0.0, |a, v| a + v.abs()); 8]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konst(c: &[f64; 8]) -> QD {
         QD {
             x: [c[0], c[1], c[2], c[3]],
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus(self, b: QD) -> QD {
         self + b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times(self, b: QD) -> QD {
         self * b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus_one(self) -> QD {
         self.add_f(1.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2(self, b: f64) -> QD {
         self.mul_pwr2(b)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> QD {
         -self
     }
     /// the exact x - k LN2_HI renormalized in any order (`QD::from_sum`), as QD's add expects ordered parts
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> QD {
         let (x, k) = (self.x, k[0]);
         QD::from_sum(x[0] - k * LN2_HI, x[1], x[2], x[3]) + QD::konst(lo).mul_f(-k)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> QD {
         let x = self.x;
         QD::from_sum(x[0] - 1.0, x[1], x[2], x[3])
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_start(self) -> QD {
         QD::from_dd(start_dd(self.x[0], || self.to_dd(), || self.times_pwr2(0.5).to_dd()))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_finish(y0: QD, corr: QD) -> QD {
         y0 + corr
     }
@@ -1245,60 +1298,73 @@ impl Prec for OD {
     const Q: usize = 4;
     const B: i32 = 436;
     one_lane!();
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> OD {
         OD::from_f64(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn his(self) -> [f64; 8] {
         [self.x[0]; 8]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn abs_sums(self) -> [f64; 8] {
         [self.x.iter().fold(0.0, |a, v| a + v.abs()); 8]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konst(c: &[f64; 8]) -> OD {
         OD { x: *c }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus(self, b: OD) -> OD {
         self + b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times(self, b: OD) -> OD {
         self * b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus_one(self) -> OD {
         self.add_f(1.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2(self, b: f64) -> OD {
         self.mul_pwr2(b)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> OD {
         -self
     }
     /// (x_0 - k LN2_HI, x_1, ..., x_7) as it is, an operand of `+` whatever its parts' order
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> OD {
         let (mut x, k) = (self, k[0]);
         x.x[0] = self.x[0] - k * LN2_HI;
         x + OD { x: *lo }.mul_f(-k)
     }
     /// exact: x_0 - 1 by Sterbenz, the other parts' two-sums with zero, and nine levels whose last is zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> OD {
         self.add_f(-1.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_start(self) -> OD {
         OD::from_dd(start_dd(self.x[0], || self.to_dd(), || self.times_pwr2(0.5).to_dd()))
     }
     /// y0 + corr, by `add_dd` (the bits of `+` with y0's zero parts)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_finish(y0: OD, corr: OD) -> OD {
         corr.add_dd(DD {
             hi: y0.x[0],
@@ -1308,7 +1374,8 @@ impl Prec for OD {
 }
 
 /// the lanes of m's bits (bit j lane j)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn lane_mask<S: Simd>(m: u8) -> M8<S> {
     let mut a = [0.0; 8];
     for j in 0..8 {
@@ -1318,7 +1385,8 @@ fn lane_mask<S: Simd>(m: u8) -> M8<S> {
 }
 
 /// lane j (v_j, 0, ...) as parts
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn from_f64s_parts<S: Simd, const N: usize>(v: &[f64; 8]) -> [V8<S>; N] {
     let mut r = [V8::zero(); N];
     r[0] = V8::from_array(*v);
@@ -1326,7 +1394,8 @@ fn from_f64s_parts<S: Simd, const N: usize>(v: &[f64; 8]) -> [V8<S>; N] {
 }
 
 /// per lane 0 + |x_0| + |x_1| + ..., the scalar `abs_sums` of `QD` and `OD`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn abs_sums_parts<S: Simd, const N: usize>(x: &[V8<S>; N]) -> [f64; 8] {
     let mut s = V8::zero();
     for i in 0..N {
@@ -1336,7 +1405,8 @@ fn abs_sums_parts<S: Simd, const N: usize>(x: &[V8<S>; N]) -> [f64; 8] {
 }
 
 /// lane j the first N parts of c_j
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn konsts_parts<S: Simd, const N: usize>(c: &[&[f64; 8]; 8]) -> [V8<S>; N] {
     let mut r = [V8::zero(); N];
     for i in 0..N {
@@ -1350,7 +1420,8 @@ fn konsts_parts<S: Simd, const N: usize>(c: &[&[f64; 8]; 8]) -> [V8<S>; N] {
 }
 
 /// lane j of every part times b_j, a normal power of two: `mul_pwr2` per lane
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn pwr2_parts<S: Simd, const N: usize>(x: &[V8<S>; N], b: &[f64; 8]) -> [V8<S>; N] {
     debug_assert!(
         b.iter().all(|&v| crate::dd::is_pwr2(v)),
@@ -1365,7 +1436,8 @@ fn pwr2_parts<S: Simd, const N: usize>(x: &[V8<S>; N], b: &[f64; 8]) -> [V8<S>; 
 }
 
 /// per lane a where m holds, b elsewhere, part by part
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn sel_parts<S: Simd, const N: usize>(m: M8<S>, a: &[V8<S>; N], b: &[V8<S>; N]) -> [V8<S>; N] {
     let mut r = *b;
     for i in 0..N {
@@ -1380,11 +1452,13 @@ macro_rules! eight_lanes {
         const L: usize = 8;
         type M = M8<$s>;
         type C = V8<$s>;
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn mask(m: u8) -> M8<$s> {
             lane_mask(m)
         }
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn counts(c: &[i32; 8]) -> V8<$s> {
             let mut a = [0.0; 8];
             for j in 0..8 {
@@ -1392,7 +1466,8 @@ macro_rules! eight_lanes {
             }
             V8::from_array(a)
         }
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn above(c: V8<$s>, i: i32) -> M8<$s> {
             c.gt(V8::splat(i as f64))
         }
@@ -1406,60 +1481,73 @@ impl<S: Simd> Prec for DV<S> {
     const Q: usize = <DD as Prec>::Q;
     const B: i32 = <DD as Prec>::B;
     eight_lanes!(S);
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> Self {
         DV::splat_f(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64s(v: &[f64; 8]) -> Self {
         let [hi, lo] = from_f64s_parts(v);
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn his(self) -> [f64; 8] {
         self.hi.to_array()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn abs_sums(self) -> [f64; 8] {
         self.hi.abs().add(self.lo.abs()).to_array()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konst(c: &[f64; 8]) -> Self {
         DV::splat(DD { hi: c[0], lo: c[1] })
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konsts(c: &[&[f64; 8]; 8]) -> Self {
         let [hi, lo] = konsts_parts(c);
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus(self, b: Self) -> Self {
         self + b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times(self, b: Self) -> Self {
         let (hi, lo) = dw::dw_times_dw2((self.hi, self.lo), (b.hi, b.lo));
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus_one(self) -> Self {
         let (hi, lo) = dw::dw_plus_fp((self.hi, self.lo), V8::splat(1.0));
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2(self, b: f64) -> Self {
         self.mul_pwr2(b)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2s(self, b: &[f64; 8]) -> Self {
         let [hi, lo] = pwr2_parts(&[self.hi, self.lo], b);
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         -self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> Self {
         let k = V8::from_array(*k);
         let a = self.hi.sub(k.mul(V8::splat(LN2_HI)));
@@ -1467,24 +1555,28 @@ impl<S: Simd> Prec for DV<S> {
         let (hi, lo) = dw::dw_plus_fp(dw::dw_plus_fp((p.hi, p.lo), self.lo), a);
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> Self {
         let (h, l) = dv::two_sum(self.hi.sub(V8::splat(1.0)), self.lo);
         DV { hi: h, lo: l }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_start(self) -> Self {
         DV {
             hi: ln_f64_lanes(self.hi).add(self.lo.div(self.hi)),
             lo: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_finish(y0: Self, corr: Self) -> Self {
         let (hi, lo) = dw::dw_plus_fp((corr.hi, corr.lo), y0.hi);
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         let [hi, lo] = sel_parts(m, &[a.hi, a.lo], &[b.hi, b.lo]);
         DV { hi, lo }
@@ -1498,79 +1590,96 @@ impl<S: Simd> Prec for QV<S> {
     const Q: usize = <QD as Prec>::Q;
     const B: i32 = <QD as Prec>::B;
     eight_lanes!(S);
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> Self {
         QV::splat_f(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64s(v: &[f64; 8]) -> Self {
         QV { c: from_f64s_parts(v) }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn his(self) -> [f64; 8] {
         self.c[0].to_array()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn abs_sums(self) -> [f64; 8] {
         abs_sums_parts(&self.c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konst(c: &[f64; 8]) -> Self {
         QV::splat(<QD as Prec>::konst(c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konsts(c: &[&[f64; 8]; 8]) -> Self {
         QV { c: konsts_parts(c) }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus(self, b: Self) -> Self {
         self + b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times(self, b: Self) -> Self {
         self * b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus_one(self) -> Self {
         self.add_f(1.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2(self, b: f64) -> Self {
         self.mul_pwr2(b)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2s(self, b: &[f64; 8]) -> Self {
         QV {
             c: pwr2_parts(&self.c, b),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         -self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> Self {
         let (x, k) = (self.c, V8::from_array(*k));
         QV {
             c: qv::renorm4_any(x[0].sub(k.mul(V8::splat(LN2_HI))), x[1], x[2], x[3]),
         } + QV::splat(<QD as Prec>::konst(lo)).mul_v(k.neg())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> Self {
         let x = self.c;
         QV {
             c: qv::renorm4_any(x[0].sub(V8::splat(1.0)), x[1], x[2], x[3]),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_start(self) -> Self {
         QV::from_dv(start_dv(self.c[0], || self.to_dv(), || self.mul_pwr2(0.5).to_dv()))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_finish(y0: Self, corr: Self) -> Self {
         y0 + corr
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         QV {
             c: sel_parts(m, &a.c, &b.c),
@@ -1585,78 +1694,95 @@ impl<S: Simd> Prec for OV<S> {
     const Q: usize = <OD as Prec>::Q;
     const B: i32 = <OD as Prec>::B;
     eight_lanes!(S);
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> Self {
         OV::splat_f(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64s(v: &[f64; 8]) -> Self {
         OV { c: from_f64s_parts(v) }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn his(self) -> [f64; 8] {
         self.c[0].to_array()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn abs_sums(self) -> [f64; 8] {
         abs_sums_parts(&self.c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konst(c: &[f64; 8]) -> Self {
         OV::splat(OD { x: *c })
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn konsts(c: &[&[f64; 8]; 8]) -> Self {
         OV { c: konsts_parts(c) }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus(self, b: Self) -> Self {
         self + b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times(self, b: Self) -> Self {
         self * b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn plus_one(self) -> Self {
         self.add_f(1.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2(self, b: f64) -> Self {
         self.mul_pwr2(b)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn times_pwr2s(self, b: &[f64; 8]) -> Self {
         OV {
             c: pwr2_parts(&self.c, b),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         -self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> Self {
         let (mut x, k) = (self, V8::from_array(*k));
         x.c[0] = self.c[0].sub(k.mul(V8::splat(LN2_HI)));
         x + OV::splat(OD { x: *lo }).mul_v(k.neg())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> Self {
         self.add_f(-1.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_start(self) -> Self {
         OV::from_dv(start_dv(self.c[0], || self.to_dv(), || self.mul_pwr2(0.5).to_dv()))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn ln_finish(y0: Self, corr: Self) -> Self {
         corr.add_dv(DV {
             hi: y0.c[0],
             lo: y0.c[1],
         })
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         OV {
             c: sel_parts(m, &a.c, &b.c),
@@ -1719,7 +1845,8 @@ trait NanLanes: Copy {
 }
 
 /// the lanes with a NaN part, bit j for lane j
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn nan_parts<S: Simd, const N: usize>(p: &[V8<S>; N]) -> u8 {
     let mut m = p[0].ne(p[0]);
     for i in 1..N {
@@ -1739,7 +1866,8 @@ fn flip_parts<S: Simd, const N: usize>(p: &[V8<S>; N]) -> [V8<S>; N] {
 
 impl<S: Simd> NanLanes for DV<S> {
     type Scalar = DD;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn nan_lanes(self) -> u8 {
         nan_parts(&[self.hi, self.lo])
     }
@@ -1764,7 +1892,8 @@ impl<S: Simd> NanLanes for DV<S> {
 
 impl<S: Simd> NanLanes for QV<S> {
     type Scalar = QD;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn nan_lanes(self) -> u8 {
         nan_parts(&self.c)
     }
@@ -1784,7 +1913,8 @@ impl<S: Simd> NanLanes for QV<S> {
 
 impl<S: Simd> NanLanes for OV<S> {
     type Scalar = OD;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn nan_lanes(self) -> u8 {
         nan_parts(&self.c)
     }
@@ -1804,7 +1934,8 @@ impl<S: Simd> NanLanes for OV<S> {
 
 /// v, with the lanes that have a NaN part set to f of x's lane, f called through a pointer the compiler cannot see, so
 /// that it is the scalar function's own code; one compare per part on the lanes without a NaN
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn scalar_nans<T: NanLanes>(x: T, v: T, f: fn(T::Scalar) -> T::Scalar) -> T {
     let m = v.nan_lanes();
     if m == 0 {
