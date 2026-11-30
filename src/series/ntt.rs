@@ -594,9 +594,20 @@ mod tests {
     /// limit
     const SMALL: bool = cfg!(any(target_pointer_width = "32", target_os = "windows"));
 
+    /// whether this is a debug build (the coverage job's), which takes the least cases that reach the same lines: the
+    /// release builds check the rest
+    const DEBUG: bool = cfg!(debug_assertions);
+
     #[test]
     fn exact_at_every_length() {
-        for lg in 13..=if SMALL { 15 } else { 17 } {
+        let top = if DEBUG {
+            14
+        } else if SMALL {
+            15
+        } else {
+            17
+        };
+        for lg in 13..=top {
             let half = 1usize << (lg - 1);
             // la + lb - 1 from 2^(lg-1) + 1 to 2^lg - 1, and odd lengths
             for (la, lb, t, q0) in [
@@ -634,8 +645,15 @@ mod tests {
 
     #[test]
     fn exact_at_the_widest_spread() {
-        // the last case, of 2^16 x 2^16 terms, is left out where SMALL
-        for (la, lb, t, q0) in if SMALL { &WIDE[..4] } else { &WIDE[..] }.iter().copied() {
+        // the last case, of 2^16 x 2^16 terms, is left out where SMALL, and the octo-double ones in a debug build
+        let n = if DEBUG {
+            2
+        } else if SMALL {
+            4
+        } else {
+            5
+        };
+        for (la, lb, t, q0) in WIDE[..n].iter().copied() {
             let sh = shape(la, lb, t, q0);
             let b = widest(t, la.min(lb));
             assert!((16..=24).contains(&b), "b {b} t {t}");
@@ -687,6 +705,10 @@ mod tests {
 
     /// The same controls at the widest spread's digit counts.
     #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "release builds only: minutes in a debug build, and no line the others miss"
+    )]
     fn controls_are_caught_at_the_widest_spread() {
         let shapes = [shape(8192, 8192, 43, 20), shape(8192, 8192, 60, 30)];
         // the second, at the digit limit, is left out where SMALL
