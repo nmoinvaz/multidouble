@@ -100,7 +100,9 @@ e_i + k_i \le W$, where $2^{e_i - 1} \le |a_{i,0}| < 2^{e_i}$ and $W = 16t - 2$;
 writes their sum as $t$ balanced 16-bit digits, $|d_r| \le 2^{15}$. Binary64 FFTs convolve the digit sequences, and
 each weight $C_q = \sum_{r + r' = q} d_rd'_{r'}$, $q \ge q_0$, is rounded to an integer; the weights below $q_0$ are
 not formed. The integer of an output index, carried into balanced digits, is cut into eight 53-bit parts from its top
-bit and deposited in the index's accumulator.
+bit and deposited in the index's accumulator. A pair with more than $2^{13}$ output indices is cut into tile pairs of
+at most $2^{12}$ terms per factor, each convolved as a block pair and deposited on its own; with $T$ tiles per factor,
+an index receives at most $2T - 1$ of them.
 
 \begin{proposition}\label{prop:mullow}
 Let $p = 53$, let each part of a coefficient be at most $u$ times the one before, and let the rounded weights of the
@@ -114,8 +116,8 @@ within $1/(1 - u)$ of $\alpha_i$, and $2^{W-h-1}(1 - 2u) \le |\alpha_i| \le 2^W(
 its scale, is within $1.13 \cdot 2^{-\mathrm{prec}}\sum|a_ib_j|$ of $\sum a_ib_j$, both sums over the pair's terms
 with $i + j = m$.
 \item[(c)] At octo-double, $\mathrm{prec} = 424$, its eight parts lie on $H(2)$ within $2^{-423}$ of it. An index whose
-accumulator receives $K \le 50$ terms, block pairs and products formed term by term, gets $c_m$ within $2^{-424}|c_m|
-+ 4.15 \cdot 2^{-424}\sum_{i+j=m}|a_ib_j|$.
+accumulator receives $K \le 50$ terms, block pairs, tile pairs and products formed term by term, gets $c_m$ within
+$2^{-424}|c_m| + 4.15 \cdot 2^{-424}\sum_{i+j=m}|a_ib_j|$.
 \end{itemize}
 \end{proposition}
 
