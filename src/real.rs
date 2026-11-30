@@ -80,14 +80,14 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[inline]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[inline]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -210,7 +210,7 @@ impl Real for f64 {
     const UNIT: f64 = 2.220446049250313e-16;
     const EPSILON: f64 = f64::EPSILON;
 
-    #[inline(always)]
+    #[inline]
     fn from_f64(x: f64) -> f64 {
         if mutate::on(mutate::FROM_F64) {
             x * (1.0 + f64::EPSILON)
@@ -218,27 +218,27 @@ impl Real for f64 {
             x
         }
     }
-    #[inline(always)]
+    #[inline]
     fn to_f64(self) -> f64 {
         self
     }
-    #[inline(always)]
+    #[inline]
     fn from_dd(x: DD) -> f64 {
         x.to_f64()
     }
-    #[inline(always)]
+    #[inline]
     fn to_dd(self) -> DD {
         DD::from_f64(self)
     }
-    #[inline(always)]
+    #[inline]
     fn mul_f(self, b: f64) -> f64 {
         self * b
     }
-    #[inline(always)]
+    #[inline]
     fn recip(self) -> f64 {
         1.0 / self
     }
-    #[inline(always)]
+    #[inline]
     fn sqrt(self) -> f64 {
         f64::sqrt(self)
     }
@@ -257,15 +257,15 @@ impl Real for f64 {
     type Acc = f64;
     /// -0: adding it to anything gives that thing back, a zero's sign included, as the plain sum starts at its first
     /// product
-    #[inline(always)]
+    #[inline]
     fn acc_zero() -> f64 {
         -0.0
     }
-    #[inline(always)]
+    #[inline]
     fn acc_add_prod(acc: f64, a: f64, b: f64) -> f64 {
         acc + a * b
     }
-    #[inline(always)]
+    #[inline]
     fn acc_finish(acc: f64) -> f64 {
         acc
     }
@@ -289,7 +289,7 @@ macro_rules! real_multidouble {
             const UNIT: f64 = $unit;
             const EPSILON: f64 = $eps;
 
-            #[inline(always)]
+            #[inline]
             fn from_f64(x: f64) -> $t {
                 let r = <$t>::from_f64(x);
                 if mutate::on(mutate::FROM_F64) {
@@ -298,27 +298,27 @@ macro_rules! real_multidouble {
                     r
                 }
             }
-            #[inline(always)]
+            #[inline]
             fn to_f64(self) -> f64 {
                 <$t>::to_f64(self)
             }
-            #[inline(always)]
+            #[inline]
             fn from_dd(x: DD) -> $t {
                 ($from_dd)(x)
             }
-            #[inline(always)]
+            #[inline]
             fn to_dd(self) -> DD {
                 ($to_dd)(self)
             }
-            #[inline(always)]
+            #[inline]
             fn mul_f(self, b: f64) -> $t {
                 <$t>::mul_f(self, b)
             }
-            #[inline(always)]
+            #[inline]
             fn recip(self) -> $t {
                 <$t>::recip(self)
             }
-            #[inline(always)]
+            #[inline]
             fn sqrt(self) -> $t {
                 <$t>::sqrt(self)
             }
@@ -335,15 +335,15 @@ macro_rules! real_multidouble {
                 <$t>::from_ratio(p, q)
             }
             type Acc = $acc;
-            #[inline(always)]
+            #[inline]
             fn acc_zero() -> $acc {
                 <$acc>::zero()
             }
-            #[inline(always)]
+            #[inline]
             fn acc_add_prod(acc: $acc, a: $t, b: $t) -> $acc {
                 acc.add_prod(a, b)
             }
-            #[inline(always)]
+            #[inline]
             fn acc_finish(acc: $acc) -> $t {
                 acc.finish()
             }
