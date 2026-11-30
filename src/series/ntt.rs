@@ -247,7 +247,7 @@ pub(super) fn conv<S: Simd>(sh: &Shape, ctl: Ctl, rows: usize, threads: usize, s
     // grown by a fresh allocation (the old contents are dead), so the old and new sizes are never held together
     for (v, n) in [(&mut *buf, 2 * t * l), (&mut *res, nq * l)] {
         if v.len() < n {
-            *v = Vec::new();
+            drop(std::mem::take(v));
             *v = vec![[0; 8]; n];
         }
     }
