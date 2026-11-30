@@ -1261,10 +1261,22 @@ fn wide_case<E: Expansion<Native>>(side: usize, mutate: u8) -> (Stats, Sampled) 
 /// A block of the planner's widest spread (more than 256 of 512 bits) by one NTT pair: within the bound, with the digits
 /// that spread needs (at most 24 bits each, so at least ceil((prec + range + 7) / 24)), none term by term. Controls: a
 /// wrong twiddle and Garner's second term dropped fail the bound in the same plan. The random digits only: the digits
-/// of the worst case at these counts and bit widths are `exact_at_the_widest_spread` in `ntt.rs`.
-fn wide_ok<E: Expansion<Native>>(side: usize) -> bool {
+/// of the worst case at these counts and bit widths are `exact_at_the_widest_spread` in `ntt.rs`. `mutate` 0 is the
+/// check and the two controls are `MUT_NTT_TWIDDLE` and `MUT_NTT_GARNER`; each is its own test, so that the harness
+/// runs them side by side.
+fn wide_part<E: Expansion<Native>>(side: usize, mutate: u8) {
     let tol = bound::<E>();
-    let (st, sm) = wide_case::<E>(side, 0);
+    let (st, sm) = wide_case::<E>(side, mutate);
+    if mutate != 0 {
+        let name = if mutate == MUT_NTT_TWIDDLE { "twiddle" } else { "garner" };
+        println!("wide {} {name} control: error {:.1e} ntt {}", E::NP, sm.fast, st.ntt);
+        assert!(
+            st.ntt == 1 && sm.fast > tol,
+            "{} the wide {name} control did not fail",
+            E::NP
+        );
+        return;
+    }
     let digits = (53 * E::NP + wide_range::<E>() as usize + 7).div_ceil(24);
     println!(
         "wide {} side {side} range {}: error {:.1e} (bound {tol:.0e}) pairs {} ntt {} tiles {} direct {} fallback {} blocks {:?} \
@@ -1282,28 +1294,38 @@ fn wide_ok<E: Expansion<Native>>(side: usize) -> bool {
     );
     let mut ok = sm.fast <= tol && st.blocks == (1, 1) && st.ntt == 1 && st.tiles == 0 && st.direct == 0;
     ok &= st.fallback == 0 && st.digits >= digits;
-    for (name, code) in [("twiddle", MUT_NTT_TWIDDLE), ("garner", MUT_NTT_GARNER)] {
-        let (st, sm) = wide_case::<E>(side, code);
-        println!("wide {} {name} control: error {:.1e} ntt {}", E::NP, sm.fast, st.ntt);
-        assert!(
-            st.ntt == 1 && sm.fast > tol,
-            "{} the wide {name} control did not fail",
-            E::NP
-        );
-    }
-    ok
+    assert!(ok, "{} wide", E::NP);
 }
 
-#[test]
-fn mullow_ntt_wide() {
+fn wide<E: Expansion<Native>>(mutate: u8, octo: bool) {
     // under emulation and on 32-bit targets a pair of 4097 terms (the least whose product is past the tables), and
     // not octo-double
-    let side = if common::small_ntt() { 4097 } else { 8192 };
-    assert!(wide_ok::<DV>(side), "DV wide");
-    assert!(wide_ok::<QV>(side), "QV wide");
     if !common::small_ntt() {
-        assert!(wide_ok::<OV>(side), "OV wide");
+        wide_part::<E>(8192, mutate);
+    } else if !octo {
+        wide_part::<E>(4097, mutate);
     }
+}
+
+macro_rules! wide_tests {
+    ($($name:ident: $e:ty, $mutate:expr, $octo:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            wide::<$e>($mutate, $octo);
+        }
+    )*};
+}
+
+wide_tests! {
+    mullow_ntt_wide_dv: DV, 0, false;
+    mullow_ntt_wide_dv_twiddle: DV, MUT_NTT_TWIDDLE, false;
+    mullow_ntt_wide_dv_garner: DV, MUT_NTT_GARNER, false;
+    mullow_ntt_wide_qv: QV, 0, false;
+    mullow_ntt_wide_qv_twiddle: QV, MUT_NTT_TWIDDLE, false;
+    mullow_ntt_wide_qv_garner: QV, MUT_NTT_GARNER, false;
+    mullow_ntt_wide_ov: OV, 0, true;
+    mullow_ntt_wide_ov_twiddle: OV, MUT_NTT_TWIDDLE, true;
+    mullow_ntt_wide_ov_garner: OV, MUT_NTT_GARNER, true;
 }
 
 #[test]
