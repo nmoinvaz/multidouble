@@ -1193,7 +1193,7 @@ fn cmac<S: Simd>(ar: &mut V8<S>, ai: &mut V8<S>, x: &[V8<S>; 3], y: &[V8<S>; 2])
 
 /// C_q = sum_(r + r' = q) X_r Y_r' for q = q0..=2t-2 at one frequency, x\[r\] holding (re, im, -im) of digit r and
 /// y\[r\] (re, im); C_q into c\[2(q - q0)\] (re), c\[2(q - q0) + 1\] (im). Weights in pairs q, q + 1, which share
-/// each x_r, and y_(q+1-r) is the y_(q-r') of the step before.
+/// each x_r.
 #[inline(always)]
 fn conv<S: Simd>(x: &[[V8<S>; 3]], y: &[[V8<S>; 2]], t: usize, q0: usize, c: &mut [V8<S>]) {
     let qe = 2 * t - 2;
@@ -1205,13 +1205,18 @@ fn conv<S: Simd>(x: &[[V8<S>; 3]], y: &[[V8<S>; 2]], t: usize, q0: usize, c: &mu
         if lo < lo1 {
             cmac(&mut ar, &mut ai, &x[lo], &y[q - lo]);
         }
-        let mut p = y[q + 1 - lo1];
-        for (xv, y0) in x[lo1..=hi].iter().zip(y[q - hi..=q - lo1].iter().rev()) {
+        // y_(q+1-r) loaded again, not kept from the step before: the four sums and x_r then fit in NEON's 32
+        // registers lane by lane, none spilled
+        for (xv, (y0, y1)) in x[lo1..=hi].iter().zip(
+            y[q - hi..=q - lo1]
+                .iter()
+                .rev()
+                .zip(y[q + 1 - hi..=q + 1 - lo1].iter().rev()),
+        ) {
             ar = xv[0].fma(y0[0], xv[2].fma(y0[1], ar));
             ai = xv[0].fma(y0[1], xv[1].fma(y0[0], ai));
-            br = xv[0].fma(p[0], xv[2].fma(p[1], br));
-            bi = xv[0].fma(p[1], xv[1].fma(p[0], bi));
-            p = *y0;
+            br = xv[0].fma(y1[0], xv[2].fma(y1[1], br));
+            bi = xv[0].fma(y1[1], xv[1].fma(y1[0], bi));
         }
         if hi1 > hi {
             cmac(&mut br, &mut bi, &x[hi1], &y[q + 1 - hi1]);
