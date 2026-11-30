@@ -32,8 +32,8 @@ use multidouble::native::{Du, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::series::{
     mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR, MUT_DROP_TILE,
-    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_NTT, MUT_NO_TILE, MUT_NTT_GARNER, MUT_NTT_TWIDDLE,
-    MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE, RELAXED_MUT_DROP,
+    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_NTT, MUT_NO_TILE, MUT_NTT_EDGE, MUT_NTT_GARNER,
+    MUT_NTT_TWIDDLE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE, RELAXED_MUT_DROP,
 };
 use multidouble::simd::Native;
 
@@ -1289,6 +1289,15 @@ fn ntt_controls<E: Expansion<Native>>() {
     }
     let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NO_NTT);
     assert!(st.ntt == 0 && sm.fast <= tol, "{} the NTT flag control", E::NP);
+    // the edge table: quad-double's entry moved to 2^16 sends the pair to the f64 tiles, the others' entries stay
+    let (st, sm) = tiled_case::<E>(rates, len, n, MUT_NTT_EDGE);
+    assert!(
+        (st.ntt == 0) == (E::NP == 4) && (st.tiles > 0) == (E::NP == 4) && sm.fast <= tol,
+        "{} the edge control: ntt {} tiles {}",
+        E::NP,
+        st.ntt,
+        st.tiles
+    );
     if !common::emulated() {
         let (rates, len, n) = NTT_CASES[2];
         let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
