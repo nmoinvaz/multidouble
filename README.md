@@ -105,7 +105,7 @@ On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves kee
 |---|---|
 | `series::mullow`, `series::mullow_naive` | the truncated product of two series of `DV`, `QV` or `OV` lanes, by block scaling and exact integer convolution, accurate to the precision relative to the sum of the terms' magnitudes; and the same product term by term |
 | `series::Relaxed` | the product of two series of fields whose coefficients become known one order at a time, as in a recurrence solved order by order |
-| `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Qu` and `Ou` and term by term on the other lanes, and the side from which `mullow` is the faster |
+| `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Dun`, `Qu`, `Qun` and `Ou` and term by term on the other lanes, and the side from which `mullow` is the faster |
 
 `mullow` scales each series by a power of two per index so that its coefficients have about one size, cuts it into
 blocks whose coefficients lie within a few dozen bits of each other, writes each block's coefficients as integers of

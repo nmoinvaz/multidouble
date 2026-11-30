@@ -181,8 +181,9 @@ pub trait Lane:
     /// number of f64 tangents (`tan64`; 0 unless TAN_F64)
     const NT: usize = 0;
     /// values in quad-double (`QV`, `Qu`, `Qun`, `crate::jet::QJet<N>`): a solve with a double-double LU is refined for
-    /// such a lane with the residual formed in its arithmetic (`crate::field::FieldSolve::solve_lanes_refine`; a jet's
-    /// solve goes order by order, `NJ`)
+    /// such a lane with the residual formed in its arithmetic (`crate::field::FieldSolve::solve_lanes_refine`, and
+    /// `solve_lanes_refine_t` for a lane with tangents, which `solve_lanes_refine` rejects; a jet's solve goes order
+    /// by order, `NJ`)
     const VAL_QD: bool = false;
     /// values in octo-double (`crate::ov::OV`, `Ou`, `Oun`, `crate::jet::OJet<N>`): as for `VAL_QD`, a solve with a
     /// double-double LU is refined for such a lane with the residual formed in its arithmetic, with about twice the
@@ -1407,6 +1408,11 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
             v: a.0.finish(),
             d: a.1.map(|x| x.finish()),
         }
+    }
+    /// the value (k = 0) and tangent k - 1 (k = 1..=N) rounded to double-double, zero past them
+    #[inline(always)]
+    fn coef(self, k: usize) -> DV<S> {
+        self.coef_qd(k).to_dv()
     }
     /// the quad-double value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
     #[inline(always)]
@@ -2812,6 +2818,7 @@ impl<L: Lane> Lane for Counted<L> {
     const VAL_QD: bool = L::VAL_QD;
     const VAL_OD: bool = L::VAL_OD;
     const NJ: usize = L::NJ;
+    const NTD: usize = L::NTD;
     type P = L::P;
     #[inline(always)]
     fn var(c: DD) -> Self {
@@ -2909,6 +2916,14 @@ impl<L: Lane> Lane for Counted<L> {
     #[inline(always)]
     fn from_vt(v: DV<Self::S>, t: DV<Self::S>) -> Self {
         Counted(L::from_vt(v, t))
+    }
+    #[inline(always)]
+    fn tan_k(self, k: usize) -> DV<Self::S> {
+        self.0.tan_k(k)
+    }
+    #[inline(always)]
+    fn from_vt_n(v: DV<Self::S>, t: &[DV<Self::S>]) -> Self {
+        Counted(L::from_vt_n(v, t))
     }
     #[inline(always)]
     fn acc0() -> Self::Acc {
