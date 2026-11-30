@@ -1363,7 +1363,8 @@ struct FastLanes<const N: usize, const L: usize>(Vec<[([f64; N], FCat); 8]>);
 
 impl<const N: usize, const L: usize> crate::simd::Kernel for FastLanes<N, L> {
     type Output = LaneRows;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn run<S: crate::simd::Simd>(self) -> Self::Output {
         use crate::v8::V8;
         let mut out: LaneRows = FCATS.iter().map(|&f| (f, 0, 0)).collect();

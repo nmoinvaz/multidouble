@@ -66,14 +66,16 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -81,7 +83,8 @@ pub mod mutate {
 
 /// x sorted by decreasing magnitude, stably: `f64::total_cmp` on `abs`, so that NaN parts come first and infinities
 /// next. Parts already in that order are returned as they are, after N - 1 comparisons.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub(crate) fn by_magnitude<const N: usize>(mut x: [f64; N]) -> [f64; N] {
     if (0..N - 1).all(|k| x[k].abs() >= x[k + 1].abs()) {
         return x;
@@ -98,7 +101,8 @@ pub(crate) fn by_magnitude<const N: usize>(mut x: [f64; N]) -> [f64; N] {
 
 /// ulp(a) exactly for finite a, 2^-1074 for zero and subnormal a, and infinity for infinite or NaN a: the power of two
 /// of a's exponent field (at least 2^-1022) times 2^-52
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub(crate) fn ulp(a: f64) -> f64 {
     f64::from_bits(a.to_bits() & 0x7ff0_0000_0000_0000).max(f64::MIN_POSITIVE) * f64::EPSILON
 }
@@ -106,7 +110,8 @@ pub(crate) fn ulp(a: f64) -> f64 {
 /// x is on the ladder: zero parts only after the nonzero ones, and each part at most the ulp of the one before. A
 /// quick test without branches, |x_(k+1)| 2^53 <= |x_k| for every k (exact, and so below the ulp), passes most parts
 /// from the arithmetic; the others are compared with the ulp.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub(crate) fn on_ladder<const N: usize>(x: &[f64; N]) -> bool {
     let quick = (0..N - 1).fold(true, |m, k| m & (x[k + 1].abs() * 2f64.powi(53) <= x[k].abs()));
     quick || (0..N - 1).all(|k| x[k + 1] == 0.0 || (x[k] != 0.0 && x[k + 1].abs() <= ulp(x[k])))
@@ -129,7 +134,8 @@ pub(crate) fn expansion_sum<const N: usize>(x: [f64; N]) -> [f64; N] {
 
 /// `expansion_sum`'s steps, the parts added largest first or, `balanced`, each the largest left of the sign opposite
 /// to the running sum
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn grow_and_compress<const N: usize>(x: [f64; N], balanced: bool) -> [f64; N] {
     // e[..m] nonoverlapping, increasing in magnitude, zeros allowed; its last component is the running sum
     let mut e = [0.0f64; N];
@@ -173,7 +179,8 @@ fn grow_and_compress<const N: usize>(x: [f64; N], balanced: bool) -> [f64; N] {
 /// The constructors' paths (see the module doc): `renorm`, the renormalization as the arithmetic runs it, for parts on
 /// the ladder; otherwise the parts sorted and renormalized by `renorm_exact` (exact for N parts to N), kept when it is
 /// finite and on the ladder or when a part is not finite, and `expansion_sum` of the sorted parts when not.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub(crate) fn exact_sum<const N: usize>(
     x: [f64; N],
     renorm: impl FnOnce([f64; N]) -> [f64; N],
