@@ -67,7 +67,7 @@ storage, and `from_raw` checks and restores it.
 | `dual::Du`, `dual::Dtn<N>` | a double-double value with a double-double tangent, or with N `f64` tangents |
 | `dual::Fu`, `dual::Fun<N>` | the `f64` versions |
 | `dual::Qu`, `dual::Ou` | a quad-double value with a quad-double tangent, an octo-double value with an octo-double tangent |
-| `dual::Oun<N>` | an octo-double value with N octo-double tangents, each bit for bit the tangent of an `Ou` evaluation |
+| `dual::Dun<N>`, `dual::Qun<N>`, `dual::Oun<N>` | a double-, quad- or octo-double value with N tangents of its precision, each bit for bit the tangent of a `Du`, `Qu` or `Ou` evaluation (`Oun<N>` as `Ou` without the relaxed squares) |
 | `dual::Dc` | a double-double value with a complex tangent |
 | `jet::Jet<N>`, `jet::QJet<N>`, `jet::OJet<N>` | a truncated power series in one variable, with N coefficients in double-double, quad-double or octo-double |
 | `dual::F8` | 8 lanes of plain `f64` values, the cheapest lane type |
@@ -112,7 +112,7 @@ On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves kee
 |---|---|
 | `series::mullow`, `series::mullow_naive` | the truncated product of two series of `DV`, `QV` or `OV` lanes, by block scaling and integer convolution, accurate to the precision relative to the sum of the terms' magnitudes; and the same product term by term |
 | `series::Relaxed` | the product of two series of fields whose coefficients become known one order at a time, as in a recurrence solved order by order |
-| `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Qu` and `Ou` and term by term on the other lanes, and the side from which `mullow` is the faster |
+| `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Dun`, `Qu`, `Qun` and `Ou` and term by term on the other lanes, and the side from which `mullow` is the faster |
 
 `mullow` scales each series by a power of two per index so that its coefficients have about one size, cuts it into
 blocks whose coefficients lie within a few dozen bits of each other, writes each block's coefficients as integers of
