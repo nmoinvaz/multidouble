@@ -16,7 +16,7 @@
 //! a product by its precision's cost), bitwise the same. A matrix product is `MatLane::dmat_apply`: the double-double
 //! columns through the accumulator by default, the columns' f64 copy for the f64 lanes.
 use crate::dd::DD;
-use crate::dual::{mutate, Counted, Dc, Dtn, Du, Fu, Fun, Lane, Ou, Oun, Qu, Tangents, F8};
+use crate::dual::{mutate, Counted, Dc, Dtn, Du, Dun, Fu, Fun, Lane, Ou, Oun, Qu, Qun, Tangents, F8};
 use crate::dv::{DDotAcc, DV};
 use crate::jet::{Jet, OJet, QJet};
 use crate::linalg::DDLu;
@@ -1059,10 +1059,12 @@ pub trait MatLane: Lane {
 
 impl<S: Simd> MatLane for DV<S> {}
 impl<S: Simd> MatLane for Du<S> {}
+impl<S: Simd, const N: usize> MatLane for Dun<S, N> {}
 impl<S: Simd> MatLane for Dc<S> {}
 impl<S: Simd> MatLane for QV<S> {}
 impl<S: Simd> MatLane for OV<S> {}
 impl<S: Simd> MatLane for Qu<S> {}
+impl<S: Simd, const N: usize> MatLane for Qun<S, N> {}
 impl<S: Simd> MatLane for Ou<S> {}
 impl<S: Simd, const N: usize> MatLane for Oun<S, N> {}
 impl<S: Simd, const N: usize> MatLane for Jet<S, N> {}
@@ -1271,8 +1273,8 @@ pub trait FieldSolve {
     /// differentiated system (rhs_d - A_d x_v - A x_d, with the caller's A_d). The first solve of a tangent ignores
     /// A_d (its right-hand side is rhs's tangent), so a tangent takes one step more than a value to reach the same
     /// precision. Without a tangent (`Lane::TANGENT` false) it is `solve_lanes_refine`, bitwise. A complex tangent
-    /// (`Dc`) is carried by its real part only (`Lane::tan`). A lane with several tangents (`Lane::NTD` > 1, `Oun`)
-    /// has each solved as the one tangent of `Ou` is (`Lane::tan_k`, `Lane::from_vt_n`).
+    /// (`Dc`) is carried by its real part only (`Lane::tan`). A lane with several tangents (`Lane::NTD` > 1: `Dun`,
+    /// `Qun`, `Oun`) has each solved as the one tangent of `Ou` is (`Lane::tan_k`, `Lane::from_vt_n`).
     ///
     /// A jet (`Lane::NJ` > 0) panics. `Lane::from_vt` sets only its orders 0 and 1, so the orders past 1 would come
     /// back zero, and `solve_lanes_jet` and `solve_lanes_jet_refine` solve a jet order by order instead.
@@ -1553,7 +1555,8 @@ impl FieldSolve for DDLu {
 /// that would otherwise run to the values' order). Call `done(k, &[c_k of each field])` for k = 0, 1, 2, ... in
 /// turn, with the coefficients of order k; it returns true once the tangent terms max |c_k| r^k (r the evaluation
 /// radius; the maximum over the fields, lanes and tangents given, f64 tangents through `Lane::tan64`, else the hi
-/// part of `Lane::tan`, so a complex tangent (`Dc`) by its real part) of `run` consecutive orders are all at most
+/// part of `Lane::tan_k` of each of the `Lane::NTD` tangents (`Lane::tan` where there is none), so a complex tangent
+/// (`Dc`) by its real part) of `run` consecutive orders are all at most
 /// `tol` times the largest tangent term so far, and k >= kmin. The values are not looked at, so a value lane type
 /// never ends early.
 pub struct TangentTail {
@@ -1589,7 +1592,9 @@ impl TangentTail {
                         a = a.max(x.0[b].tan64(t).abs().hmax());
                     }
                 } else {
-                    a = a.max(x.0[b].tan().hi.abs().hmax());
+                    for t in 0..T::NTD.max(1) {
+                        a = a.max(x.0[b].tan_k(t).hi.abs().hmax());
+                    }
                 }
             }
         }
