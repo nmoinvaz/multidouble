@@ -172,7 +172,7 @@ pub(crate) trait Limb: Copy {
     /// the renormalization of N >= 8 parts to eight (the scalar one branches on zero errors, the lanes' masks them)
     fn renorm<const N: usize>(c: [Self; N]) -> [Self; 8];
     /// f, an `#[inline(always)]` closure, run as a function of its own on the lane backends that need no target
-    /// features (`Simd::outline`) and inlined elsewhere: the steps of the operations below
+    /// features (`Simd::outline`) and in a target-feature function elsewhere: the steps of the operations below
     fn outline<T>(f: impl FnOnce() -> T) -> T;
 }
 
