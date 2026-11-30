@@ -80,14 +80,16 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -210,7 +212,8 @@ impl Real for f64 {
     const UNIT: f64 = 2.220446049250313e-16;
     const EPSILON: f64 = f64::EPSILON;
 
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> f64 {
         if mutate::on(mutate::FROM_F64) {
             x * (1.0 + f64::EPSILON)
@@ -218,27 +221,33 @@ impl Real for f64 {
             x
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn to_f64(self) -> f64 {
         self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_dd(x: DD) -> f64 {
         x.to_f64()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn to_dd(self) -> DD {
         DD::from_f64(self)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_f(self, b: f64) -> f64 {
         self * b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn recip(self) -> f64 {
         1.0 / self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sqrt(self) -> f64 {
         f64::sqrt(self)
     }
@@ -257,15 +266,18 @@ impl Real for f64 {
     type Acc = f64;
     /// -0: adding it to anything gives that thing back, a zero's sign included, as the plain sum starts at its first
     /// product
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_zero() -> f64 {
         -0.0
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_add_prod(acc: f64, a: f64, b: f64) -> f64 {
         acc + a * b
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_finish(acc: f64) -> f64 {
         acc
     }
@@ -289,7 +301,8 @@ macro_rules! real_multidouble {
             const UNIT: f64 = $unit;
             const EPSILON: f64 = $eps;
 
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn from_f64(x: f64) -> $t {
                 let r = <$t>::from_f64(x);
                 if mutate::on(mutate::FROM_F64) {
@@ -298,27 +311,33 @@ macro_rules! real_multidouble {
                     r
                 }
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn to_f64(self) -> f64 {
                 <$t>::to_f64(self)
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn from_dd(x: DD) -> $t {
                 ($from_dd)(x)
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn to_dd(self) -> DD {
                 ($to_dd)(self)
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn mul_f(self, b: f64) -> $t {
                 <$t>::mul_f(self, b)
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn recip(self) -> $t {
                 <$t>::recip(self)
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn sqrt(self) -> $t {
                 <$t>::sqrt(self)
             }
@@ -335,15 +354,18 @@ macro_rules! real_multidouble {
                 <$t>::from_ratio(p, q)
             }
             type Acc = $acc;
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn acc_zero() -> $acc {
                 <$acc>::zero()
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn acc_add_prod(acc: $acc, a: $t, b: $t) -> $acc {
                 acc.add_prod(a, b)
             }
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn acc_finish(acc: $acc) -> $t {
                 acc.finish()
             }
