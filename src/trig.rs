@@ -131,14 +131,14 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[inline]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[inline]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -162,7 +162,7 @@ struct Acc([u64; L]);
 
 impl Acc {
     /// += v 2^(64 w), v < 2^127, modulo 2^(64 L)
-    #[inline(always)]
+    #[inline]
     fn add_at(&mut self, w: usize, v: u128) {
         let mut c = v;
         let mut i = w;
@@ -175,7 +175,7 @@ impl Acc {
     }
 
     /// -= v 2^(64 w), v < 2^127, modulo 2^(64 L)
-    #[inline(always)]
+    #[inline]
     fn sub_at(&mut self, w: usize, v: u128) {
         let mut c = v;
         let mut i = w;
@@ -188,7 +188,7 @@ impl Acc {
     }
 
     /// += x, exactly, for a finite x with |x| < 2^53
-    #[inline(always)]
+    #[inline]
     fn add_f64(&mut self, x: f64) {
         if x == 0.0 {
             return;
@@ -212,7 +212,7 @@ impl Acc {
     }
 
     /// -= k P, P = round(pi/2 2^F); |k| < 2^53. `n` parts set the cut of `mutate::REDUCE_PI_SHORT`.
-    #[inline(always)]
+    #[inline]
     fn sub_kp(&mut self, k: i64, n: usize) {
         if k == 0 {
             return;
@@ -317,7 +317,7 @@ impl Acc {
 /// x = k pi/2 + r for finite parts x with |x_0| <= 2^52: (k mod 4, r), |r| <= 0.7854 (1 + 2^-52); r = x for k = 0,
 /// otherwise N greedy parts. Bitwise `reduce_exact`: its parts from the reduction in f64 limbs (`fast_reduce`, L
 /// limbs) where that one decides them, from the integer code elsewhere.
-#[inline(always)]
+#[inline]
 pub(crate) fn reduce<const N: usize, const L: usize>(x: &[f64; N]) -> (u32, [f64; N]) {
     let k = (x[0] * tables::TWO_OVER_PI).round();
     if k == 0.0 {
@@ -341,7 +341,7 @@ fn reduce_fast_k<const N: usize, const L: usize>(x: &[f64; N], k: f64) -> (u32, 
 }
 
 /// The reduction in exact integer arithmetic alone: the definition of `reduce`'s bits, and the reference of its tests.
-#[inline(always)]
+#[inline]
 pub(crate) fn reduce_exact<const N: usize>(x: &[f64; N]) -> (u32, [f64; N]) {
     let k = (x[0] * tables::TWO_OVER_PI).round();
     if k == 0.0 {
@@ -432,14 +432,14 @@ pub(crate) trait Ext: Copy + Neg<Output = Self> {
 }
 
 /// the bucket of |r_0| in [TINY, 0.7854]: j with 2^-(j+1) <= |r_0| < 2^-j (0 for [0.5, 0.7854])
-#[inline(always)]
+#[inline]
 fn bucket(r0: f64) -> usize {
     // parts off the ladder can leave |r_0| >= 1: bucket 0 then, never an index past the tables
     (1022 - ((r0.to_bits() >> 52) & 0x7ff) as i64).max(0) as usize
 }
 
 /// 2^k, for -1022 <= k <= 1023
-#[inline(always)]
+#[inline]
 fn pow2(k: i32) -> f64 {
     f64::from_bits(((1023 + k) as u64) << 52)
 }
@@ -447,7 +447,7 @@ fn pow2(k: i32) -> f64 {
 /// the Horner sum c_(k-1) z^(k-2) + ... + c_1 of a table with k >= 2 terms, c(i) = c_i, per lane: each lane starts at
 /// its own c_(k-1), `lead`, and keeps its sum through the steps past its own k, so that it rounds as the scalar sum of
 /// its k terms
-#[inline(always)]
+#[inline]
 fn horner<T: Ext>(z: T, k: T::K, lead: T, c: impl Fn(usize) -> T) -> T {
     let mut p = lead;
     for i in (1..T::kmax(k) - 1).rev() {
@@ -464,7 +464,7 @@ fn horner<T: Ext>(z: T, k: T::K, lead: T, c: impl Fn(usize) -> T) -> T {
 }
 
 /// terms for bucket j, two fewer (two at least) with the mutation
-#[inline(always)]
+#[inline]
 fn terms(t: &[u8], j: usize, short: u32) -> usize {
     let k = t[j] as usize;
     if mutate::on(short) {
@@ -483,7 +483,7 @@ fn terms(t: &[u8], j: usize, short: u32) -> usize {
 /// normal range.
 ///
 /// cos r = 1 + z Q(z), or 1 when r is tiny.
-#[inline(always)]
+#[inline]
 fn sin_cos_r<T: Ext>(r: T, z: T, tiny: T::M, j: T::K, c: T::M) -> T {
     let small = T::sel(c, T::one(), r);
     if T::all(tiny) {
@@ -521,7 +521,7 @@ struct Early<T: Ext> {
     x: T,
 }
 
-#[inline(always)]
+#[inline]
 fn early<T: Ext>(x: T) -> Early<T> {
     let (nan, tiny) = x.early();
     let skip = T::or(nan, tiny);
@@ -534,24 +534,24 @@ fn early<T: Ext>(x: T) -> Early<T> {
 }
 
 /// k mod 4 odd
-#[inline(always)]
+#[inline]
 fn odd(q: usize) -> bool {
     q % 2 == 1
 }
 
 /// k mod 4 is 2 or 3: sin x = -(sin r or cos r)
-#[inline(always)]
+#[inline]
 fn sin_neg(q: usize) -> bool {
     q >= 2
 }
 
 /// k mod 4 is 1 or 2: cos x = -(sin r or cos r)
-#[inline(always)]
+#[inline]
 fn cos_neg(q: usize) -> bool {
     q == 1 || q == 2
 }
 
-#[inline(always)]
+#[inline]
 fn sin<T: Ext>(x: T) -> T {
     let e = early(x);
     if T::all(e.skip) {
@@ -565,7 +565,7 @@ fn sin<T: Ext>(x: T) -> T {
     T::sel(e.skip, e.sin, T::sel(T::quadrant(q, sin_neg), -v, v))
 }
 
-#[inline(always)]
+#[inline]
 fn cos<T: Ext>(x: T) -> T {
     let e = early(x);
     if T::all(e.skip) {
@@ -579,7 +579,7 @@ fn cos<T: Ext>(x: T) -> T {
     T::sel(e.skip, e.cos, T::sel(T::quadrant(q, cos_neg), -v, v))
 }
 
-#[inline(always)]
+#[inline]
 fn sin_cos<T: Ext>(x: T) -> (T, T) {
     let e = early(x);
     if T::all(e.skip) {
@@ -600,7 +600,7 @@ fn sin_cos<T: Ext>(x: T) -> (T, T) {
     (T::sel(e.skip, e.sin, a), T::sel(e.skip, e.cos, b))
 }
 
-#[inline(always)]
+#[inline]
 fn tan<T: Ext>(x: T) -> T {
     let e = early(x);
     if T::all(e.skip) {
@@ -645,7 +645,7 @@ macro_rules! one_lane {
         type M = bool;
         type K = usize;
         type F = f64;
-        #[inline(always)]
+        #[inline]
         fn sel(m: bool, a: Self, b: Self) -> Self {
             if m {
                 a
@@ -653,13 +653,13 @@ macro_rules! one_lane {
                 b
             }
         }
-        #[inline(always)]
+        #[inline]
         fn early(self) -> (bool, bool) {
             let a = self.lead().abs();
             let nan = !self.finite() || a > LIMIT;
             (nan, !nan && a < Self::TINY)
         }
-        #[inline(always)]
+        #[inline]
         fn buckets(self) -> (bool, usize) {
             let a = self.lead().abs();
             if a < Self::TINY {
@@ -668,27 +668,27 @@ macro_rules! one_lane {
                 (false, bucket(a))
             }
         }
-        #[inline(always)]
+        #[inline]
         fn mask(b: bool) -> bool {
             b
         }
-        #[inline(always)]
+        #[inline]
         fn all(m: bool) -> bool {
             m
         }
-        #[inline(always)]
+        #[inline]
         fn any(m: bool) -> bool {
             m
         }
-        #[inline(always)]
+        #[inline]
         fn or(m: bool, n: bool) -> bool {
             m || n
         }
-        #[inline(always)]
+        #[inline]
         fn quadrant(q: usize, f: fn(usize) -> bool) -> bool {
             f(q)
         }
-        #[inline(always)]
+        #[inline]
         fn terms(c: bool, j: usize) -> usize {
             if c {
                 terms(Self::KC, j, mutate::COS_SHORT)
@@ -696,16 +696,16 @@ macro_rules! one_lane {
                 terms(Self::KS, j, mutate::SIN_SHORT)
             }
         }
-        #[inline(always)]
+        #[inline]
         fn kmax(k: usize) -> usize {
             k
         }
         /// the one lane takes every step, as kmax is its k
-        #[inline(always)]
+        #[inline]
         fn active(_k: usize, _i: usize) -> bool {
             true
         }
-        #[inline(always)]
+        #[inline]
         fn lead_coef(c: bool, k: usize) -> Self {
             Self::coef(if c {
                 &tables::COS[k - 1]
@@ -713,11 +713,11 @@ macro_rules! one_lane {
                 &tables::SIN[k - 1]
             })
         }
-        #[inline(always)]
+        #[inline]
         fn pow2_j(j: usize, m: i32) -> f64 {
             pow2(m * (j as i32 + 1))
         }
-        #[inline(always)]
+        #[inline]
         fn unit_where(u: bool, p: f64) -> f64 {
             if u {
                 1.0
@@ -735,13 +735,13 @@ macro_rules! eight_lanes {
         type M = M8<S>;
         type K = V8<S>;
         type F = V8<S>;
-        #[inline(always)]
+        #[inline]
         fn early(self) -> (M8<S>, M8<S>) {
             let a = self.lead().abs();
             let nan = self.finite().not().or(a.gt(V8::splat(LIMIT)));
             (nan, nan.not().and(V8::splat(Self::TINY).gt(a)))
         }
-        #[inline(always)]
+        #[inline]
         fn buckets(self) -> (M8<S>, V8<S>) {
             let a = self.lead().abs();
             let j = a.to_array().map(|v| {
@@ -753,7 +753,7 @@ macro_rules! eight_lanes {
             });
             (V8::splat(Self::TINY).gt(a), V8::from_array(j))
         }
-        #[inline(always)]
+        #[inline]
         fn mask(b: bool) -> M8<S> {
             let z = V8::zero();
             if b {
@@ -762,19 +762,19 @@ macro_rules! eight_lanes {
                 z.ne(z)
             }
         }
-        #[inline(always)]
+        #[inline]
         fn all(m: M8<S>) -> bool {
             m.bits() == 0xff
         }
-        #[inline(always)]
+        #[inline]
         fn any(m: M8<S>) -> bool {
             m.bits() != 0
         }
-        #[inline(always)]
+        #[inline]
         fn or(m: M8<S>, n: M8<S>) -> M8<S> {
             m.or(n)
         }
-        #[inline(always)]
+        #[inline]
         fn quadrant(q: V8<S>, f: fn(usize) -> bool) -> M8<S> {
             let q = q.to_array();
             let lane0 = mutate::on(mutate::LANE_QUADRANT);
@@ -784,7 +784,7 @@ macro_rules! eight_lanes {
             });
             V8::from_array(set).eq(V8::splat(1.0))
         }
-        #[inline(always)]
+        #[inline]
         fn terms(c: M8<S>, j: V8<S>) -> V8<S> {
             let (c, j) = (c.bits(), j.to_array());
             V8::from_array(std::array::from_fn(|l| {
@@ -796,11 +796,11 @@ macro_rules! eight_lanes {
                 }
             }))
         }
-        #[inline(always)]
+        #[inline]
         fn kmax(k: V8<S>) -> usize {
             k.hmax() as usize
         }
-        #[inline(always)]
+        #[inline]
         fn active(k: V8<S>, i: usize) -> M8<S> {
             let k = if mutate::on(mutate::LANE_TERMS) {
                 k.bcast(0)
@@ -809,7 +809,7 @@ macro_rules! eight_lanes {
             };
             k.ge(V8::splat((i + 2) as f64))
         }
-        #[inline(always)]
+        #[inline]
         fn lead_coef(c: M8<S>, k: V8<S>) -> Self {
             let (c, k) = (c.bits(), k.to_array());
             Self::rows(std::array::from_fn(|l| {
@@ -821,7 +821,7 @@ macro_rules! eight_lanes {
                 &t[k[l] as usize - 1]
             }))
         }
-        #[inline(always)]
+        #[inline]
         fn pow2_j(j: V8<S>, m: i32) -> V8<S> {
             let j = j.to_array();
             let lane0 = mutate::on(mutate::LANE_POW2);
@@ -830,7 +830,7 @@ macro_rules! eight_lanes {
                 pow2(m * (v as i32 + 1))
             }))
         }
-        #[inline(always)]
+        #[inline]
         fn unit_where(u: M8<S>, p: V8<S>) -> V8<S> {
             u.sel(V8::splat(1.0), p)
         }
@@ -878,7 +878,7 @@ impl Ext for DD {
     fn div(self, b: DD) -> DD {
         self.fast_div(b)
     }
-    #[inline(always)]
+    #[inline]
     fn reduce(self) -> (usize, DD) {
         let (q, r) = reduce::<2, { fast_reduce::limbs(2) }>(&[self.hi, self.lo]);
         // the greedy r can have |r_1| = ulp(r_0)/2 with r_0 odd, a tie that RN(r_0 + r_1) rounds away from r_0; the
@@ -931,7 +931,7 @@ impl Ext for QD {
     fn div(self, b: QD) -> QD {
         self / b
     }
-    #[inline(always)]
+    #[inline]
     fn reduce(self) -> (usize, QD) {
         let (q, x) = reduce::<4, { fast_reduce::limbs(4) }>(&self.x);
         (q as usize, QD { x })
@@ -981,7 +981,7 @@ impl Ext for OD {
     fn div(self, b: OD) -> OD {
         self / b
     }
-    #[inline(always)]
+    #[inline]
     fn reduce(self) -> (usize, OD) {
         let (q, x) = reduce::<8, { fast_reduce::limbs(8) }>(&self.x);
         (q as usize, OD { x })
@@ -1035,7 +1035,7 @@ trig_methods!(OD, "3.17 u^8 (u = 2^-53, proven)", "6.42 u^8 (proven)");
 /// and r = x, as `reduce` decides from round(x_0 RN(2/pi)) = 0, with no lane taken apart. Otherwise the lanes with
 /// k != 0 take the fast reduction on L limbs (`fast_reduce`), and those whose parts it does not decide take
 /// `reduce_exact`; or, if there are three of them or fewer, each takes `reduce`.
-#[inline(always)]
+#[inline]
 pub(crate) fn reduce_lanes<S: Simd, const N: usize, const L: usize>(c: &[V8<S>; N]) -> (V8<S>, [V8<S>; N]) {
     let t = c[0].mul(V8::splat(tables::TWO_OVER_PI));
     let k0 = V8::splat(0.5).gt(t.abs());
@@ -1067,7 +1067,7 @@ pub(crate) fn reduce_lanes<S: Simd, const N: usize, const L: usize>(c: &[V8<S>; 
 }
 
 /// the lanes of (q, r) set in m replaced by f, `reduce` or `reduce_exact`, of those of x
-#[inline(always)]
+#[inline]
 fn scalar_lanes<S: Simd, const N: usize>(
     x: &[V8<S>; N],
     m: u8,
@@ -1092,7 +1092,7 @@ fn scalar_lanes<S: Simd, const N: usize>(
 }
 
 /// |v| < inf on every lane of every part
-#[inline(always)]
+#[inline]
 fn finite_lanes<S: Simd>(c: &[V8<S>]) -> M8<S> {
     let inf = V8::splat(f64::INFINITY);
     let mut m = inf.gt(c[0].abs());
@@ -1104,7 +1104,7 @@ fn finite_lanes<S: Simd>(c: &[V8<S>]) -> M8<S> {
 
 impl<S: Simd> DV<S> {
     /// lane l the leading two parts of the table entry r\[l\]
-    #[inline(always)]
+    #[inline]
     fn rows(r: [&[f64; 8]; 8]) -> Self {
         DV {
             hi: V8::from_array(r.map(|c| c[0])),
@@ -1118,70 +1118,70 @@ impl<S: Simd> Ext for DV<S> {
     const KS: &'static [u8] = <DD as Ext>::KS;
     const KC: &'static [u8] = <DD as Ext>::KC;
     eight_lanes!();
-    #[inline(always)]
+    #[inline]
     fn lead(self) -> V8<S> {
         self.hi
     }
-    #[inline(always)]
+    #[inline]
     fn finite(self) -> M8<S> {
         finite_lanes(&[self.hi, self.lo])
     }
-    #[inline(always)]
+    #[inline]
     fn coef(c: &[f64; 8]) -> Self {
         DV::splat(DD::coef(c))
     }
-    #[inline(always)]
+    #[inline]
     fn zero() -> Self {
         DV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn one() -> Self {
         DV::splat(DD::one())
     }
-    #[inline(always)]
+    #[inline]
     fn nan() -> Self {
         DV::splat(DD::nan())
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: Self) -> Self {
         let (hi, lo) = dw::dw_times_dw3((self.hi, self.lo), (b.hi, b.lo));
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, b: Self) -> Self {
         self + b
     }
-    #[inline(always)]
+    #[inline]
     fn one_plus(self) -> Self {
         let (hi, lo) = dw::dw_plus_fp((self.hi, self.lo), V8::splat(1.0));
         DV { hi, lo }
     }
-    #[inline(always)]
+    #[inline]
     fn div(self, b: Self) -> Self {
         self.fast_div(b)
     }
-    #[inline(always)]
+    #[inline]
     fn reduce(self) -> (V8<S>, Self) {
         let (q, [h, l]) = reduce_lanes::<S, 2, { fast_reduce::limbs(2) }>(&[self.hi, self.lo]);
         // a double-word number, as `DD`'s
         let (hi, lo) = dv::quick_two_sum(h, l);
         (q, DV { hi, lo })
     }
-    #[inline(always)]
+    #[inline]
     fn drop_last(self) -> Self {
         DV {
             hi: self.hi,
             lo: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[inline]
     fn scale(self, p: V8<S>) -> Self {
         DV {
             hi: self.hi.mul(p),
             lo: self.lo.mul(p),
         }
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         DV {
             hi: m.sel(a.hi, b.hi),
@@ -1192,7 +1192,7 @@ impl<S: Simd> Ext for DV<S> {
 
 impl<S: Simd> QV<S> {
     /// lane l the leading four parts of the table entry r\[l\]
-    #[inline(always)]
+    #[inline]
     fn rows(r: [&[f64; 8]; 8]) -> Self {
         let mut c = [V8::zero(); 4];
         for i in 0..4 {
@@ -1207,58 +1207,58 @@ impl<S: Simd> Ext for QV<S> {
     const KS: &'static [u8] = <QD as Ext>::KS;
     const KC: &'static [u8] = <QD as Ext>::KC;
     eight_lanes!();
-    #[inline(always)]
+    #[inline]
     fn lead(self) -> V8<S> {
         self.c[0]
     }
-    #[inline(always)]
+    #[inline]
     fn finite(self) -> M8<S> {
         finite_lanes(&self.c)
     }
-    #[inline(always)]
+    #[inline]
     fn coef(c: &[f64; 8]) -> Self {
         QV::splat(QD::coef(c))
     }
-    #[inline(always)]
+    #[inline]
     fn zero() -> Self {
         QV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn one() -> Self {
         QV::splat(QD::one())
     }
-    #[inline(always)]
+    #[inline]
     fn nan() -> Self {
         QV::splat(QD::nan())
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: Self) -> Self {
         self * b
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, b: Self) -> Self {
         self + b
     }
-    #[inline(always)]
+    #[inline]
     fn one_plus(self) -> Self {
         self.add_f(1.0)
     }
-    #[inline(always)]
+    #[inline]
     fn div(self, b: Self) -> Self {
         self / b
     }
-    #[inline(always)]
+    #[inline]
     fn reduce(self) -> (V8<S>, Self) {
         let (q, c) = reduce_lanes::<S, 4, { fast_reduce::limbs(4) }>(&self.c);
         (q, QV { c })
     }
-    #[inline(always)]
+    #[inline]
     fn drop_last(self) -> Self {
         let mut c = self.c;
         c[3] = V8::zero();
         QV { c }
     }
-    #[inline(always)]
+    #[inline]
     fn scale(self, p: V8<S>) -> Self {
         let mut c = self.c;
         for v in c.iter_mut() {
@@ -1266,7 +1266,7 @@ impl<S: Simd> Ext for QV<S> {
         }
         QV { c }
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         let mut c = b.c;
         for i in 0..4 {
@@ -1278,7 +1278,7 @@ impl<S: Simd> Ext for QV<S> {
 
 impl<S: Simd> OV<S> {
     /// lane l the table entry r\[l\]
-    #[inline(always)]
+    #[inline]
     fn rows(r: [&[f64; 8]; 8]) -> Self {
         let mut c = [V8::zero(); 8];
         for i in 0..8 {
@@ -1293,64 +1293,64 @@ impl<S: Simd> Ext for OV<S> {
     const KS: &'static [u8] = <OD as Ext>::KS;
     const KC: &'static [u8] = <OD as Ext>::KC;
     eight_lanes!();
-    #[inline(always)]
+    #[inline]
     fn lead(self) -> V8<S> {
         self.c[0]
     }
-    #[inline(always)]
+    #[inline]
     fn finite(self) -> M8<S> {
         finite_lanes(&self.c)
     }
-    #[inline(always)]
+    #[inline]
     fn coef(c: &[f64; 8]) -> Self {
         OV::splat(OD::coef(c))
     }
-    #[inline(always)]
+    #[inline]
     fn zero() -> Self {
         OV::zero()
     }
-    #[inline(always)]
+    #[inline]
     fn one() -> Self {
         OV::splat(OD::one())
     }
-    #[inline(always)]
+    #[inline]
     fn nan() -> Self {
         OV::splat(OD::nan())
     }
-    #[inline(always)]
+    #[inline]
     fn mul(self, b: Self) -> Self {
         self * b
     }
-    #[inline(always)]
+    #[inline]
     fn add(self, b: Self) -> Self {
         self + b
     }
-    #[inline(always)]
+    #[inline]
     fn one_plus(self) -> Self {
         self.add_f(1.0)
     }
-    #[inline(always)]
+    #[inline]
     fn div(self, b: Self) -> Self {
         self / b
     }
-    #[inline(always)]
+    #[inline]
     fn reduce(self) -> (V8<S>, Self) {
         let (q, c) = reduce_lanes::<S, 8, { fast_reduce::limbs(8) }>(&self.c);
         (q, OV { c })
     }
-    #[inline(always)]
+    #[inline]
     fn drop_last(self) -> Self {
         let mut c = self.c;
         c[7] = V8::zero();
         OV { c }
     }
-    #[inline(always)]
+    #[inline]
     fn scale(self, p: V8<S>) -> Self {
         OV {
             c: alg::mul_pwr2(&self.c, p),
         }
     }
-    #[inline(always)]
+    #[inline]
     fn sel(m: M8<S>, a: Self, b: Self) -> Self {
         let mut c = b.c;
         for i in 0..8 {
@@ -1380,7 +1380,7 @@ macro_rules! scalars {
     ($t:ident, $s:ident, $n:literal, $parts:ident, $from:ident, $sparts:ident) => {
         impl<S: Simd> Scalars for $t<S> {
             type Scalar = $s;
-            #[inline(always)]
+            #[inline]
             fn nan_lanes(self) -> u8 {
                 let parts = self.$parts();
                 let mut m = parts[0].ne(parts[0]);
@@ -1408,7 +1408,7 @@ macro_rules! scalars {
 }
 
 impl<S: Simd> DV<S> {
-    #[inline(always)]
+    #[inline]
     fn parts_v(self) -> [V8<S>; 2] {
         [self.hi, self.lo]
     }
@@ -1418,7 +1418,7 @@ impl<S: Simd> DV<S> {
 }
 
 impl<S: Simd> QV<S> {
-    #[inline(always)]
+    #[inline]
     fn parts_v(self) -> [V8<S>; 4] {
         self.c
     }
@@ -1428,7 +1428,7 @@ impl<S: Simd> QV<S> {
 }
 
 impl<S: Simd> OV<S> {
-    #[inline(always)]
+    #[inline]
     fn parts_v(self) -> [V8<S>; 8] {
         self.c
     }
@@ -1455,7 +1455,7 @@ scalars!(OV, OD, 8, parts_v, from_parts_v, od_parts);
 
 /// v, with the lanes that have a NaN part set to f of x's lane, f called through a pointer the compiler cannot see, so
 /// that it is the scalar function's own code
-#[inline(always)]
+#[inline]
 fn scalar_nans<T: Scalars + Copy>(x: T, v: T, f: fn(T::Scalar) -> T::Scalar) -> T {
     let m = v.nan_lanes();
     if m == 0 {
@@ -1482,7 +1482,7 @@ macro_rules! trig_lane_methods {
             #[inline]
             pub fn sin(self) -> Self {
                 S::vectorize(
-                    #[inline(always)]
+                    #[inline]
                     || scalar_nans(self, sin(self), $s::sin),
                 )
             }
@@ -1490,7 +1490,7 @@ macro_rules! trig_lane_methods {
             #[inline]
             pub fn cos(self) -> Self {
                 S::vectorize(
-                    #[inline(always)]
+                    #[inline]
                     || scalar_nans(self, cos(self), $s::cos),
                 )
             }
@@ -1499,7 +1499,7 @@ macro_rules! trig_lane_methods {
             #[inline]
             pub fn tan(self) -> Self {
                 S::vectorize(
-                    #[inline(always)]
+                    #[inline]
                     || scalar_nans(self, tan(self), $s::tan),
                 )
             }
@@ -1507,7 +1507,7 @@ macro_rules! trig_lane_methods {
             #[inline]
             pub fn sin_cos(self) -> (Self, Self) {
                 S::vectorize(
-                    #[inline(always)]
+                    #[inline]
                     || {
                         let (s, c) = sin_cos(self);
                         let m = s.nan_lanes() | c.nan_lanes();
