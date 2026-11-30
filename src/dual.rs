@@ -81,14 +81,16 @@ pub mod mutate {
 
     /// whether mutation id is selected in the current thread
     #[cfg(feature = "mutate")]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
     #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn on(_id: u32) -> bool {
         false
     }
@@ -120,23 +122,28 @@ pub trait Param:
 }
 
 impl Param for DD {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn one() -> Self {
         DD::ONE
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_f64(x: f64) -> Self {
         DD::from_f64(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_dd(x: DD) -> Self {
         x
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_f(self, s: f64) -> Self {
         DD::mul_f(self, s)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn var(c: DD) -> Self {
         c
     }
@@ -146,11 +153,13 @@ impl Param for DD {
 macro_rules! dd_param {
     () => {
         type P = DD;
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn mulp(self, p: DD) -> Self {
             self.muls(p)
         }
-        #[inline(always)]
+        #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+        #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
         fn addp(self, p: DD) -> Self {
             self.addc(DV::splat(p))
         }
@@ -202,7 +211,8 @@ pub trait Lane:
     /// plus a parameter constant (`addc` of the splat constant on every lane that is not a jet)
     fn addp(self, p: Self::P) -> Self;
     /// coefficient k of a jet; on every other lane the value (k = 0), the tangent (k = 1, tangent lanes) and zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef(self, k: usize) -> DV<Self::S> {
         match k {
             0 => self.val(),
@@ -211,52 +221,60 @@ pub trait Lane:
         }
     }
     /// set coefficient k of a jet
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef(&mut self, _k: usize, _c: DV<Self::S>) {
         unreachable!("no jet coefficients")
     }
     /// coefficient k in quad-double, for code generic over `Lane` that reads a quad-double jet's coefficients without
     /// rounding them to double-double (`coef` does): the jet's own on `crate::jet::QJet<N>`, the quad-double value and
     /// tangent on `QV` and `Qu`, and `coef(k)`, exactly, on every other lane
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_qd(self, k: usize) -> QV<Self::S> {
         QV::from_dv(self.coef(k))
     }
     /// set coefficient k of a jet from quad-double: exactly on `crate::jet::QJet<N>`, rounded to double-double
     /// (`QV::to_dv`) on `crate::jet::Jet<N>`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef_qd(&mut self, k: usize, c: QV<Self::S>) {
         self.set_coef(k, c.to_dv())
     }
     /// coefficient k in octo-double, for code generic over `Lane` that reads an octo-double jet's coefficients without
     /// rounding them (`coef` and `coef_qd` do): the jet's own on `crate::jet::OJet<N>`, the octo-double value on `OV`,
     /// value and tangents on `Ou` and `Oun`, and `coef_qd(k)`, exactly, on every other lane
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_od(self, k: usize) -> OV<Self::S> {
         OV::from_qv(self.coef_qd(k))
     }
     /// set coefficient k of a jet from octo-double: exactly on `crate::jet::OJet<N>`, rounded to quad-double
     /// (`OV::to_qv`) on `crate::jet::QJet<N>` and to double-double (`OV::to_dv`) on `crate::jet::Jet<N>`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef_od(&mut self, k: usize, c: OV<Self::S>) {
         self.set_coef_qd(k, c.to_qv())
     }
     fn zero() -> Self;
     /// a constant (zero tangent)
     fn cst(c: DV<Self::S>) -> Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn splat(x: DD) -> Self {
         Self::cst(DV::splat(x))
     }
     /// a parameter the computation is continued in: `splat(c)` on every lane, the series variable c + h on a jet
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn var(c: DD) -> Self {
         Self::splat(c)
     }
     /// times a constant lane vector
     fn mulc(self, c: DV<Self::S>) -> Self;
     /// times a scalar constant
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn muls(self, s: DD) -> Self {
         self.mulc(DV::splat(s))
     }
@@ -264,7 +282,8 @@ pub trait Lane:
     fn mulf(self, s: f64) -> Self;
     /// `mulf(s)`'s coefficients 0..=k on a jet, the others left as they are (a weighted order-k sum reads no others,
     /// `crate::field::cs_w_at`); on every other lane `mulf(s)`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf_upto(self, s: f64, k: usize) -> Self {
         let _ = k;
         self.mulf(s)
@@ -291,7 +310,8 @@ pub trait Lane:
     /// `crate::jet::QJet<N>`), once per term of a sum. The default is `acc`. The jets, `Dtn` and `Fun` add in place,
     /// `QV`, `Qu` and `Qun` through `QDotAcc::add_prod_mut`, `crate::ov::OV`, `Ou` and `Oun` through
     /// `crate::ov::ODotAcc::add_prod_mut`.
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         *a = Self::acc(*a, *x, *y);
     }
@@ -304,41 +324,47 @@ pub trait Lane:
     /// accumulator k in `acc`'s order, so that `fin_at` gives coefficient k of `fin` bit for bit; the other
     /// accumulators are left as they are. On every other lane, `acc_mut`. The order-k operations (`acc_at`, `fin_at`,
     /// `mul_at`, `div_at`, `mulp_at`) form a series one order at a time, its lower orders kept from the calls before.
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_at(a: &mut Self::Acc, x: &Self, y: &Self, k: usize) {
         let _ = k;
         Self::acc_mut(a, x, y)
     }
     /// coefficient k of `fin(a)` into coefficient k of `into`, its other coefficients unchanged (jets); on every other
     /// lane `fin(a)`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin_at(a: &Self::Acc, k: usize, into: &mut Self) {
         let _ = k;
         *into = Self::fin(*a)
     }
     /// coefficient k of x y into coefficient k of `into`, bit for bit that of `x * y`, the other coefficients
     /// unchanged (jets); on every other lane `x * y`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_at(x: &Self, y: &Self, k: usize, into: &mut Self) {
         let _ = k;
         *into = *x * *y
     }
     /// coefficient k of x / y into coefficient k of `into`, from the quotient's coefficients 0..k - 1 already in
     /// `into`: bit for bit that of `x / y` when they are its (jets). On every other lane `x / y`.
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div_at(x: &Self, y: &Self, k: usize, into: &mut Self) {
         let _ = k;
         *into = *x / *y
     }
     /// coefficient k of `x.mulp(p)` into coefficient k of `into`, bit for bit, the other coefficients unchanged
     /// (jets); on every other lane `x.mulp(p)`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulp_at(x: &Self, p: &Self::P, k: usize, into: &mut Self) {
         let _ = k;
         *into = x.mulp(*p)
     }
     /// coefficient k of `from` into coefficient k of `into`, the others unchanged (jets); on every other lane `from`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn copy_at(from: &Self, k: usize, into: &mut Self) {
         let _ = k;
         *into = *from
@@ -348,23 +374,27 @@ pub trait Lane:
     /// tangents of `TAN_F64` lanes are `NT`'s)
     const NTD: usize = (Self::TANGENT && !Self::TAN_F64 && Self::NJ == 0) as usize;
     /// tangent k < NTD rounded to double-double; by default `tan()` for k = 0
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan_k(self, k: usize) -> DV<Self::S> {
         debug_assert!(k < Self::NTD.max(1), "tan_k: tangent {k} of {}", Self::NTD);
         self.tan()
     }
     /// value v and the tangents t (NTD of them), exactly; by default `from_vt` with t's first (zero when empty)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt_n(v: DV<Self::S>, t: &[DV<Self::S>]) -> Self {
         Self::from_vt(v, t.first().copied().unwrap_or_else(DV::zero))
     }
     /// f64 tangent k < NT (TAN_F64 lanes)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan64(self, _k: usize) -> V8<Self::S> {
         unreachable!("no f64 tangents")
     }
     /// set f64 tangent k < NT (TAN_F64 lanes)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_tan64(&mut self, _k: usize, _t: V8<Self::S>) {
         unreachable!("no f64 tangents")
     }
@@ -396,63 +426,78 @@ impl<S: Simd> Lane for DV<S> {
     type Acc = DDotAcc<S>;
     dd_param!();
     const TANGENT: bool = false;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         DV::zero()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         c
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         self * c
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         self.mul_f(s)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         DV::mul_pwr2(self, s)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         self + c
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         DV::bcast(self, j)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         DV::zero()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, _t: DV<S>) -> Self {
         v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> DDotAcc<S> {
         DDotAcc::zero()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: DDotAcc<S>, x: Self, y: Self) -> DDotAcc<S> {
         a.add_prod(x, y)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: DDotAcc<S>, x: Self, c: DV<S>) -> DDotAcc<S> {
         a.add_prod(x, c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: DDotAcc<S>, x: Self) -> DDotAcc<S> {
         a.add(x)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: DDotAcc<S>) -> Self {
         a.finish()
     }
@@ -467,7 +512,8 @@ pub struct Du<S: Simd> {
 
 impl<S: Simd> Add for Du<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Du<S>) -> Du<S> {
         Du {
             v: self.v + o.v,
@@ -477,7 +523,8 @@ impl<S: Simd> Add for Du<S> {
 }
 impl<S: Simd> Sub for Du<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Du<S>) -> Du<S> {
         Du {
             v: self.v - o.v,
@@ -487,14 +534,16 @@ impl<S: Simd> Sub for Du<S> {
 }
 impl<S: Simd> Neg for Du<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Du<S> {
         Du { v: -self.v, d: -self.d }
     }
 }
 impl<S: Simd> Mul for Du<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Du<S>) -> Du<S> {
         let d = DDotAcc::zero().add_prod(self.v, o.d).add_prod(self.d, o.v).finish();
         Du { v: self.v * o.v, d }
@@ -502,7 +551,8 @@ impl<S: Simd> Mul for Du<S> {
 }
 impl<S: Simd> Div for Du<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Du<S>) -> Du<S> {
         let q = self.v / o.v;
         Du {
@@ -521,81 +571,96 @@ impl<S: Simd> Lane for Du<S> {
     type Acc = (DDotAcc<S>, DDotAcc<S>);
     dd_param!();
     const TANGENT: bool = true;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Du {
             v: DV::zero(),
             d: DV::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Du { v: c, d: DV::zero() }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Du {
             v: self.v * c,
             d: self.d * c,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Du {
             v: self.v.mul_f(s),
             d: self.d.mul_f(s),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Du {
             v: self.v.mul_pwr2(s),
             d: self.d.mul_pwr2(s),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Du {
             v: self.v + c,
             d: self.d,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Du {
             v: self.v.bcast(j),
             d: self.d.bcast(j),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.d
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         Du { v, d: t }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (DDotAcc::zero(), DDotAcc::zero())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         (a.0.add_prod(x.v, y.v), a.1.add_prod(x.v, y.d).add_prod(x.d, y.v))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         (a.0.add_prod(x.v, c), a.1.add_prod(x.d, c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), a.1.add(x.d))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Du {
             v: a.0.finish(),
@@ -622,7 +687,8 @@ pub struct Dun<S: Simd, const N: usize> {
 impl<S: Simd, const N: usize> Add for Dun<S, N> {
     type Output = Self;
     /// value and tangents added
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Self) -> Self {
         Dun {
             v: self.v + o.v,
@@ -633,7 +699,8 @@ impl<S: Simd, const N: usize> Add for Dun<S, N> {
 impl<S: Simd, const N: usize> Sub for Dun<S, N> {
     type Output = Self;
     /// value and tangents subtracted
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Self) -> Self {
         Dun {
             v: self.v - o.v,
@@ -644,7 +711,8 @@ impl<S: Simd, const N: usize> Sub for Dun<S, N> {
 impl<S: Simd, const N: usize> Neg for Dun<S, N> {
     type Output = Self;
     /// value and tangents negated
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         Dun {
             v: -self.v,
@@ -655,7 +723,8 @@ impl<S: Simd, const N: usize> Neg for Dun<S, N> {
 impl<S: Simd, const N: usize> Mul for Dun<S, N> {
     type Output = Self;
     /// the product, each tangent v o.d + d o.v through the dot accumulator as `Du`'s
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Self) -> Self {
         let d = std::array::from_fn(|k| {
             DDotAcc::zero()
@@ -669,7 +738,8 @@ impl<S: Simd, const N: usize> Mul for Dun<S, N> {
 impl<S: Simd, const N: usize> Div for Dun<S, N> {
     type Output = Self;
     /// the quotient q = v / o.v, each tangent (d - q o.d) / o.v (the quotient rule, whose - and * the lint flags)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, o: Self) -> Self {
         let q = self.v / o.v;
@@ -692,7 +762,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     const TANGENT: bool = true;
     const NTD: usize = N;
     /// zero value and tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Dun {
             v: DV::zero(),
@@ -700,7 +771,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// the constant c, exactly, with zero tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Dun {
             v: c,
@@ -708,7 +780,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// value and tangents times the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Dun {
             v: self.v * c,
@@ -716,7 +789,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// value and tangents times an exact f64
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Dun {
             v: self.v.mul_f(s),
@@ -724,7 +798,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// value and tangents times a power of two, exactly
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Dun {
             v: self.v.mul_pwr2(s),
@@ -732,7 +807,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// the value plus the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Dun {
             v: self.v + c,
@@ -740,7 +816,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// all 8 lanes of value and tangents = lane j
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Dun {
             v: self.v.bcast(j),
@@ -748,17 +825,20 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// the value rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v
     }
     /// the first tangent rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.tan_k(0)
     }
     /// tangent k rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan_k(self, k: usize) -> DV<S> {
         if k < N {
             self.d[k]
@@ -767,7 +847,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// value v and first tangent t, exactly, the other tangents zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         let mut x = Self::cst(v);
         if N > 0 {
@@ -776,7 +857,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         x
     }
     /// value v and tangents t, exactly (zero past t)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt_n(v: DV<S>, t: &[DV<S>]) -> Self {
         Dun {
             v,
@@ -784,12 +866,14 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// the empty sums of the value and of the tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (DDotAcc::zero(), [DDotAcc::zero(); N])
     }
     /// a + x y: the value's product and each tangent's two, as `Du`'s
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         (
             a.0.add_prod(x.v, y.v),
@@ -797,7 +881,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         )
     }
     /// a + x c, c a constant lane vector
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         (
             a.0.add_prod(x.v, c),
@@ -805,12 +890,14 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         )
     }
     /// a + x
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), std::array::from_fn(|k| a.1[k].add(x.d[k])))
     }
     /// the sums of the value and of the tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Dun {
             v: a.0.finish(),
@@ -818,7 +905,8 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         }
     }
     /// the value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef(self, k: usize) -> DV<S> {
         match k {
             0 => self.v,
@@ -847,7 +935,8 @@ pub struct Dc<S: Simd> {
 
 impl<S: Simd> Add for Dc<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Dc<S>) -> Dc<S> {
         Dc {
             v: self.v + o.v,
@@ -858,7 +947,8 @@ impl<S: Simd> Add for Dc<S> {
 }
 impl<S: Simd> Sub for Dc<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Dc<S>) -> Dc<S> {
         Dc {
             v: self.v - o.v,
@@ -869,7 +959,8 @@ impl<S: Simd> Sub for Dc<S> {
 }
 impl<S: Simd> Neg for Dc<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Dc<S> {
         Dc {
             v: -self.v,
@@ -880,7 +971,8 @@ impl<S: Simd> Neg for Dc<S> {
 }
 impl<S: Simd> Mul for Dc<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Dc<S>) -> Dc<S> {
         let r = DDotAcc::zero().add_prod(self.v, o.r).add_prod(self.r, o.v).finish();
         let i = DDotAcc::zero().add_prod(self.v, o.i).add_prod(self.i, o.v).finish();
@@ -889,7 +981,8 @@ impl<S: Simd> Mul for Dc<S> {
 }
 impl<S: Simd> Div for Dc<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Dc<S>) -> Dc<S> {
         let q = self.v / o.v;
         Dc {
@@ -905,7 +998,8 @@ impl<S: Simd> Lane for Dc<S> {
     type Acc = (DDotAcc<S>, DDotAcc<S>, DDotAcc<S>);
     dd_param!();
     const TANGENT: bool = true;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Dc {
             v: DV::zero(),
@@ -913,7 +1007,8 @@ impl<S: Simd> Lane for Dc<S> {
             i: DV::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Dc {
             v: c,
@@ -921,7 +1016,8 @@ impl<S: Simd> Lane for Dc<S> {
             i: DV::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Dc {
             v: self.v * c,
@@ -929,7 +1025,8 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i * c,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Dc {
             v: self.v.mul_f(s),
@@ -937,7 +1034,8 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i.mul_f(s),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Dc {
             v: self.v.mul_pwr2(s),
@@ -945,7 +1043,8 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i.mul_pwr2(s),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Dc {
             v: self.v + c,
@@ -953,7 +1052,8 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Dc {
             v: self.v.bcast(j),
@@ -961,25 +1061,30 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i.bcast(j),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v
     }
     /// the real part of the tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.r
     }
     /// a real tangent (imaginary part zero)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         Dc { v, r: t, i: DV::zero() }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (DDotAcc::zero(), DDotAcc::zero(), DDotAcc::zero())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         (
             a.0.add_prod(x.v, y.v),
@@ -987,15 +1092,18 @@ impl<S: Simd> Lane for Dc<S> {
             a.2.add_prod(x.v, y.i).add_prod(x.i, y.v),
         )
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         (a.0.add_prod(x.v, c), a.1.add_prod(x.r, c), a.2.add_prod(x.i, c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), a.1.add(x.r), a.2.add(x.i))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Dc {
             v: a.0.finish(),
@@ -1022,7 +1130,8 @@ pub struct Qu<S: Simd> {
 
 impl<S: Simd> Add for Qu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Qu<S>) -> Qu<S> {
         Qu {
             v: self.v + o.v,
@@ -1032,7 +1141,8 @@ impl<S: Simd> Add for Qu<S> {
 }
 impl<S: Simd> Sub for Qu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Qu<S>) -> Qu<S> {
         Qu {
             v: self.v - o.v,
@@ -1042,14 +1152,16 @@ impl<S: Simd> Sub for Qu<S> {
 }
 impl<S: Simd> Neg for Qu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Qu<S> {
         Qu { v: -self.v, d: -self.d }
     }
 }
 impl<S: Simd> Mul for Qu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Qu<S>) -> Qu<S> {
         let d = QDotAcc::zero().add_prod(self.v, o.d).add_prod(self.d, o.v).finish();
         Qu { v: self.v * o.v, d }
@@ -1057,7 +1169,8 @@ impl<S: Simd> Mul for Qu<S> {
 }
 impl<S: Simd> Div for Qu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Qu<S>) -> Qu<S> {
         let q = self.v / o.v;
         Qu {
@@ -1077,21 +1190,24 @@ impl<S: Simd> Lane for Qu<S> {
     dd_param!();
     const TANGENT: bool = true;
     const VAL_QD: bool = true;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Qu {
             v: QV::zero(),
             d: QV::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Qu {
             v: QV::from_dv(c),
             d: QV::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         let c = QV::from_dv(c);
         Qu {
@@ -1099,74 +1215,87 @@ impl<S: Simd> Lane for Qu<S> {
             d: self.d * c,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Qu {
             v: self.v.mul_f(s),
             d: self.d.mul_f(s),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Qu {
             v: self.v.mul_pwr2(s),
             d: self.d.mul_pwr2(s),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Qu {
             v: self.v + QV::from_dv(c),
             d: self.d,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Qu {
             v: self.v.bcast(j),
             d: self.d.bcast(j),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v.to_dv()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.d.to_dv()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         Qu {
             v: QV::from_dv(v),
             d: QV::from_dv(t),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (QDotAcc::zero(), QDotAcc::zero())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         (a.0.add_prod(x.v, y.v), a.1.add_prod(x.v, y.d).add_prod(x.d, y.v))
     }
     /// `acc` in place (`QDotAcc::add_prod_mut`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         a.0.add_prod_mut(&x.v, &y.v);
         a.1.add_prod_mut(&x.v, &y.d);
         a.1.add_prod_mut(&x.d, &y.v);
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         let c = QV::from_dv(c);
         (a.0.add_prod(x.v, c), a.1.add_prod(x.d, c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), a.1.add(x.d))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Qu {
             v: a.0.finish(),
@@ -1174,7 +1303,8 @@ impl<S: Simd> Lane for Qu<S> {
         }
     }
     /// the quad-double value (k = 0) and tangent (k = 1), zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_qd(self, k: usize) -> QV<S> {
         match k {
             0 => self.v,
@@ -1202,7 +1332,8 @@ pub struct Qun<S: Simd, const N: usize> {
 impl<S: Simd, const N: usize> Add for Qun<S, N> {
     type Output = Self;
     /// value and tangents added
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Self) -> Self {
         Qun {
             v: self.v + o.v,
@@ -1213,7 +1344,8 @@ impl<S: Simd, const N: usize> Add for Qun<S, N> {
 impl<S: Simd, const N: usize> Sub for Qun<S, N> {
     type Output = Self;
     /// value and tangents subtracted
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Self) -> Self {
         Qun {
             v: self.v - o.v,
@@ -1224,7 +1356,8 @@ impl<S: Simd, const N: usize> Sub for Qun<S, N> {
 impl<S: Simd, const N: usize> Neg for Qun<S, N> {
     type Output = Self;
     /// value and tangents negated
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         Qun {
             v: -self.v,
@@ -1235,7 +1368,8 @@ impl<S: Simd, const N: usize> Neg for Qun<S, N> {
 impl<S: Simd, const N: usize> Mul for Qun<S, N> {
     type Output = Self;
     /// the product, each tangent v o.d + d o.v through the dot accumulator as `Qu`'s
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Self) -> Self {
         let d = std::array::from_fn(|k| {
             QDotAcc::zero()
@@ -1249,7 +1383,8 @@ impl<S: Simd, const N: usize> Mul for Qun<S, N> {
 impl<S: Simd, const N: usize> Div for Qun<S, N> {
     type Output = Self;
     /// the quotient q = v / o.v, each tangent (d - q o.d) / o.v (the quotient rule, whose - and * the lint flags)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, o: Self) -> Self {
         let q = self.v / o.v;
@@ -1273,7 +1408,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     const VAL_QD: bool = true;
     const NTD: usize = N;
     /// zero value and tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Qun {
             v: QV::zero(),
@@ -1281,7 +1417,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// the constant c, exactly, with zero tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Qun {
             v: QV::from_dv(c),
@@ -1289,7 +1426,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// value and tangents times the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         let c = QV::from_dv(c);
         Qun {
@@ -1298,7 +1436,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// value and tangents times an exact f64
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Qun {
             v: self.v.mul_f(s),
@@ -1306,7 +1445,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// value and tangents times a power of two, exactly
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Qun {
             v: self.v.mul_pwr2(s),
@@ -1314,7 +1454,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// the value plus the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Qun {
             v: self.v + QV::from_dv(c),
@@ -1322,7 +1463,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// all 8 lanes of value and tangents = lane j
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Qun {
             v: self.v.bcast(j),
@@ -1330,17 +1472,20 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// the value rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v.to_dv()
     }
     /// the first tangent rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.tan_k(0)
     }
     /// tangent k rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan_k(self, k: usize) -> DV<S> {
         if k < N {
             self.d[k].to_dv()
@@ -1349,7 +1494,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// value v and first tangent t, exactly, the other tangents zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         let mut x = Self::cst(v);
         if N > 0 {
@@ -1358,7 +1504,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         x
     }
     /// value v and tangents t, exactly (zero past t)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt_n(v: DV<S>, t: &[DV<S>]) -> Self {
         Qun {
             v: QV::from_dv(v),
@@ -1366,12 +1513,14 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// the empty sums of the value and of the tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (QDotAcc::zero(), [QDotAcc::zero(); N])
     }
     /// a + x y: the value's product and each tangent's two, as `Qu`'s
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         (
             a.0.add_prod(x.v, y.v),
@@ -1379,7 +1528,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         )
     }
     /// `acc` in place (`QDotAcc::add_prod_mut`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         a.0.add_prod_mut(&x.v, &y.v);
         for k in 0..N {
@@ -1388,7 +1538,8 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// a + x c, c a constant lane vector
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         let c = QV::from_dv(c);
         (
@@ -1397,12 +1548,14 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         )
     }
     /// a + x
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), std::array::from_fn(|k| a.1[k].add(x.d[k])))
     }
     /// the sums of the value and of the tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Qun {
             v: a.0.finish(),
@@ -1410,12 +1563,14 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         }
     }
     /// the value (k = 0) and tangent k - 1 (k = 1..=N) rounded to double-double, zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef(self, k: usize) -> DV<S> {
         self.coef_qd(k).to_dv()
     }
     /// the quad-double value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_qd(self, k: usize) -> QV<S> {
         match k {
             0 => self.v,
@@ -1448,7 +1603,8 @@ pub struct Ou<S: Simd> {
 impl<S: Simd> Add for Ou<S> {
     type Output = Self;
     /// value and tangent added
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Ou<S>) -> Ou<S> {
         Ou {
             v: self.v + o.v,
@@ -1459,7 +1615,8 @@ impl<S: Simd> Add for Ou<S> {
 impl<S: Simd> Sub for Ou<S> {
     type Output = Self;
     /// value and tangent subtracted
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Ou<S>) -> Ou<S> {
         Ou {
             v: self.v - o.v,
@@ -1470,7 +1627,8 @@ impl<S: Simd> Sub for Ou<S> {
 impl<S: Simd> Neg for Ou<S> {
     type Output = Self;
     /// value and tangent negated
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Ou<S> {
         Ou { v: -self.v, d: -self.d }
     }
@@ -1479,7 +1637,8 @@ impl<S: Simd> Mul for Ou<S> {
     type Output = Self;
     /// the product, its tangent v o.d + d o.v through the dot accumulator (feature `mutate`:
     /// `mutate::OU_TAN` drops the term d o.v)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Ou<S>) -> Ou<S> {
         let mut d = ODotAcc::zero();
         d.add_prod_mut(&self.v, &o.d);
@@ -1495,7 +1654,8 @@ impl<S: Simd> Mul for Ou<S> {
 impl<S: Simd> Div for Ou<S> {
     type Output = Self;
     /// the quotient q = v / o.v, its tangent (d - q o.d) / o.v
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Ou<S>) -> Ou<S> {
         let q = self.v / o.v;
         Ou {
@@ -1516,7 +1676,8 @@ impl<S: Simd> Lane for Ou<S> {
     const TANGENT: bool = true;
     const VAL_OD: bool = true;
     /// zero value and tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Ou {
             v: OV::zero(),
@@ -1524,7 +1685,8 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// the constant c, exactly, with a zero tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Ou {
             v: OV::from_dv(c),
@@ -1532,7 +1694,8 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// value and tangent times the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Ou {
             v: self.v.mul_dv(c),
@@ -1540,7 +1703,8 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// value and tangent times an exact f64
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Ou {
             v: self.v.mul_f(s),
@@ -1548,7 +1712,8 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// value and tangent times a power of two, exactly
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Ou {
             v: self.v.mul_pwr2(s),
@@ -1556,7 +1721,8 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// the value plus the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Ou {
             v: self.v.add_dv(c),
@@ -1564,7 +1730,8 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// all 8 lanes of value and tangent = lane j
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Ou {
             v: self.v.bcast(j),
@@ -1572,17 +1739,20 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// the value rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v.to_dv()
     }
     /// the tangent rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.d.to_dv()
     }
     /// value v and tangent t, exactly
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         Ou {
             v: OV::from_dv(v),
@@ -1590,26 +1760,30 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// the empty sums of the value and of the tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (ODotAcc::zero(), ODotAcc::zero())
     }
     /// a + x y: the value's product and the tangent's two
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         let mut a = a;
         Self::acc_mut(&mut a, &x, &y);
         a
     }
     /// `acc` in place (`ODotAcc::add_prod_mut`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         a.0.add_prod_mut(&x.v, &y.v);
         a.1.add_prod_mut(&x.v, &y.d);
         a.1.add_prod_mut(&x.d, &y.v);
     }
     /// a + x c, c a constant lane vector
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         let mut a = a;
         a.0.add_prod_dv_mut(&x.v, &c);
@@ -1617,12 +1791,14 @@ impl<S: Simd> Lane for Ou<S> {
         a
     }
     /// a + x
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), a.1.add(x.d))
     }
     /// the sums of the value and of the tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Ou {
             v: a.0.finish(),
@@ -1630,12 +1806,14 @@ impl<S: Simd> Lane for Ou<S> {
         }
     }
     /// the value (k = 0) and tangent (k = 1) rounded to quad-double, zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_qd(self, k: usize) -> QV<S> {
         self.coef_od(k).to_qv()
     }
     /// the octo-double value (k = 0) and tangent (k = 1), zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_od(self, k: usize) -> OV<S> {
         match k {
             0 => self.v,
@@ -1662,7 +1840,8 @@ pub struct Oun<S: Simd, const N: usize> {
 impl<S: Simd, const N: usize> Add for Oun<S, N> {
     type Output = Self;
     /// value and tangents added
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Self) -> Self {
         Oun {
             v: self.v + o.v,
@@ -1673,7 +1852,8 @@ impl<S: Simd, const N: usize> Add for Oun<S, N> {
 impl<S: Simd, const N: usize> Sub for Oun<S, N> {
     type Output = Self;
     /// value and tangents subtracted
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Self) -> Self {
         Oun {
             v: self.v - o.v,
@@ -1684,7 +1864,8 @@ impl<S: Simd, const N: usize> Sub for Oun<S, N> {
 impl<S: Simd, const N: usize> Neg for Oun<S, N> {
     type Output = Self;
     /// value and tangents negated
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         Oun {
             v: -self.v,
@@ -1696,7 +1877,8 @@ impl<S: Simd, const N: usize> Mul for Oun<S, N> {
     type Output = Self;
     /// the product, each tangent v o.d + d o.v through the dot accumulator as `Ou`'s (feature `mutate`:
     /// `mutate::OU_TAN` drops the term d o.v)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Self) -> Self {
         let d = std::array::from_fn(|k| {
             let mut a = ODotAcc::zero();
@@ -1712,7 +1894,8 @@ impl<S: Simd, const N: usize> Mul for Oun<S, N> {
 impl<S: Simd, const N: usize> Div for Oun<S, N> {
     type Output = Self;
     /// the quotient q = v / o.v, each tangent (d - q o.d) / o.v (the quotient rule, whose - and * the lint flags)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, o: Self) -> Self {
         let q = self.v / o.v;
@@ -1731,7 +1914,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
     const VAL_OD: bool = true;
     const NTD: usize = N;
     /// zero value and tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Oun {
             v: OV::zero(),
@@ -1739,7 +1923,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// the constant c, exactly, with zero tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Oun {
             v: OV::from_dv(c),
@@ -1747,7 +1932,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// value and tangents times the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Oun {
             v: self.v.mul_dv(c),
@@ -1755,7 +1941,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// value and tangents times an exact f64
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         Oun {
             v: self.v.mul_f(s),
@@ -1763,7 +1950,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// value and tangents times a power of two, exactly
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         Oun {
             v: self.v.mul_pwr2(s),
@@ -1771,7 +1959,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// the value plus the constant c
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Oun {
             v: self.v.add_dv(c),
@@ -1779,7 +1968,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// all 8 lanes of value and tangents = lane j
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Oun {
             v: self.v.bcast(j),
@@ -1787,17 +1977,20 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// the value rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v.to_dv()
     }
     /// the first tangent rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         self.tan_k(0)
     }
     /// tangent k rounded to double-double
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan_k(self, k: usize) -> DV<S> {
         if k < N {
             self.d[k].to_dv()
@@ -1806,7 +1999,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// value v and first tangent t, exactly, the other tangents zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         let mut x = Self::cst(v);
         if N > 0 {
@@ -1815,7 +2009,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         x
     }
     /// value v and tangents t, exactly (zero past t)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt_n(v: DV<S>, t: &[DV<S>]) -> Self {
         Oun {
             v: OV::from_dv(v),
@@ -1823,19 +2018,22 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// the empty sums of the value and of the tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (ODotAcc::zero(), [ODotAcc::zero(); N])
     }
     /// a + x y: the value's product and each tangent's two, as `Ou`'s
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         let mut a = a;
         Self::acc_mut(&mut a, &x, &y);
         a
     }
     /// `acc` in place
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         a.0.add_prod_mut(&x.v, &y.v);
         for k in 0..N {
@@ -1844,7 +2042,8 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// a + x c, c a constant lane vector
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         let mut a = a;
         a.0.add_prod_dv_mut(&x.v, &c);
@@ -1854,12 +2053,14 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         a
     }
     /// a + x
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), std::array::from_fn(|k| a.1[k].add(x.d[k])))
     }
     /// the sums of the value and of the tangents
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Oun {
             v: a.0.finish(),
@@ -1867,12 +2068,14 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         }
     }
     /// the value (k = 0) and tangent k - 1 (k = 1..=N) rounded to quad-double, zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_qd(self, k: usize) -> QV<S> {
         self.coef_od(k).to_qv()
     }
     /// the octo-double value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_od(self, k: usize) -> OV<S> {
         match k {
             0 => self.v,
@@ -1898,18 +2101,21 @@ pub trait Tangents: Lane {
 
 impl<S: Simd> Tangents for Ou<S> {
     type V = OV<S>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_tangents(v: OV<S>, t: &[OV<S>]) -> Self {
         Ou {
             v,
             d: t.first().copied().unwrap_or_else(OV::zero),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn value(&self) -> OV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tangent(&self, k: usize) -> OV<S> {
         debug_assert_eq!(k, 0, "Ou has one tangent");
         self.d
@@ -1918,18 +2124,21 @@ impl<S: Simd> Tangents for Ou<S> {
 
 impl<S: Simd> Tangents for Du<S> {
     type V = DV<S>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_tangents(v: DV<S>, t: &[DV<S>]) -> Self {
         Du {
             v,
             d: t.first().copied().unwrap_or_else(DV::zero),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn value(&self) -> DV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tangent(&self, k: usize) -> DV<S> {
         debug_assert_eq!(k, 0, "Du has one tangent");
         self.d
@@ -1938,18 +2147,21 @@ impl<S: Simd> Tangents for Du<S> {
 
 impl<S: Simd> Tangents for Qu<S> {
     type V = QV<S>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_tangents(v: QV<S>, t: &[QV<S>]) -> Self {
         Qu {
             v,
             d: t.first().copied().unwrap_or_else(QV::zero),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn value(&self) -> QV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tangent(&self, k: usize) -> QV<S> {
         debug_assert_eq!(k, 0, "Qu has one tangent");
         self.d
@@ -1958,18 +2170,21 @@ impl<S: Simd> Tangents for Qu<S> {
 
 impl<S: Simd, const N: usize> Tangents for Dun<S, N> {
     type V = DV<S>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_tangents(v: DV<S>, t: &[DV<S>]) -> Self {
         Dun {
             v,
             d: std::array::from_fn(|k| t.get(k).copied().unwrap_or_else(DV::zero)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn value(&self) -> DV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tangent(&self, k: usize) -> DV<S> {
         self.d[k]
     }
@@ -1977,18 +2192,21 @@ impl<S: Simd, const N: usize> Tangents for Dun<S, N> {
 
 impl<S: Simd, const N: usize> Tangents for Qun<S, N> {
     type V = QV<S>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_tangents(v: QV<S>, t: &[QV<S>]) -> Self {
         Qun {
             v,
             d: std::array::from_fn(|k| t.get(k).copied().unwrap_or_else(QV::zero)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn value(&self) -> QV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tangent(&self, k: usize) -> QV<S> {
         self.d[k]
     }
@@ -1996,18 +2214,21 @@ impl<S: Simd, const N: usize> Tangents for Qun<S, N> {
 
 impl<S: Simd, const N: usize> Tangents for Oun<S, N> {
     type V = OV<S>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_tangents(v: OV<S>, t: &[OV<S>]) -> Self {
         Oun {
             v,
             d: std::array::from_fn(|k| t.get(k).copied().unwrap_or_else(OV::zero)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn value(&self) -> OV<S> {
         self.v
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tangent(&self, k: usize) -> OV<S> {
         self.d[k]
     }
@@ -2023,35 +2244,40 @@ pub struct F8<S: Simd>(pub V8<S>);
 
 impl<S: Simd> Add for F8<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: F8<S>) -> F8<S> {
         F8(self.0.add(o.0))
     }
 }
 impl<S: Simd> Sub for F8<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: F8<S>) -> F8<S> {
         F8(self.0.sub(o.0))
     }
 }
 impl<S: Simd> Neg for F8<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> F8<S> {
         F8(self.0.neg())
     }
 }
 impl<S: Simd> Mul for F8<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: F8<S>) -> F8<S> {
         F8(self.0.mul(o.0))
     }
 }
 impl<S: Simd> Div for F8<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: F8<S>) -> F8<S> {
         F8(self.0.div(o.0))
     }
@@ -2063,75 +2289,92 @@ impl<S: Simd> Lane for F8<S> {
     dd_param!();
     const TANGENT: bool = false;
     const VAL_F64: bool = true;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         F8(V8::zero())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         F8(c.hi)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn splat(x: DD) -> Self {
         F8(V8::splat(x.hi))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         F8(self.0.mul(c.hi))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn muls(self, s: DD) -> Self {
         F8(self.0.mul(V8::splat(s.hi)))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         F8(self.0.mul(V8::splat(s)))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         debug_assert!(crate::dd::is_pwr2(s), "mul_pwr2: {s} is not a power of two");
         F8(self.0.mul(V8::splat(s)))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         F8(self.0.add(c.hi))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         F8(self.0.bcast(j))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         DV {
             hi: self.0,
             lo: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         DV::zero()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, _t: DV<S>) -> Self {
         F8(v.hi)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> V8<S> {
         V8::zero()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: V8<S>, x: Self, y: Self) -> V8<S> {
         x.0.fma(y.0, a)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: V8<S>, x: Self, c: DV<S>) -> V8<S> {
         x.0.fma(c.hi, a)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: V8<S>, x: Self) -> V8<S> {
         a.add(x.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: V8<S>) -> Self {
         F8(a)
     }
@@ -2146,7 +2389,8 @@ pub struct Fu<S: Simd> {
 
 impl<S: Simd> Add for Fu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Fu<S>) -> Fu<S> {
         Fu {
             v: self.v.add(o.v),
@@ -2156,7 +2400,8 @@ impl<S: Simd> Add for Fu<S> {
 }
 impl<S: Simd> Sub for Fu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Fu<S>) -> Fu<S> {
         Fu {
             v: self.v.sub(o.v),
@@ -2166,7 +2411,8 @@ impl<S: Simd> Sub for Fu<S> {
 }
 impl<S: Simd> Neg for Fu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Fu<S> {
         Fu {
             v: self.v.neg(),
@@ -2176,7 +2422,8 @@ impl<S: Simd> Neg for Fu<S> {
 }
 impl<S: Simd> Mul for Fu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Fu<S>) -> Fu<S> {
         Fu {
             v: self.v.mul(o.v),
@@ -2186,7 +2433,8 @@ impl<S: Simd> Mul for Fu<S> {
 }
 impl<S: Simd> Div for Fu<S> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Fu<S>) -> Fu<S> {
         // (d - q o.d) / o.v, with d - q o.d as one fused operation (negated q o.d - d)
         // both divisions by o.v share its divisor (on AVX-512 its reciprocal)
@@ -2207,40 +2455,47 @@ impl<S: Simd> Lane for Fu<S> {
     const VAL_F64: bool = true;
     const TAN_F64: bool = true;
     const NT: usize = 1;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan64(self, _k: usize) -> V8<S> {
         self.d
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_tan64(&mut self, _k: usize, t: V8<S>) {
         self.d = t;
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Fu {
             v: V8::zero(),
             d: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Fu { v: c.hi, d: V8::zero() }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn splat(x: DD) -> Self {
         Fu {
             v: V8::splat(x.hi),
             d: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Fu {
             v: self.v.mul(c.hi),
             d: self.d.mul(c.hi),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn muls(self, s: DD) -> Self {
         let c = V8::splat(s.hi);
         Fu {
@@ -2248,7 +2503,8 @@ impl<S: Simd> Lane for Fu<S> {
             d: self.d.mul(c),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         let c = V8::splat(s);
         Fu {
@@ -2256,7 +2512,8 @@ impl<S: Simd> Lane for Fu<S> {
             d: self.d.mul(c),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         debug_assert!(crate::dd::is_pwr2(s), "mul_pwr2: {s} is not a power of two");
         let c = V8::splat(s);
@@ -2265,55 +2522,65 @@ impl<S: Simd> Lane for Fu<S> {
             d: self.d.mul(c),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Fu {
             v: self.v.add(c.hi),
             d: self.d,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Fu {
             v: self.v.bcast(j),
             d: self.d.bcast(j),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         DV {
             hi: self.v,
             lo: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         DV {
             hi: self.d,
             lo: V8::zero(),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         Fu { v: v.hi, d: t.hi }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (V8::zero(), V8::zero())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         (x.v.fma(y.v, a.0), x.d.fma(y.v, x.v.fma(y.d, a.1)))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         (x.v.fma(c.hi, a.0), x.d.fma(c.hi, a.1))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         (a.0.add(x.v), a.1.add(x.d))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Fu { v: a.0, d: a.1 }
     }
@@ -2329,7 +2596,8 @@ pub struct Dtn<S: Simd, const N: usize> {
 
 impl<S: Simd, const N: usize> Add for Dtn<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2340,7 +2608,8 @@ impl<S: Simd, const N: usize> Add for Dtn<S, N> {
 }
 impl<S: Simd, const N: usize> Sub for Dtn<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2351,7 +2620,8 @@ impl<S: Simd, const N: usize> Sub for Dtn<S, N> {
 }
 impl<S: Simd, const N: usize> Neg for Dtn<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2362,7 +2632,8 @@ impl<S: Simd, const N: usize> Neg for Dtn<S, N> {
 }
 impl<S: Simd, const N: usize> Mul for Dtn<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2373,7 +2644,8 @@ impl<S: Simd, const N: usize> Mul for Dtn<S, N> {
 }
 impl<S: Simd, const N: usize> Div for Dtn<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Self) -> Self {
         // d_i = (d_i - q o.d_i) / o.v, as in Fu
         let q = self.v / o.v;
@@ -2392,28 +2664,32 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
     const TANGENT: bool = true;
     const TAN_F64: bool = true;
     const NT: usize = N;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Dtn {
             v: DV::zero(),
             d: [V8::zero(); N],
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Dtn {
             v: c,
             d: [V8::zero(); N],
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Dtn {
             v: self.v * c,
             d: self.d.map(|x| x.mul(c.hi)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         let c = V8::splat(s);
         Dtn {
@@ -2421,7 +2697,8 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
             d: self.d.map(|x| x.mul(c)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         let c = V8::splat(s);
         Dtn {
@@ -2429,26 +2706,30 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
             d: self.d.map(|x| x.mul(c)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Dtn {
             v: self.v + c,
             d: self.d,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Dtn {
             v: self.v.bcast(j),
             d: self.d.map(|x| x.bcast(j)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         self.v
     }
     /// the first tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         DV {
             hi: self.d[0],
@@ -2456,17 +2737,20 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         }
     }
     /// value v, first tangent t, the others zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         let mut d = [V8::zero(); N];
         d[0] = t.hi;
         Dtn { v, d }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (DDotAcc::zero(), [V8::zero(); N])
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         let mut d = a.1;
         for i in 0..N {
@@ -2475,14 +2759,16 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         (a.0.add_prod(x.v, y.v), d)
     }
     /// `acc` in place: the same operations on each tangent and the value
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         for i in 0..N {
             a.1[i] = x.v.hi.fma(y.d[i], x.d[i].fma(y.v.hi, a.1[i]));
         }
         a.0 = a.0.add_prod(x.v, y.v);
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         let mut d = a.1;
         for i in 0..N {
@@ -2490,7 +2776,8 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         }
         (a.0.add_prod(x.v, c), d)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         let mut d = a.1;
         for i in 0..N {
@@ -2498,18 +2785,21 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         }
         (a.0.add(x.v), d)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Dtn {
             v: a.0.finish(),
             d: a.1,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan64(self, k: usize) -> V8<S> {
         self.d[k]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_tan64(&mut self, k: usize, t: V8<S>) {
         self.d[k] = t;
     }
@@ -2524,7 +2814,8 @@ pub struct Fun<S: Simd, const N: usize> {
 
 impl<S: Simd, const N: usize> Add for Fun<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn add(self, o: Self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2535,7 +2826,8 @@ impl<S: Simd, const N: usize> Add for Fun<S, N> {
 }
 impl<S: Simd, const N: usize> Sub for Fun<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub(self, o: Self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2546,7 +2838,8 @@ impl<S: Simd, const N: usize> Sub for Fun<S, N> {
 }
 impl<S: Simd, const N: usize> Neg for Fun<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         Fun {
             v: self.v.neg(),
@@ -2556,7 +2849,8 @@ impl<S: Simd, const N: usize> Neg for Fun<S, N> {
 }
 impl<S: Simd, const N: usize> Mul for Fun<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Self) -> Self {
         let mut d = self.d;
         for i in 0..N {
@@ -2567,7 +2861,8 @@ impl<S: Simd, const N: usize> Mul for Fun<S, N> {
 }
 impl<S: Simd, const N: usize> Div for Fun<S, N> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div(self, o: Self) -> Self {
         // the N + 1 divisions by o.v share its divisor (on AVX-512 its reciprocal)
         let r = o.v.divisor();
@@ -2588,35 +2883,40 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
     const VAL_F64: bool = true;
     const TAN_F64: bool = true;
     const NT: usize = N;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Fun {
             v: V8::zero(),
             d: [V8::zero(); N],
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<S>) -> Self {
         Fun {
             v: c.hi,
             d: [V8::zero(); N],
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn splat(x: DD) -> Self {
         Fun {
             v: V8::splat(x.hi),
             d: [V8::zero(); N],
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<S>) -> Self {
         Fun {
             v: self.v.mul(c.hi),
             d: self.d.map(|x| x.mul(c.hi)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn muls(self, s: DD) -> Self {
         let c = V8::splat(s.hi);
         Fun {
@@ -2624,7 +2924,8 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
             d: self.d.map(|x| x.mul(c)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         let c = V8::splat(s);
         Fun {
@@ -2632,7 +2933,8 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
             d: self.d.map(|x| x.mul(c)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         debug_assert!(crate::dd::is_pwr2(s), "mul_pwr2: {s} is not a power of two");
         let c = V8::splat(s);
@@ -2641,21 +2943,24 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
             d: self.d.map(|x| x.mul(c)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<S>) -> Self {
         Fun {
             v: self.v.add(c.hi),
             d: self.d,
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Fun {
             v: self.v.bcast(j),
             d: self.d.map(|x| x.bcast(j)),
         }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<S> {
         DV {
             hi: self.v,
@@ -2663,7 +2968,8 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         }
     }
     /// the first tangent
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<S> {
         DV {
             hi: self.d[0],
@@ -2671,17 +2977,20 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         }
     }
     /// value v, first tangent t, the others zero
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<S>, t: DV<S>) -> Self {
         let mut d = [V8::zero(); N];
         d[0] = t.hi;
         Fun { v: v.hi, d }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         (V8::zero(), [V8::zero(); N])
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         let mut d = a.1;
         for i in 0..N {
@@ -2690,14 +2999,16 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         (x.v.fma(y.v, a.0), d)
     }
     /// `acc` in place: the same operations on each tangent and the value
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         for i in 0..N {
             a.1[i] = x.v.fma(y.d[i], x.d[i].fma(y.v, a.1[i]));
         }
         a.0 = x.v.fma(y.v, a.0);
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<S>) -> Self::Acc {
         let mut d = a.1;
         for i in 0..N {
@@ -2705,7 +3016,8 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         }
         (x.v.fma(c.hi, a.0), d)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         let mut d = a.1;
         for i in 0..N {
@@ -2713,15 +3025,18 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         }
         (a.0.add(x.v), d)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         Fun { v: a.0, d: a.1 }
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan64(self, k: usize) -> V8<S> {
         self.d[k]
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_tan64(&mut self, k: usize, t: V8<S>) {
         self.d[k] = t;
     }
@@ -2759,13 +3074,15 @@ pub mod op {
 
 std::thread_local!(static COUNTS: std::cell::RefCell<[u64; 11]> = const { std::cell::RefCell::new([0; 11]) });
 
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn count(i: usize) {
     COUNTS.with(|c| c.borrow_mut()[i] += 1);
 }
 
 /// add n to count i (for operations counted as a whole, as `field::MatLane::dmat_apply` on `Counted`)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub(crate) fn count_n(i: usize, n: u64) {
     COUNTS.with(|c| c.borrow_mut()[i] += n);
 }
@@ -2786,7 +3103,8 @@ macro_rules! counted_binop {
     ($tr:ident, $f:ident, $i:expr) => {
         impl<L: Lane> $tr for Counted<L> {
             type Output = Self;
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn $f(self, o: Self) -> Self {
                 count($i);
                 Counted($tr::$f(self.0, o.0))
@@ -2801,7 +3119,8 @@ counted_binop!(Div, div, op::DIV);
 
 impl<L: Lane> Neg for Counted<L> {
     type Output = Self;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Self {
         count(op::NEG);
         Counted(-self.0)
@@ -2820,181 +3139,219 @@ impl<L: Lane> Lane for Counted<L> {
     const NJ: usize = L::NJ;
     const NTD: usize = L::NTD;
     type P = L::P;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn var(c: DD) -> Self {
         Counted(L::var(c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulp(self, p: L::P) -> Self {
         count(op::MULC);
         Counted(self.0.mulp(p))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addp(self, p: L::P) -> Self {
         count(op::ADDC);
         Counted(self.0.addp(p))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef(self, k: usize) -> DV<Self::S> {
         self.0.coef(k)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef(&mut self, k: usize, c: DV<Self::S>) {
         self.0.set_coef(k, c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_qd(self, k: usize) -> QV<Self::S> {
         self.0.coef_qd(k)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef_qd(&mut self, k: usize, c: QV<Self::S>) {
         self.0.set_coef_qd(k, c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn coef_od(self, k: usize) -> OV<Self::S> {
         self.0.coef_od(k)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef_od(&mut self, k: usize, c: OV<Self::S>) {
         self.0.set_coef_od(k, c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn zero() -> Self {
         Counted(L::zero())
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn cst(c: DV<Self::S>) -> Self {
         Counted(L::cst(c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn splat(x: DD) -> Self {
         Counted(L::splat(x))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulc(self, c: DV<Self::S>) -> Self {
         count(op::MULC);
         Counted(self.0.mulc(c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn muls(self, s: DD) -> Self {
         count(op::MULC);
         Counted(self.0.muls(s))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf(self, s: f64) -> Self {
         count(op::MULF);
         Counted(self.0.mulf(s))
     }
     /// counted as `mulf`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulf_upto(self, s: f64, k: usize) -> Self {
         count(op::MULF);
         Counted(self.0.mulf_upto(s, k))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_pwr2(self, s: f64) -> Self {
         count(op::MULF);
         Counted(self.0.mul_pwr2(s))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn addc(self, c: DV<Self::S>) -> Self {
         count(op::ADDC);
         Counted(self.0.addc(c))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn bcast(self, j: usize) -> Self {
         Counted(self.0.bcast(j))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn val(self) -> DV<Self::S> {
         self.0.val()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan(self) -> DV<Self::S> {
         self.0.tan()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt(v: DV<Self::S>, t: DV<Self::S>) -> Self {
         Counted(L::from_vt(v, t))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan_k(self, k: usize) -> DV<Self::S> {
         self.0.tan_k(k)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn from_vt_n(v: DV<Self::S>, t: &[DV<Self::S>]) -> Self {
         Counted(L::from_vt_n(v, t))
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc0() -> Self::Acc {
         L::acc0()
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc(a: Self::Acc, x: Self, y: Self) -> Self::Acc {
         count(op::ACC);
         L::acc(a, x.0, y.0)
     }
     /// counted as `acc`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_mut(a: &mut Self::Acc, x: &Self, y: &Self) {
         count(op::ACC);
         L::acc_mut(a, &x.0, &y.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn accc(a: Self::Acc, x: Self, c: DV<Self::S>) -> Self::Acc {
         count(op::ACCC);
         L::accc(a, x.0, c)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
         count(op::ACC1);
         L::acc1(a, x.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin(a: Self::Acc) -> Self {
         count(op::FIN);
         Counted(L::fin(a))
     }
     /// counted as `acc`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc_at(a: &mut Self::Acc, x: &Self, y: &Self, k: usize) {
         count(op::ACC);
         L::acc_at(a, &x.0, &y.0, k)
     }
     /// counted as `fin`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn fin_at(a: &Self::Acc, k: usize, into: &mut Self) {
         count(op::FIN);
         L::fin_at(a, k, &mut into.0)
     }
     /// counted as `*`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul_at(x: &Self, y: &Self, k: usize, into: &mut Self) {
         count(op::MUL);
         L::mul_at(&x.0, &y.0, k, &mut into.0)
     }
     /// counted as `/`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn div_at(x: &Self, y: &Self, k: usize, into: &mut Self) {
         count(op::DIV);
         L::div_at(&x.0, &y.0, k, &mut into.0)
     }
     /// counted as `mulp`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mulp_at(x: &Self, p: &L::P, k: usize, into: &mut Self) {
         count(op::MULC);
         L::mulp_at(&x.0, p, k, &mut into.0)
     }
     /// not counted, as `coef` and `set_coef`
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn copy_at(from: &Self, k: usize, into: &mut Self) {
         L::copy_at(&from.0, k, &mut into.0)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn tan64(self, k: usize) -> V8<Self::S> {
         self.0.tan64(k)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_tan64(&mut self, k: usize, t: V8<Self::S>) {
         self.0.set_tan64(k, t)
     }

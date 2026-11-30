@@ -40,7 +40,8 @@ macro_rules! fl_binop {
     ($tr:ident, $f:ident, $op:tt) => {
         impl<T: Lane, const B: usize> $tr for Fl<T, B> {
             type Output = Fl<T, B>;
-            #[inline(always)]
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
             fn $f(self, o: Fl<T, B>) -> Fl<T, B> {
                 let mut r = self.0;
                 for b in 0..B {
@@ -58,7 +59,8 @@ fl_binop!(Div, div, /);
 
 impl<T: Lane, const B: usize> Neg for Fl<T, B> {
     type Output = Fl<T, B>;
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn neg(self) -> Fl<T, B> {
         let mut r = self.0;
         for b in 0..B {
@@ -69,16 +71,19 @@ impl<T: Lane, const B: usize> Neg for Fl<T, B> {
 }
 
 impl<T: Lane, const B: usize> Fl<T, B> {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn zero() -> Self {
         Fl([T::zero(); B])
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn splat(x: DD) -> Self {
         Fl([T::splat(x); B])
     }
     /// a constant field (zero tangents)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn cst(c: &Fl<Dv<T>, B>) -> Self {
         let mut r = [T::zero(); B];
         for b in 0..B {
@@ -86,7 +91,8 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         }
         Fl(r)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn muls(self, s: DD) -> Self {
         let sv = DV::splat(s);
         let mut r = self.0;
@@ -95,7 +101,8 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         }
         Fl(r)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn mulf(self, s: f64) -> Self {
         let mut r = self.0;
         for b in 0..B {
@@ -104,7 +111,8 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         Fl(r)
     }
     /// times a power of two, every part exact (`Lane::mul_pwr2`): bitwise `mulf(s)` for such s
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn mul_pwr2(self, s: f64) -> Self {
         let mut r = self.0;
         for b in 0..B {
@@ -113,7 +121,8 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         Fl(r)
     }
     /// times a lane-constant scalar of the lane type (e.g. a frequency that carries a tangent)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn mul_t(self, s: T) -> Self {
         let mut r = self.0;
         for b in 0..B {
@@ -121,7 +130,8 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         }
         Fl(r)
     }
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn adds(self, s: DD) -> Self {
         let sv = DV::splat(s);
         let mut r = self.0;
@@ -146,7 +156,8 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         Fl(r)
     }
     /// coefficient k of every lane of `from` into this field's, the others unchanged (`Lane::copy_at`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn copy_at(&mut self, from: &Self, k: usize) {
         for b in 0..B {
             T::copy_at(&from.0[b], k, &mut self.0[b]);
@@ -154,14 +165,16 @@ impl<T: Lane, const B: usize> Fl<T, B> {
     }
     /// coefficient k of `self * o` into coefficient k of every lane of `out`, the others unchanged (`Lane::mul_at`):
     /// one order of a product whose lower orders `out` keeps
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn mul_at(&self, o: &Self, k: usize, out: &mut Self) {
         for b in 0..B {
             T::mul_at(&self.0[b], &o.0[b], k, &mut out.0[b]);
         }
     }
     /// coefficient k of `self.mul_t(s)` into coefficient k of every lane of `out` (`Lane::mul_at`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn mul_t_at(&self, s: &T, k: usize, out: &mut Self) {
         for b in 0..B {
             T::mul_at(&self.0[b], s, k, &mut out.0[b]);
@@ -169,14 +182,16 @@ impl<T: Lane, const B: usize> Fl<T, B> {
     }
     /// coefficient k of `self / o` into coefficient k of every lane of `out`, from the quotient's coefficients
     /// 0..k - 1 already in `out` (`Lane::div_at`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn div_at(&self, o: &Self, k: usize, out: &mut Self) {
         for b in 0..B {
             T::div_at(&self.0[b], &o.0[b], k, &mut out.0[b]);
         }
     }
     /// coefficient k of `self.mulp(p)` into coefficient k of every lane of `out` (`Lane::mulp_at`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn mulp_at(&self, p: &T::P, k: usize, out: &mut Self) {
         for b in 0..B {
             T::mulp_at(&self.0[b], p, k, &mut out.0[b]);
@@ -442,13 +457,15 @@ impl<S: Simd, const B: usize> Fl<OV<S>, B> {
 /// coefficient k when x and y hold their coefficients 0..=k. A series in the jet variable is then formed one order at
 /// a time from the lower orders kept, at k + 1 products per term instead of a jet product's (N + 1) N / 2. On every
 /// other lane `out` is `cs(x, y, j)`.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_at<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], y: &[Fl<T, B>], j: usize, k: usize) {
     cs_range_at(out, x, y, j, 0, j, k)
 }
 
 /// `cs_range(x, y, j, lo, hi)`'s coefficient k into `out`, as `cs_at`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_range_at<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -469,7 +486,8 @@ pub fn cs_range_at<T: Lane, const B: usize>(
 
 /// `cs_w(x, y, j, lo, hi, w)`'s coefficient k into `out`, as `cs_at`
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w_at<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -494,7 +512,8 @@ pub fn cs_w_at<T: Lane, const B: usize>(
 /// the whole sum's lane vector b, bitwise `cs_lane_into`'s. A caller can form the B lane vectors, or the lane vectors
 /// of several independent sums, on separate threads.
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_lane_at<T: Lane, const B: usize>(
     out: &mut T,
     b: usize,
@@ -516,7 +535,8 @@ pub fn cs_lane_at<T: Lane, const B: usize>(
 /// term weights only the coefficients 0..=k that its products read (`Lane::mulf_upto`), so the bits are the whole
 /// weighted jet's.
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w_lane_at<T: Lane, const B: usize>(
     out: &mut T,
     b: usize,
@@ -536,7 +556,8 @@ pub fn cs_w_lane_at<T: Lane, const B: usize>(
 }
 
 /// Cauchy product coefficient `sum_{j=0..k} x[j] y[k-j]`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize) -> Fl<T, B> {
     if T::VAL_F64 || T::TAN_F64 {
         return cs_il(x, y, k, 0, k, |_| 1.0, false);
@@ -553,7 +574,8 @@ pub fn cs<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize) -> 
 }
 
 /// `sum_{j=lo..=hi} x[j] y[k-j]`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_range<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize, lo: usize, hi: usize) -> Fl<T, B> {
     if T::VAL_F64 || T::TAN_F64 {
         return cs_il(x, y, k, lo, hi, |_| 1.0, false);
@@ -571,7 +593,8 @@ pub fn cs_range<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usiz
 
 /// `sum_{j=lo..=hi} (w(j) x[j]) y[k-j]` with exact f64 weights w(j) (small integers, as in the coefficients of a
 /// derivative)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w<T: Lane, const B: usize>(
     x: &[Fl<T, B>],
     y: &[Fl<T, B>],
@@ -597,7 +620,8 @@ pub fn cs_w<T: Lane, const B: usize>(
 /// sum_{j=lo..=hi} (w(j) x[j]) y[k-j] (weights only if weighted) with the B lane vectors' accumulations interleaved,
 /// for the f64 lanes, whose single accumulation chains are latency-bound; each lane vector still sums its terms in the
 /// order j = lo..=hi.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn cs_il<T: Lane, const B: usize>(
     x: &[Fl<T, B>],
     y: &[Fl<T, B>],
@@ -637,13 +661,15 @@ fn cs_il<T: Lane, const B: usize>(
 /// cs_into(&mut out, &x, &x, 2);
 /// assert_eq!(out.coef_qd(0).get(0), cs(&x, &x, 2).coef_qd(0).get(0));
 /// ```
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_into<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize) {
     cs_range_into(out, x, y, k, 0, k);
 }
 
 /// `cs_range` into out: bitwise `cs_range(x, y, k, lo, hi)`, in place as `cs_into`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_range_into<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -662,7 +688,8 @@ pub fn cs_range_into<T: Lane, const B: usize>(
 }
 
 /// `cs_w` into out: bitwise `cs_w(x, y, k, lo, hi, w)`, in place as `cs_into`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w_into<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -684,7 +711,8 @@ pub fn cs_w_into<T: Lane, const B: usize>(
 /// Lane vector b of `cs_range_into`, `sum_{j=lo..=hi} x[j].0[b] y[k-j].0[b]` into out: bitwise `cs_range`'s lane
 /// vector b on every lane type, the f64 lanes included (their interleaved sums take each vector's terms in the order
 /// j = lo..=hi too), so a caller can sum the B lane vectors on separate threads.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_lane_into<T: Lane, const B: usize>(
     out: &mut T,
     b: usize,
@@ -704,7 +732,8 @@ pub fn cs_lane_into<T: Lane, const B: usize>(
 /// Lane vector b of `cs_w_into`, `sum_{j=lo..=hi} (w(j) x[j].0[b]) y[k-j].0[b]` into out: bitwise `cs_w`'s lane
 /// vector b on every lane type, as `cs_lane_into`
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w_lane_into<T: Lane, const B: usize>(
     out: &mut T,
     b: usize,
@@ -730,7 +759,8 @@ pub const CS_PAR_MIN: usize = 48;
 /// Whether `cs_par`, `cs_range_par` and `cs_w_par` split a sum of `terms` products of T over its lane vectors. Only
 /// jet lanes split, each product a truncated convolution of `Lane::NJ` coefficients, once terms × NJ reaches
 /// `CS_PAR_MIN`. Other lanes' sums are too short to pay for a thread.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_splits<T: Lane>(terms: usize) -> bool {
     T::NJ > 0 && terms * T::NJ >= CS_PAR_MIN
 }
@@ -770,13 +800,15 @@ fn cs_split<T: Lane, const B: usize>(
 /// assert!(cs_splits::<QJet<24>>(3));
 /// assert_eq!(cs_par(&x, &x, 2).coef_qd(0).get(0), cs(&x, &x, 2).coef_qd(0).get(0));
 /// ```
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_par<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize) -> Fl<T, B> {
     cs_range_par(x, y, k, 0, k)
 }
 
 /// `cs_range`, bitwise, split as `cs_par`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_range_par<T: Lane, const B: usize>(
     x: &[Fl<T, B>],
     y: &[Fl<T, B>],
@@ -794,7 +826,8 @@ pub fn cs_range_par<T: Lane, const B: usize>(
 
 /// `cs_w`, bitwise, split as `cs_par`, for a w that gives an index the same weight on every call and thread. A split
 /// sum calls w from several threads and in another order than `cs_w`.
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w_par<T: Lane, const B: usize>(
     x: &[Fl<T, B>],
     y: &[Fl<T, B>],
@@ -818,7 +851,8 @@ pub const CS_AT_PAR_MIN: usize = 48 * 64;
 
 /// The weight of one product of T's jet coefficients in `CS_AT_PAR_MIN`, about its time against a double-double one:
 /// 64 in octo-double, 8 in quad-double, 1 in double-double (about 1 µs, 140 ns and 15 ns on a loaded Apple M5)
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_at_cost<T: Lane>() -> usize {
     if T::VAL_OD {
         64
@@ -832,7 +866,8 @@ pub fn cs_at_cost<T: Lane>() -> usize {
 /// Whether `cs_at_par`, `cs_range_at_par` and `cs_w_at_par` split coefficient k of a sum of `terms` products of T over
 /// its lane vectors: jet lanes only, once the k + 1 products of each term, terms × (k + 1) × `cs_at_cost`, reach
 /// `CS_AT_PAR_MIN`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_at_splits<T: Lane>(terms: usize, k: usize) -> bool {
     T::NJ > 0 && terms * (k + 1) * cs_at_cost::<T>() >= CS_AT_PAR_MIN
 }
@@ -891,13 +926,15 @@ fn cs_split_at<T: Lane, const B: usize>(
 /// cs_at_par(&mut b, &x, &x, 28, 1);
 /// assert_eq!(a.coef_od(1).get(9), b.coef_od(1).get(9));
 /// ```
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_at_par<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], y: &[Fl<T, B>], j: usize, k: usize) {
     cs_range_at_par(out, x, y, j, 0, j, k)
 }
 
 /// `cs_range_at`, bitwise, split as `cs_at_par`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_range_at_par<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -917,7 +954,8 @@ pub fn cs_range_at_par<T: Lane, const B: usize>(
 /// `cs_w_at`, bitwise, split as `cs_at_par`, for a w that gives an index the same weight on every call and thread. A
 /// split sum calls w from several threads.
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w_at_par<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -937,7 +975,8 @@ pub fn cs_w_at_par<T: Lane, const B: usize>(
 
 /// `cs_il` into out, with the accumulators and the terms borrowed (`Lane::acc_mut`): bitwise `cs_il`
 #[allow(clippy::too_many_arguments)]
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn cs_il_into<T: Lane, const B: usize>(
     out: &mut Fl<T, B>,
     x: &[Fl<T, B>],
@@ -969,7 +1008,8 @@ fn cs_il_into<T: Lane, const B: usize>(
 }
 
 /// Horner evaluation `sum_k s[k] h^k`
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn horner<T: Lane, const B: usize>(s: &[Fl<T, B>], h: DD) -> Fl<T, B> {
     let mut out = Fl::<T, B>::zero();
     for k in (0..s.len()).rev() {
@@ -1020,13 +1060,15 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     }
 
     /// D f in the lane type's precision (`MatLane::dmat_apply`)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn apply<T: MatLane<S = S>>(&self, f: &Fl<T, B>) -> Fl<T, B> {
         T::dmat_apply(self, f)
     }
 
     /// D f with the double-double columns, accumulated by `Lane::accc` (column j's contribution in the order j)
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn apply_dd<T: Lane<S = S>>(&self, f: &Fl<T, B>) -> Fl<T, B> {
         let mut acc = [T::acc0(); B];
         for jb in 0..B {
@@ -1051,7 +1093,8 @@ impl<S: Simd, const B: usize> DMat<S, B> {
 /// by the double-double columns and its tangents by the f64 copy, each in chunks of 8 columns with the accumulators
 /// held across a chunk (bitwise a loop over the columns).
 pub trait MatLane: Lane {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<Self::S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         d.apply_dd(f)
     }
@@ -1078,7 +1121,8 @@ impl<S: Simd, const N: usize> MatLane for OJet<S, N> {}
 // so the products are that loop's bit for bit.
 
 /// the control `mutate::DMAT_CHUNK`: lane 0 of v moved to the next f64 up
-#[inline(always)]
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn dmat_mutated<S: Simd>(v: V8<S>) -> V8<S> {
     if mutate::on(mutate::DMAT_CHUNK) {
         let mut a = v.to_array();
@@ -1090,7 +1134,8 @@ fn dmat_mutated<S: Simd>(v: V8<S>) -> V8<S> {
 }
 
 impl<S: Simd> MatLane for F8<S> {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut acc = [V8::zero(); B];
         for jb in 0..B {
@@ -1112,7 +1157,8 @@ impl<S: Simd> MatLane for F8<S> {
 }
 
 impl<S: Simd> MatLane for Fu<S> {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut out = [Fu::zero(); B];
         for jb in 0..B {
@@ -1136,7 +1182,8 @@ impl<S: Simd> MatLane for Fu<S> {
 }
 
 impl<S: Simd, const N: usize> MatLane for Dtn<S, N> {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut av = [DDotAcc::zero(); B];
         let mut ad = [[V8::zero(); N]; B];
@@ -1177,7 +1224,8 @@ impl<S: Simd, const N: usize> MatLane for Dtn<S, N> {
 }
 
 impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut out = [Self::zero(); B];
         for jb in 0..B {
@@ -1205,7 +1253,8 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
 
 /// The wrapped type's product, bitwise; counted as the default product would be (8 B x B `accc` and B `fin`).
 impl<L: MatLane> MatLane for Counted<L> {
-    #[inline(always)]
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<Self::S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         crate::dual::count_n(crate::dual::op::ACCC, (8 * B * B) as u64);
         crate::dual::count_n(crate::dual::op::FIN, B as u64);
