@@ -12,7 +12,7 @@ use multidouble::dual::{op, take_counts, Counted, Lane};
 use multidouble::exact::Dy;
 use multidouble::field::{cs, cs_range, cs_w, horner, DMat, FieldSolve, Fl, MatLane, TangentTail};
 use multidouble::linalg::{ld_for, DDLu};
-use multidouble::native::{Dc, Dtn, Du, Fu, Fun, Jet, QJet, Qu, F8, QV};
+use multidouble::native::{Dc, Dtn, Du, Dun, Fu, Fun, Jet, Oun, QJet, Qu, Qun, F8, QV};
 use multidouble::qd::QD;
 use multidouble::simd::Native;
 
@@ -1069,6 +1069,36 @@ fn tangent_tail_ends_after_the_predicted_order() {
         Some(15),
         "control: a large term at k = 12 does not restart the run"
     );
+}
+
+/// the order after which `TangentTail` (r 1, tol 0.1, run 1, kmin 0) ends a series whose tangent pair at order k is
+/// `ts[k]`, on a lane with that many tangents (a lane with one reads the first of each pair); None if it never ends
+fn tail_pairs<T: Lane<S = Native>>(ts: &[[f64; 2]]) -> Option<usize> {
+    let mut tail = TangentTail::new(1.0, 0.1, 1, 0);
+    ts.iter().enumerate().find_map(|(k, t)| {
+        let t: Vec<Fl<multidouble::native::DV, B>> = t.iter().map(|&x| Fl::splat(DD::from_f64(x))).collect();
+        let f = Fl::<T, B>::from_vt_n(&Fl::splat(DD::ONE), &t[..T::NTD.max(1)]);
+        tail.done(k, &[&f]).then_some(k)
+    })
+}
+
+/// A lane with several tangents ends a series only when all of them are small. Tangent pairs (1, 0), (0, 1), (0, 0):
+/// the end is after order 2 on `Dun<2>`, `Qun<2>` and `Oun<2>`, not after order 1 (where tangent 1 is still 1).
+/// Controls: the pairs (1, 0), (0, 0) end after order 1 on the same lanes; `Du`, which carries the first tangent
+/// only, does end after order 1 on the first set of pairs.
+#[test]
+fn tangent_tail_reads_every_tangent() {
+    let (live, dead) = (
+        [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
+        [[1.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+    );
+    assert_eq!(tail_pairs::<Dun<2>>(&live), Some(2), "Dun<2>");
+    assert_eq!(tail_pairs::<Qun<2>>(&live), Some(2), "Qun<2>");
+    assert_eq!(tail_pairs::<Oun<2>>(&live), Some(2), "Oun<2>");
+    assert_eq!(tail_pairs::<Dun<2>>(&dead), Some(1), "control: Dun<2>");
+    assert_eq!(tail_pairs::<Qun<2>>(&dead), Some(1), "control: Qun<2>");
+    assert_eq!(tail_pairs::<Oun<2>>(&dead), Some(1), "control: Oun<2>");
+    assert_eq!(tail_pairs::<Du>(&live), Some(1), "control: Du reads one tangent");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
