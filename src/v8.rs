@@ -995,7 +995,25 @@ macro_rules! simd {
             }
             $($extra)*
             simd!(@vectorize $($feat)?);
-            simd!(@hot $hot);
+            simd!(@hot $hot $($feat)?);
+        }
+    };
+    (@hot always $feat:literal) => {
+        // f is compiled in a function with the backend's features, so its lane operations inline there; that function
+        // is not forced into the caller, so a long f is not copied into every one.
+        #[inline(always)]
+        fn hot<T>(f: impl FnOnce() -> T) -> T {
+            #[target_feature(enable = $feat)]
+            #[inline]
+            unsafe fn with<T>(f: impl FnOnce() -> T) -> T {
+                f()
+            }
+            // SAFETY: as in `vectorize`.
+            unsafe { with(f) }
+        }
+        #[inline(always)]
+        fn outline<T>(f: impl FnOnce() -> T) -> T {
+            Self::hot(f)
         }
     };
     (@hot always) => {
