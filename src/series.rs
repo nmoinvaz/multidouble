@@ -1030,14 +1030,20 @@ fn c0<S: Simd>() -> C8<S> {
     [V8::zero(), V8::zero()]
 }
 
-/// in-place forward DIF FFT of one slab of L rows (rows nz.. zero on input); output in bit-reversed row order
-fn fft_dif<S: Simd>(x: &mut [C8<S>], tb: &Tables, nz: usize) {
+/// rows of a slab block: a pair's spectra are finished, multiplied and started back block by block, each slab's block
+/// (32 KiB) in L1
+const BLK: usize = 256;
+
+/// stages h = h0, h0 / 2, ..., h1 of the in-place forward DIF FFT of one slab of L rows (rows nz.. zero on input), on
+/// its rows r (whole groups of 2h); after all stages the output is in bit-reversed row order
+fn dif_stages<S: Simd>(x: &mut [C8<S>], tb: &Tables, nz: usize, h0: usize, h1: usize, r: std::ops::Range<usize>) {
     let l = x.len();
-    let mut h = l / 2;
-    let mut first = true;
-    while h >= 1 {
+    let mut h = h0;
+    while h >= h1.max(1) {
         let step = l / (2 * h);
-        for g in (0..l).step_by(2 * h) {
+        // the first stage's upper inputs are zero from row nz
+        let first = h == l / 2;
+        for g in r.clone().step_by(2 * h) {
             let (lo, hi) = x[g..g + 2 * h].split_at_mut(h);
             for (k, (a, b)) in lo.iter_mut().zip(hi.iter_mut()).enumerate() {
                 let (wr, wi) = tb.tw[k * step];
@@ -1056,18 +1062,18 @@ fn fft_dif<S: Simd>(x: &mut [C8<S>], tb: &Tables, nz: usize) {
                 }
             }
         }
-        first = false;
         h /= 2;
     }
 }
 
-/// in-place inverse DIT FFT (unnormalized, conjugate twiddles) of one slab, bit-reversed rows to natural rows
-fn ifft_dit<S: Simd>(x: &mut [C8<S>], tb: &Tables) {
+/// stages h = h0, 2 h0, ..., h1 of the in-place inverse DIT FFT (unnormalized, conjugate twiddles) of one slab, on
+/// its rows r (whole groups of 2h); after all stages bit-reversed rows are in natural row order
+fn dit_stages<S: Simd>(x: &mut [C8<S>], tb: &Tables, h0: usize, h1: usize, r: std::ops::Range<usize>) {
     let l = x.len();
-    let mut h = 1;
-    while h < l {
+    let mut h = h0;
+    while h <= h1 && h < l {
         let step = l / (2 * h);
-        for g in (0..l).step_by(2 * h) {
+        for g in r.clone().step_by(2 * h) {
             let (lo, hi) = x[g..g + 2 * h].split_at_mut(h);
             for (k, (a, b)) in lo.iter_mut().zip(hi.iter_mut()).enumerate() {
                 let (wr, wi) = tb.tw[k * step];
@@ -1082,6 +1088,17 @@ fn ifft_dit<S: Simd>(x: &mut [C8<S>], tb: &Tables) {
         }
         h *= 2;
     }
+}
+
+/// The slab blocks of bl rows, nb of them, in groups that hold each row's conjugate partner: block 0, then in each
+/// octave [K bl, 2K bl) of rows block b with block 3K - 1 - b, as the partner of bit-reversed row j in [2^k, 2^(k+1))
+/// (the row of frequency -f where j is f's) is row 3 2^k - 1 - j
+fn mirror_blocks(nb: usize) -> impl Iterator<Item = (usize, usize)> {
+    std::iter::once((0, 0)).chain(
+        std::iter::successors(Some(1usize), |k| Some(2 * k))
+            .take_while(move |&k| k < nb)
+            .flat_map(|k| (k..k + k.div_ceil(2)).map(move |b| (b, 3 * k - 1 - b))),
+    )
 }
 
 /// scratch of a block pair
@@ -1112,7 +1129,7 @@ impl<S: Simd> Work<S> {
 }
 
 /// a block's first `len` coefficients as t digits in t/2 slabs of L rows (digit 2u in the real parts and 2u + 1 in
-/// the imaginary parts of slab u), then each slab's forward FFT
+/// the imaginary parts of slab u), then the stages of each slab's forward FFT that span more than a slab block
 #[allow(clippy::too_many_arguments)]
 fn load<S: Simd, E: Expansion<S>>(
     a: &[E],
@@ -1147,7 +1164,7 @@ fn load<S: Simd, E: Expansion<S>>(
         }
     }
     for slab in xs.chunks_exact_mut(l) {
-        fft_dif(slab, tb, len);
+        dif_stages(slab, tb, len, l / 2, BLK, 0..l);
     }
 }
 
@@ -1279,27 +1296,54 @@ fn pair<S: Simd, E: Expansion<S>>(
     for c in ws.cq[2 * (2 * t - 1 - q0)..].iter_mut() {
         *c = V8::zero();
     }
-    for f in 0..=l / 2 {
-        let (pf, pg) = (tb.rev[f], tb.rev[(l - f) & (l - 1)]);
-        for u in 0..t / 2 {
-            (ws.xh[2 * u], ws.xh[2 * u + 1]) = unpack3(&ws.xs[u * l + pf], &ws.xs[u * l + pg]);
-            (ws.yh[2 * u], ws.yh[2 * u + 1]) = unpack2(&ws.ys[u * l + pf], &ws.ys[u * l + pg]);
+    // block by block with its mirror, whose rows hold the conjugate partners: the forward transforms' last stages
+    // (within the block), the spectra multiplied, the inverse transforms' first stages, while the blocks are in cache
+    let bl = BLK.min(l);
+    for (b0, b1) in mirror_blocks(l / bl) {
+        let firsts = [b0 * bl, b1 * bl];
+        let firsts = &firsts[..1 + (b1 != b0) as usize];
+        for (sl, nz) in ws
+            .xs
+            .chunks_exact_mut(l)
+            .map(|sl| (sl, la))
+            .chain(ws.ys.chunks_exact_mut(l).map(|sl| (sl, lb)))
+        {
+            for &r0 in firsts {
+                dif_stages(sl, tb, nz, bl / 2, 1, r0..r0 + bl);
+            }
         }
-        conv(&ws.xh, &ws.yh, t, q0, &mut ws.cq);
-        // the inverse's input at rows f and -f: C_(2u) + i C_(2u+1), and at -f the conjugates' combination
-        for u in 0..nq / 2 {
-            let (er, ei, or, oi) = (ws.cq[4 * u], ws.cq[4 * u + 1], ws.cq[4 * u + 2], ws.cq[4 * u + 3]);
-            let (rf, rg) = (u * l + pf, u * l + pg);
-            if pf == pg {
-                ws.vs[rf] = [er, or];
-            } else {
-                ws.vs[rf] = [er.sub(oi), ei.add(or)];
-                ws.vs[rg] = [er.add(oi), or.sub(ei)];
+        for j in firsts.iter().flat_map(|&r0| r0..r0 + bl) {
+            // frequency f and its conjugate -f once, from f <= L/2 (0 and L/2 are their own)
+            let f = tb.rev[j];
+            if f > l / 2 {
+                continue;
+            }
+            let (pf, pg) = (j, tb.rev[(l - f) & (l - 1)]);
+            for u in 0..t / 2 {
+                (ws.xh[2 * u], ws.xh[2 * u + 1]) = unpack3(&ws.xs[u * l + pf], &ws.xs[u * l + pg]);
+                (ws.yh[2 * u], ws.yh[2 * u + 1]) = unpack2(&ws.ys[u * l + pf], &ws.ys[u * l + pg]);
+            }
+            conv(&ws.xh, &ws.yh, t, q0, &mut ws.cq);
+            // the inverse's input at rows f and -f: C_(2u) + i C_(2u+1), and at -f the conjugates' combination
+            for u in 0..nq / 2 {
+                let (er, ei, or, oi) = (ws.cq[4 * u], ws.cq[4 * u + 1], ws.cq[4 * u + 2], ws.cq[4 * u + 3]);
+                let (rf, rg) = (u * l + pf, u * l + pg);
+                if pf == pg {
+                    ws.vs[rf] = [er, or];
+                } else {
+                    ws.vs[rf] = [er.sub(oi), ei.add(or)];
+                    ws.vs[rg] = [er.add(oi), or.sub(ei)];
+                }
+            }
+        }
+        for sl in ws.vs.chunks_exact_mut(l) {
+            for &r0 in firsts {
+                dit_stages(sl, tb, 1, bl / 2, r0..r0 + bl);
             }
         }
     }
     for slab in ws.vs.chunks_exact_mut(l) {
-        ifft_dit(slab, tb);
+        dit_stages(slab, tb, bl, l / 2, 0..l);
     }
     // each unpacked spectrum was twice its value, so each product four times: the inverse is scaled by 1/(4L)
     let sc = 0.25 / l as f64;
@@ -1682,6 +1726,40 @@ mod tile_tests {
             }
             next >= need
         })
+    }
+
+    /// Whether the groups hold every row of a slab of l rows once, each with its conjugate partner (the row of -f
+    /// where the row is f's)
+    fn pairs_held(l: usize, groups: &[(usize, usize)]) -> bool {
+        let (bl, tb) = (BLK.min(l), tables(l.trailing_zeros() as usize));
+        let mut seen = vec![0u8; l];
+        groups.iter().all(|&(b0, b1)| {
+            let rows: Vec<usize> = [b0, b1][..1 + (b1 != b0) as usize]
+                .iter()
+                .flat_map(|&b| b * bl..(b + 1) * bl)
+                .collect();
+            rows.iter().all(|&j| {
+                seen[j] += 1;
+                rows.contains(&tb.rev[(l - tb.rev[j]) & (l - 1)])
+            })
+        }) && seen.iter().all(|&c| c == 1)
+    }
+
+    #[test]
+    fn mirror_blocks_hold_conjugate_rows() {
+        for m in 0..=LMAX_LOG2 {
+            let l = 1 << m;
+            let g: Vec<_> = mirror_blocks(l / BLK.min(l)).collect();
+            assert!(pairs_held(l, &g), "L = {l}");
+            // the control: each block of an octave paired with the next one's mirror
+            if l >= 4 * BLK {
+                let shifted: Vec<_> = g
+                    .iter()
+                    .map(|&(b0, b1)| (b0, if b0 >= 2 { b1 ^ 1 } else { b1 }))
+                    .collect();
+                assert!(!pairs_held(l, &shifted), "L = {l}: control");
+            }
+        }
     }
 
     #[test]
