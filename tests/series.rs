@@ -1215,7 +1215,7 @@ fn ntt_controls<E: Expansion<Native>>() {
         st.ntt,
         st.tiles
     );
-    if !common::emulated() {
+    if !common::small_ntt() {
         let (rates, len, n) = NTT_CASES[2];
         let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
         println!(
@@ -1296,22 +1296,23 @@ fn wide_ok<E: Expansion<Native>>(side: usize) -> bool {
 
 #[test]
 fn mullow_ntt_wide() {
-    // under emulation a pair of 4097 terms (the least whose product is past the tables), and not octo-double
-    let side = if common::emulated() { 4097 } else { 8192 };
+    // under emulation and on 32-bit targets a pair of 4097 terms (the least whose product is past the tables), and
+    // not octo-double
+    let side = if common::small_ntt() { 4097 } else { 8192 };
     assert!(wide_ok::<DV>(side), "DV wide");
     assert!(wide_ok::<QV>(side), "QV wide");
-    if !common::emulated() {
+    if !common::small_ntt() {
         assert!(wide_ok::<OV>(side), "OV wide");
     }
 }
 
 #[test]
 fn mullow_ntt() {
-    // under emulation the smallest cases only, and not octo-double
-    let small: &[Tcase] = if common::emulated() { &[TILED_SMALL] } else { &TILED };
+    // under emulation and on 32-bit targets the smallest cases only, and not octo-double
+    let small: &[Tcase] = if common::small_ntt() { &[TILED_SMALL] } else { &TILED };
     assert!(tiled_ok::<DV>(small, 0), "DV small");
     assert!(tiled_ok::<QV>(small, 0), "QV small");
-    if !common::emulated() {
+    if !common::small_ntt() {
         assert!(tiled_ok::<OV>(small, 0), "OV small");
         assert!(tiled_ok::<DV>(&NTT_CASES, 0), "DV long");
         assert!(tiled_ok::<QV>(&NTT_CASES, 0), "QV long");
@@ -1321,7 +1322,7 @@ fn mullow_ntt() {
     }
     ntt_controls::<DV>();
     ntt_controls::<QV>();
-    if !common::emulated() {
+    if !common::small_ntt() {
         ntt_controls::<OV>();
     }
 }

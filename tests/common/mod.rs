@@ -99,3 +99,10 @@ pub fn big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T
 pub fn emulated() -> bool {
     std::env::var_os("MULTIDOUBLE_EMULATED").is_some()
 }
+
+/// Whether the NTT checks take their smaller cases: under QEMU, on 32-bit targets, where the transform's 64-bit
+/// modular products are several multiplies each, and on Windows, whose runners are the slowest. The largest cases alone
+/// outlast a job's limit there. The Linux and macOS targets take them all.
+pub fn small_ntt() -> bool {
+    emulated() || cfg!(any(target_pointer_width = "32", target_os = "windows"))
+}
