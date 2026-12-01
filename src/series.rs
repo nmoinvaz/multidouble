@@ -405,7 +405,63 @@ pub fn mullow_pow2<S: Simd, E: Expansion<S>>(
             .as_mut()
             .and_then(|x| x.downcast_mut::<Work<S>>())
             .expect("this backend's scratch");
+        let t0 = std::time::Instant::now();
         mullow_pairs(a, b, n, cfg, e2, acc, &ba, &bb, &s, &mut st, ws);
+        if prof::on() {
+            let ns = t0.elapsed().as_nanos() as u64;
+            let (dns, dterms) = prof::take_direct();
+            let bk = prof::bucket(na, nb);
+            let r = &prof::rows()[bk];
+            use std::sync::atomic::Ordering::Relaxed as R;
+            r.calls.fetch_add(1, R);
+            r.ns.fetch_add(ns, R);
+            r.pairs.fetch_add(st.pairs as u64, R);
+            r.direct.fetch_add(st.direct as u64, R);
+            r.dns.fetch_add(dns, R);
+            r.dterms.fetch_add(dterms, R);
+            r.blka.fetch_add(st.blocks.0 as u64, R);
+            r.blkb.fetch_add(st.blocks.1 as u64, R);
+            r.digits.fetch_add(st.digits as u64, R);
+            r.fallback.fetch_add(st.fallback as u64, R);
+            r.tiles.fetch_add(st.tiles as u64, R);
+            if bk >= 11 {
+                let tg = prof::TAG.with(|c| c.get());
+                let len = |bl: &[Block]| {
+                    let l: Vec<usize> = bl.iter().map(|x| x.end - x.start).collect();
+                    (l.iter().copied().min().unwrap_or(0), l.iter().sum::<usize>() / l.len().max(1), l.iter().copied().max().unwrap_or(0))
+                };
+                let sp = |bl: &[Block]| bl.iter().map(|x| x.spread).max().unwrap_or(0);
+                eprintln!(
+                    "md-sq prod {} i0 {} j0 {} b {} na {} nb {} n {} wall_s {:.3} direct_s {:.3} pairs {} direct {} blocks {:?} \
+                     lenA(min,mean,max) {:?} lenB {:?} spread {} {} digits {} slope {:?} fitA {:?} fitB {:?}",
+                    tg.0, tg.1, tg.2, tg.3, na, nb, n, ns as f64 * 1e-9, dns as f64 * 1e-9, st.pairs, st.direct,
+                    st.blocks, len(&ba), len(&bb), sp(&ba), sp(&bb), st.digits, s,
+                    fa.map(|x| (x * 100.0).round() / 100.0), fb.map(|x| (x * 100.0).round() / 100.0)
+                );
+                if let Some(dir) = std::env::var_os("MD_SERIES_DUMP") {
+                    if tg.3 <= 1 {
+                        let mut buf: Vec<u8> = Vec::new();
+                        for v in [na as u32, nb as u32, n as u32, tg.0, tg.1, tg.2, tg.3] {
+                            buf.extend_from_slice(&v.to_le_bytes());
+                        }
+                        for e in ea.iter().chain(eb.iter()) {
+                            for x in e {
+                                buf.extend_from_slice(&x.to_le_bytes());
+                            }
+                        }
+                        // the first square of each (size, product, lane vector, side) and the latest
+                        let side = (tg.1 > tg.2) as u32;
+                        let base = format!("sq_b{bk}_p{}_l{}_t{side}", tg.0, tg.3);
+                        let d = std::path::Path::new(&dir);
+                        if !prof::dumped((bk, tg.0 * 4 + tg.3, side)) {
+                            let _ = std::fs::write(d.join(format!("{base}_first.bin")), &buf);
+                        }
+                        let _ = std::fs::write(d.join(format!("{base}_last.bin")), buf);
+                        prof::NDUMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+            }
+        }
     });
     st
 }
@@ -456,7 +512,9 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
             // digits too wide for digits and parts_of: the pair term by term (`cost` prices the same)
             if plan(cfg, xa.spread, xb.spread, la, lb).is_none() || (cfg.mutate == MUT_NO_TILE && tiled(la, lb)) {
                 st.direct += 1;
+                let t0 = std::time::Instant::now();
                 direct(x, y, o, n - o, cfg, e2, acc);
+                prof::add_direct(t0, la * lb);
                 continue;
             }
             if drop == Some((ia, ib)) {
@@ -572,6 +630,118 @@ fn direct<S: Simd, E: Expansion<S>>(x: &[E], y: &[E], o: usize, nout: usize, cfg
     for k in 0..nout {
         for i in k.saturating_sub(ys.len() - 1)..xs.len().min(k + 1) {
             E::acc_prod(&mut acc[o + k], &xs[i], &ys[k - i]);
+        }
+    }
+}
+
+/// i1119 measurement only: per-square statistics and exponent profiles of `mullow`, on with MD_SERIES_PROFILE (a
+/// report every 20 s on stderr), exponent dumps of the large squares into MD_SERIES_DUMP
+pub mod prof {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed as R};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+
+    pub const NB: usize = 24;
+    #[derive(Default)]
+    pub struct Row {
+        pub calls: AtomicU64,
+        pub ns: AtomicU64,
+        pub pairs: AtomicU64,
+        pub direct: AtomicU64,
+        pub dns: AtomicU64,
+        pub dterms: AtomicU64,
+        pub blka: AtomicU64,
+        pub blkb: AtomicU64,
+        pub digits: AtomicU64,
+        pub fallback: AtomicU64,
+        pub tiles: AtomicU64,
+    }
+    pub fn rows() -> &'static [Row; NB] {
+        static T: OnceLock<[Row; NB]> = OnceLock::new();
+        T.get_or_init(|| std::array::from_fn(|_| Row::default()))
+    }
+    pub fn on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        *ON.get_or_init(|| {
+            let on = std::env::var_os("MD_SERIES_PROFILE").is_some();
+            if on {
+                let _ = std::thread::Builder::new().name("md-prof".into()).spawn(|| loop {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    report();
+                });
+            }
+            on
+        })
+    }
+    thread_local! {
+        /// (product id, i0, j0, lane vector) of the square being formed
+        pub static TAG: Cell<(u32, u32, u32, u32)> = const { Cell::new((0, 0, 0, 0)) };
+        pub static DIRECT: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    }
+    pub fn tag(t: (u32, u32, u32, u32)) {
+        if on() {
+            TAG.with(|c| c.set(t));
+        }
+    }
+    pub fn add_direct(t0: Instant, terms: usize) {
+        let ns = t0.elapsed().as_nanos() as u64;
+        DIRECT.with(|c| {
+            let (a, b) = c.get();
+            c.set((a + ns, b + terms as u64));
+        });
+    }
+    pub fn take_direct() -> (u64, u64) {
+        DIRECT.with(|c| c.replace((0, 0)))
+    }
+    pub fn bucket(na: usize, nb: usize) -> usize {
+        (na.max(nb).max(1).next_power_of_two().trailing_zeros() as usize).min(NB - 1)
+    }
+    pub fn report() {
+        let mut s =
+            String::from("md-prof side calls cpu_s pairs/call direct/call direct_s dterms blocks_a blocks_b digits tiles fallback\n");
+        for (b, r) in rows().iter().enumerate() {
+            let c = r.calls.load(R);
+            if c == 0 {
+                continue;
+            }
+            let f = |x: &AtomicU64| x.load(R) as f64 / c as f64;
+            s += &format!(
+                "md-prof 2^{b:<2} {c:>8} {:>9.2} {:>9.1} {:>9.1} {:>9.2} {:>13} {:>8.1} {:>8.1} {:>6.1} {:>9} {:>6}\n",
+                r.ns.load(R) as f64 * 1e-9,
+                f(&r.pairs),
+                f(&r.direct),
+                r.dns.load(R) as f64 * 1e-9,
+                r.dterms.load(R),
+                f(&r.blka),
+                f(&r.blkb),
+                f(&r.digits),
+                r.tiles.load(R),
+                r.fallback.load(R)
+            );
+        }
+        eprint!("{s}");
+    }
+    pub fn prod_id(p: usize) -> u32 {
+        static IDS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+        let mut v = IDS.lock().unwrap();
+        match v.iter().position(|&x| x == p) {
+            Some(i) => i as u32,
+            None => {
+                v.push(p);
+                (v.len() - 1) as u32
+            }
+        }
+    }
+    pub static NDUMP: AtomicUsize = AtomicUsize::new(0);
+    pub fn dumped(key: (usize, u32, u32)) -> bool {
+        static SEEN: Mutex<Vec<(usize, u32, u32)>> = Mutex::new(Vec::new());
+        let mut v = SEEN.lock().unwrap();
+        if v.contains(&key) {
+            true
+        } else {
+            v.push(key);
+            false
         }
     }
 }
@@ -1537,12 +1707,14 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
         self.squares += sq.len();
         self.terms += sq.iter().map(|&(_, _, s)| (s * s) as u64).sum::<u64>();
         let work: usize = sq.iter().map(|&(_, _, s)| s).sum();
+        let self_id = self as *const Self as usize;
         let form = |b: usize, acc: &mut Vec<T::Acc>| {
             for &(i0, j0, s) in &sq {
                 let o = i0 + j0;
                 let n = (2 * s - 1).min(len - o);
                 let xs: Vec<T> = x[i0..i0 + s].iter().map(|f| f.0[b]).collect();
                 let ys: Vec<T> = y[j0..j0 + s].iter().map(|f| f.0[b]).collect();
+                prof::tag((prof::prod_id(self_id), i0 as u32, j0 as u32, b as u32));
                 T::block_mul(&xs, &ys, &mut acc[o..o + n]);
             }
         };
