@@ -25,8 +25,9 @@
 //! gets S_ij in f64 (from the leading parts, a product of K terms), and the entries with T_ij > 2^10 S_ij are flagged
 //! for the caller to form in the format instead, as are the zero products of nonzero terms. The others err by at most
 //! about (P + 1/2) 2^(10-B) S_ij before the rounding to the format, which adds up to 2^-212 S_ij in quad-double and
-//! 2^-424 S_ij in octo-double: in all about 2^-205.8 S_ij and 2^-423.7 S_ij, within the error of the format's own
-//! updates. That check uses products and sums in a fixed order, so it too is the same on every backend.
+//! 2^-424 S_ij in octo-double (tested, not proved): in all about 2^-205.8 S_ij and 2^-423.7 S_ij, within the error
+//! of the format's own updates. That check uses products and sums in a fixed order, so it too is the same on every
+//! backend.
 use crate::od::Limb;
 use crate::qv::renorm5;
 use crate::simd::Simd;
