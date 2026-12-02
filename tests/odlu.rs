@@ -1,14 +1,14 @@
 //! `ODLu`, the dense octo-double LU: solves and transpose solves against planted solutions, with right-hand sides
 //! formed in exact arithmetic (`exact::Dy`) and rounded to eight parts, and the exact residual; the error against the
 //! condition number from 1 to 1e30 (A = H1 D H2, Householder reflectors and a graded diagonal), where the quad-double
-//! LU of the same system misses; the lanes against the scalar updates and the parallel update against the serial one,
-//! bit for bit; zero, sparse, singular and non-finite inputs; and the pinned bits of a solve. Each accuracy check has a
-//! control.
+//! LU of the same system misses; the componentwise backward error of badly scaled systems on the blocked path; the
+//! lanes against the scalar updates and the parallel update against the serial one, bit for bit; zero, sparse, singular
+//! and non-finite inputs; and the pinned bits of a solve. Each accuracy check has a control.
 #![allow(clippy::needless_range_loop)]
 mod common;
 use common::Rng;
 use multidouble::exact::Dy;
-use multidouble::linalg::{ld_for, ODLu, OdLuControl, QDLu};
+use multidouble::linalg::{ld_for, ODLu, OdLuControl, QDLu, OD_BLOCKED_MIN};
 use multidouble::od::{OdAcc, OD};
 use multidouble::qd::QD;
 
@@ -123,12 +123,13 @@ fn od_solve_errors(n: usize, seed: u64, par: bool, ctl: OdLuControl) -> (f64, f6
     (fwd, bwd)
 }
 
-/// Well-conditioned systems of order 1 to 70 (one row block, partial blocks, several): the solve and the transpose
-/// solve recover the planted x within 1e-120 (about 2e-130 seen; the parts hold 2^-424, about 2e-128), and their exact
-/// backward error is within n 2^-418 (partial pivoting is backward stable with a small growth factor here).
+/// Well-conditioned systems of order 1 to 130 (one row block, partial blocks, several; from `OD_BLOCKED_MIN` the
+/// blocked order): the solve and the transpose solve recover the planted x within 1e-120 (about 2e-130 seen; the parts
+/// hold 2^-424, about 2e-128), and their exact backward error is within n 2^-418 (partial pivoting is backward stable
+/// with a small growth factor here).
 #[test]
 fn od_lu_solves_to_octo_double() {
-    for &n in &[1usize, 5, 8, 37, 70] {
+    for &n in &[1usize, 5, 8, 37, 70, 130] {
         for &par in &[false, true] {
             let (f, b) = od_solve_errors(n, 61 + n as u64, par, OdLuControl::None);
             println!("ODLu n = {n}, par {par}: forward {f:.1e}, backward {b:.1e}");
@@ -147,27 +148,88 @@ fn control_od_lu_update_in_qd_is_caught() {
     assert!(f > 1e-90 && b > 1e-90, "{f:e} {b:e}");
 }
 
+/// Control: the blocked path's trailing products with a residue dropped from the CRT leave the solve with no correct
+/// digit past quad-double, which the same checks reject.
+#[test]
+fn control_od_lu_dropped_modulus_is_caught() {
+    let (f, b) = od_solve_errors(OD_BLOCKED_MIN, 126, false, OdLuControl::DropModulus);
+    println!("ODLu with a residue dropped: forward {f:.1e}, backward {b:.1e}");
+    assert!(f > 1e-90 && b > 1e-90, "{f:e} {b:e}");
+}
+
+/// The exact componentwise backward error max_i |b - A x|_i / (|A| |x|)_i (`backward_err`) of the solve of A = D1 R D2,
+/// R as `matrix_od` and D1, D2 diagonal with entries 2^e, e uniform in -s..=s. L21's rows and U12's columns then mix
+/// entries of widely different scales, where the Ozaki product's normwise error, 2^-435.9 max |l| sum |u|, can exceed
+/// 2^-425.9 sum |l u| by up to about 2^(2 s / 5).
+fn od_scaled_backward_error(n: usize, s: i32, seed: u64, ctl: OdLuControl) -> f64 {
+    let mut r = Rng(seed);
+    let (ld, mut c) = matrix_od(n, &mut r);
+    let mut d = || 2f64.powi((r.next_u64() % (2 * s as u64 + 1)) as i32 - s);
+    let (d1, d2): (Vec<f64>, Vec<f64>) = ((0..n).map(|_| d()).collect(), (0..n).map(|_| d()).collect());
+    for j in 0..n {
+        for i in 0..n {
+            for part in c.iter_mut() {
+                part[j * ld + i] *= d1[i] * d2[j];
+            }
+        }
+    }
+    let x: Vec<OD> = (0..n).map(|j| rand_od(&mut r).mul_pwr2(1.0 / d2[j])).collect();
+    let b: Vec<OD> = apply_exact(n, ld, &c, &x, false).0.iter().map(greedy8).collect();
+    let mut y = b.clone();
+    ODLu::factor_control(n, ld, c.clone(), false, ctl)
+        .unwrap()
+        .solve(&mut y);
+    let e = backward_err(n, ld, &c, &y, &b, false);
+    assert!(e.is_finite(), "{e:e}");
+    e
+}
+
+/// On the blocked path the entries whose Ozaki product could lose bits take the octo-double updates, so badly scaled
+/// systems keep the componentwise backward error of getf2 (423 to 426 bits at 2^+-200 and 2^+-20, n = 96); the check
+/// allows 2^-416.
+#[test]
+fn od_lu_badly_scaled_is_componentwise_stable() {
+    for (s, seed) in [(20, 127), (200, 128)] {
+        let e = od_scaled_backward_error(96, s, seed, OdLuControl::None);
+        println!("ODLu, rows and columns scaled by 2^+-{s}: componentwise backward error {e:.1e}");
+        assert!(e < 2f64.powi(-416), "s = {s}: {e:e}");
+    }
+}
+
+/// Control: the blocked path with the Ozaki products kept on the flagged entries fails the same check at 2^+-200 (about
+/// 2^-281).
+#[test]
+fn control_od_lu_without_fallback_is_caught() {
+    let e = od_scaled_backward_error(96, 200, 128, OdLuControl::NoFallback);
+    println!("ODLu without the octo-double fallback: componentwise backward error {e:.1e}");
+    assert!(e > 2f64.powi(-416), "{e:e}");
+}
+
 /// the pivots and the bits of the factors
 fn lu_bits(lu: &ODLu) -> (Vec<usize>, Vec<u64>) {
     (lu.perm.clone(), lu.c.iter().flatten().map(|v| v.to_bits()).collect())
 }
 
-/// The lanes' factorization and solve are the scalar octo-double updates (`OdLuControl::Scalar`, the same arithmetic
-/// entry by entry) bit for bit, and so the same on every backend; the parallel update is the serial one bit for bit.
-/// Control: a factorization of A with one part's last bit flipped differs.
+/// The lanes' factorization in getf2's order and its solve are the scalar octo-double updates (`OdLuControl::Scalar`,
+/// the same arithmetic entry by entry) bit for bit, and so the same on every backend; the parallel update is the serial
+/// one bit for bit, in getf2's order and in the blocked one (n = 160). Control: a factorization of A with one part's
+/// last bit flipped differs.
 #[test]
 fn od_lu_lanes_are_the_scalar_updates() {
     let mut r = Rng(62);
     let n = 45;
     let (ld, c) = matrix_od(n, &mut r);
-    let lanes = ODLu::factor(n, ld, c.clone(), false).unwrap();
+    let lanes = ODLu::factor_unblocked(n, ld, c.clone(), false).unwrap();
     let scalar = ODLu::factor_control(n, ld, c.clone(), false, OdLuControl::Scalar).unwrap();
-    let par = ODLu::factor(n, ld, c.clone(), true).unwrap();
+    let par = ODLu::factor_unblocked(n, ld, c.clone(), true).unwrap();
     assert_eq!(lu_bits(&lanes), lu_bits(&scalar));
     assert_eq!(lu_bits(&lanes), lu_bits(&par));
     let mut c2 = c.clone();
     c2[3][7 * ld + 9] = f64::from_bits(c2[3][7 * ld + 9].to_bits() ^ 1);
-    assert_ne!(lu_bits(&ODLu::factor(n, ld, c2, false).unwrap()), lu_bits(&lanes));
+    assert_ne!(
+        lu_bits(&ODLu::factor_unblocked(n, ld, c2, false).unwrap()),
+        lu_bits(&lanes)
+    );
     let par_large = 160;
     let (ld, c) = matrix_od(par_large, &mut r);
     let a = ODLu::factor(par_large, ld, c.clone(), false).unwrap();

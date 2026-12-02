@@ -3089,22 +3089,32 @@ impl Kernel for SolveQd<'_> {
 // Dense octo-double LU
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Variants of `ODLu::factor_control`: the scalar reference of the lanes, and a deliberate breakage for the controls
-/// of the accuracy tests.
+/// Octo-double LU: matrices at least this large take `ODLu::factor_blocked`.
+pub const OD_BLOCKED_MIN: usize = 40;
+
+/// Variants of `ODLu::factor_control`: the scalar reference of the lanes, and deliberate breakage for the controls of
+/// the accuracy tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OdLuControl {
     /// the factorization itself
     None,
-    /// every update in scalar octo-double (`OD`), entry by entry: bitwise `None` (each lane of `OV` is the scalar
-    /// computation), the reference of the bitwise tests and of the lanes' benchmark
+    /// every update in scalar octo-double (`OD`), entry by entry, in getf2's order at every order: bitwise
+    /// `ODLu::factor_unblocked` (each lane of `OV` is the scalar computation), the reference of the bitwise tests and
+    /// of the lanes' benchmark
     Scalar,
     /// every trailing update rounded to quad-double (its four lower parts dropped)
     UpdateQd,
+    /// the blocked path's trailing products with the CRT's last residue zeroed
+    DropModulus,
+    /// the blocked path's trailing products kept on the entries flagged for the octo-double updates
+    NoFallback,
 }
 
-/// Dense octo-double LU with partial pivoting (LAPACK getf2 order, as `QDLu`), column-major with the leading dimension
-/// a multiple of 8 and each entry's eight parts in eight arrays, so that the multipliers and the trailing update run
-/// on 8-row `OV` lanes; the trailing columns are updated in parallel (rayon) for large matrices. For systems whose
+/// Dense octo-double LU with partial pivoting, column-major with the leading dimension a multiple of 8 and each entry's
+/// eight parts in eight arrays, so that the multipliers and the trailing update run on 8-row `OV` lanes; the trailing
+/// columns are updated in parallel (rayon) for large matrices. Orders below `OD_BLOCKED_MIN` take LAPACK's getf2 order,
+/// larger ones the blocked order (`ODLu::factor_blocked`), whose trailing products are formed by Ozaki scheme II in
+/// f64, as `QDLu`'s. For systems whose
 /// condition number nears 2^209, where a quad-double solve has no correct digit: a solve's error is about cond(A)
 /// 2^-418 (backward stability of partial pivoting; Higham, Accuracy and Stability of Numerical Algorithms, 2nd ed.,
 /// SIAM 2002, ch. 9). An update with an exactly zero multiplier block (8 rows) or an exactly zero pivot-row entry is
@@ -3174,8 +3184,9 @@ impl ODLu {
     /// Factor the n x n matrix given column-major with leading dimension ld (ld % 8 == 0, padding rows zero), part q
     /// of entry (i, j) at c[q][j * ld + i]. Each entry's parts must be normalized, as `OD` keeps them (`OD::new`
     /// renormalizes raw parts): the pivot search and the skipped zero updates read the leading parts only, as in
-    /// `QDLu`. par: update the trailing columns in parallel (rayon's current pool). A zero or non-finite pivot is an
-    /// error naming its column.
+    /// `QDLu`. par: update the trailing columns in parallel (rayon's current pool). Orders from `OD_BLOCKED_MIN` up
+    /// take `factor_blocked`, smaller ones `factor_unblocked`. A zero or non-finite pivot is an error naming its
+    /// column.
     ///
     /// ```
     /// use multidouble::linalg::ODLu;
@@ -3194,12 +3205,23 @@ impl ODLu {
         Self::factor_control(n, ld, c, par, OdLuControl::None)
     }
 
-    /// `factor` with a variant (`OdLuControl`; None is `factor`)
+    /// `factor` with a variant (`OdLuControl`; None is `factor`), on the same path but for `OdLuControl::Scalar`, which
+    /// takes getf2's order at every order
     pub fn factor_control(n: usize, ld: usize, c: [Vec<f64>; 8], par: bool, ctl: OdLuControl) -> Result<ODLu, String> {
+        if n >= OD_BLOCKED_MIN && ctl != OdLuControl::Scalar {
+            simd::dispatch(FactorOdBlocked { n, ld, c, par, ctl })
+        } else {
+            simd::dispatch(FactorOd { n, ld, c, par, ctl })
+        }
+    }
+
+    /// LAPACK getf2 order: for each column k, pivot, scale, and update all trailing columns (in parallel if par).
+    pub fn factor_unblocked(n: usize, ld: usize, c: [Vec<f64>; 8], par: bool) -> Result<ODLu, String> {
+        let ctl = OdLuControl::None;
         simd::dispatch(FactorOd { n, ld, c, par, ctl })
     }
 
-    /// `factor_control` on the backend S
+    /// `factor_unblocked` with a variant, on the backend S
     fn factor_on<S: Simd>(
         n: usize,
         ld: usize,
@@ -3289,6 +3311,229 @@ impl ODLu {
                     } else {
                         cols.into_iter().for_each(upd);
                     }
+                }
+                Ok(ODLu { n, ld, c, perm })
+            },
+        )
+    }
+
+    /// Blocked LU with partial pivoting (LAPACK getrf's right-looking order), panels of 32 columns, as
+    /// `QDLu::factor_blocked`:
+    ///  1. the panel is factored as in getf2;
+    ///  2. every column right of the panel gets the panel's updates on the panel's rows in order (U12);
+    ///  3. the rows below take the trailing product L21 U12 at once, by Ozaki scheme II in f64 (`crate::ozaki`): each
+    ///     row of L21 and column of U12 scaled by a power of two to integers below 2^439 (each part rounded), their
+    ///     product formed exactly from residues modulo 36 primes, rounded to octo-double and subtracted.
+    ///
+    /// An entry of the product errs by at most 2^-435.9 T_ij, T_ij = max_h |l_ih| sum_h |u_hj| + max_h |u_hj| sum_h
+    /// |l_ih|, plus an octo-double rounding: a normwise bound, which keeps the partitioned LU backward stable (Demmel
+    /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's 32 updates in
+    /// octo-double err by about 32 2^-418 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij, or either
+    /// overflows, the entry takes the panel's updates in octo-double in order instead, so every entry errs by at most
+    /// about 2^-423.7 S_ij, most of it the rounding to octo-double. Every backend gives the same bits. Steps 2 and 3
+    /// run in parallel over chunks of 8 columns when par. Updates that cannot change a value are skipped, as in
+    /// `factor_unblocked`: zero multipliers, zero pivot-row entries, 8-row blocks of L21 and columns of U12 that are
+    /// exactly zero.
+    pub fn factor_blocked(n: usize, ld: usize, c: [Vec<f64>; 8], par: bool) -> Result<ODLu, String> {
+        let ctl = OdLuControl::None;
+        simd::dispatch(FactorOdBlocked { n, ld, c, par, ctl })
+    }
+
+    /// `factor_blocked` with a variant, on the backend S
+    fn factor_blocked_on<S: Simd>(
+        n: usize,
+        ld: usize,
+        mut c: [Vec<f64>; 8],
+        par: bool,
+        ctl: OdLuControl,
+    ) -> Result<ODLu, String> {
+        use crate::ozaki::Od;
+        const QNB: usize = crate::ozaki::KMAX;
+        const QCW: usize = 8;
+        S::vectorize(
+            #[inline(always)]
+            move || {
+                assert!(ld.is_multiple_of(8) && ld >= n && c.iter().all(|p| p.len() >= ld * n));
+                let mut perm = vec![0usize; n];
+                let mut m: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0f64; ld]);
+                let mut j0 = 0;
+                while j0 < n {
+                    let jb = QNB.min(n - j0);
+                    let je = j0 + jb;
+                    // 1. the panel, as getf2 on its columns
+                    for k in j0..je {
+                        let ck = k * ld;
+                        let (p, best) = pivot_search::<S>(&c[0][ck..ck + ld], k, n);
+                        if best == 0.0 || !best.is_finite() {
+                            return Err(format!("singular or non-finite pivot at column {k} ({best})"));
+                        }
+                        perm[k] = p;
+                        if p != k {
+                            for j in 0..n {
+                                for part in c.iter_mut() {
+                                    part.swap(j * ld + k, j * ld + p);
+                                }
+                            }
+                        }
+                        let pv = OV::<S>::splat(OD {
+                            x: std::array::from_fn(|q| c[q][ck + k]),
+                        });
+                        let r = pv.c[0].divisor();
+                        let mut i = 8 * ((k + 1) / 8);
+                        while i < n {
+                            let o = ck + i;
+                            let x = OV::<S>::load(c.each_ref().map(|p| &p[o..o + 8]));
+                            let y = sel_ov(rows_in::<S>(i, k + 1, n), x.div_by(pv, r), x);
+                            y.store(c.each_mut().map(|p| &mut p[o..o + 8]));
+                            i += 8;
+                        }
+                        if k + 1 == n {
+                            break;
+                        }
+                        let r0 = 8 * ((k + 1) / 8);
+                        for q in 0..8 {
+                            for i in r0..ld {
+                                m[q][i] = if i > k && i < n { c[q][ck + i] } else { 0.0 };
+                            }
+                        }
+                        let ml: [&[f64]; 8] = m.each_ref().map(|p| &p[..]);
+                        for j in k + 1..je {
+                            let o = j * ld;
+                            if c[0][o + k] == 0.0 {
+                                continue;
+                            }
+                            let nt = -OD {
+                                x: std::array::from_fn(|q| c[q][o + k]),
+                            };
+                            od_axpy_rows::<S>(c.each_mut().map(|p| &mut p[o..o + ld]), ml, k + 1, n, nt, ctl);
+                        }
+                    }
+                    if je == n {
+                        break;
+                    }
+                    // 2. the residues of L21 (rows je..n of the panel's columns) by 8-row blocks, those with a nonzero
+                    //    multiplier
+                    let nrb = (n - je).div_ceil(8);
+                    let kq = Od::l_len(jb);
+                    let mut ar = vec![0.0f64; nrb * kq];
+                    let mut live: Vec<usize> = Vec::with_capacity(nrb);
+                    for rb in 0..nrb {
+                        let i0 = je + 8 * rb;
+                        if (j0..je).all(|h| c[0][h * ld + i0..h * ld + i0 + 8].iter().all(|&v| v == 0.0)) {
+                            continue;
+                        }
+                        let x = |h: usize| -> [V8<S>; 8] {
+                            let o = (j0 + h) * ld + i0;
+                            std::array::from_fn(|q| V8::load(&c[q][o..o + 8]))
+                        };
+                        Od::residues_l::<S>(jb, x, &mut ar[rb * kq..(rb + 1) * kq]);
+                        live.push(rb);
+                    }
+                    // 3. per column right of the panel: the triangular solve on rows j0..je, U12's residues, and the
+                    //    trailing product on rows je..n
+                    let ncols = n - je;
+                    let mut pan: [&[f64]; 8] = [&[]; 8];
+                    let mut rest: Vec<&mut [f64]> = Vec::with_capacity(8);
+                    for (q, part) in c.iter_mut().enumerate() {
+                        let (l, r) = part.split_at_mut(je * ld);
+                        pan[q] = &l[j0 * ld..];
+                        rest.push(&mut r[..ncols * ld]);
+                    }
+                    let rest: [&mut [f64]; 8] = rest.try_into().unwrap();
+                    let mut parts = rest.map(|p| p.chunks_mut(QCW * ld));
+                    let chunks: Vec<[&mut [f64]; 8]> = (0..ncols.div_ceil(QCW))
+                        .map(|_| parts.each_mut().map(|it| it.next().unwrap()))
+                        .collect();
+                    let (ar, live) = (&ar[..], &live[..]);
+                    let drop = ctl == OdLuControl::DropModulus;
+                    let task = |mut a: [&mut [f64]; 8]| {
+                        S::vectorize(
+                            #[inline(always)]
+                            || {
+                                let w = a[0].len() / ld;
+                                let qk = Od::u_len(jb);
+                                let mut br = vec![0.0f64; w * qk];
+                                let mut cols: Vec<usize> = Vec::with_capacity(w);
+                                for j in 0..w {
+                                    let o = j * ld;
+                                    for k in j0..je {
+                                        if a[0][o + k] == 0.0 {
+                                            continue;
+                                        }
+                                        let nt = -OD {
+                                            x: std::array::from_fn(|q| a[q][o + k]),
+                                        };
+                                        let lo = (k - j0) * ld;
+                                        let lk: [&[f64]; 8] = std::array::from_fn(|q| &pan[q][lo..lo + ld]);
+                                        let b = a.each_mut().map(|p| &mut p[o..o + ld]);
+                                        od_axpy_rows::<S>(b, lk, k + 1, je, nt, ctl);
+                                    }
+                                    if a[0][o + j0..o + je].iter().all(|&v| v == 0.0) {
+                                        continue;
+                                    }
+                                    let x = |b: usize| -> [V8<S>; 8] {
+                                        std::array::from_fn(|q| V8::load(&a[q][o + j0 + 8 * b..o + j0 + 8 * b + 8]))
+                                    };
+                                    Od::residues_u::<S>(jb, x, &mut br[j * qk..(j + 1) * qk]);
+                                    cols.push(j);
+                                }
+                                // a - p, or on the flagged lanes the panel's updates in octo-double in order, as getf2
+                                let mut apply = |j: usize, i0: usize, pr: OV<S>, flag: M8<S>, mask: M8<S>| {
+                                    let o = j * ld + i0;
+                                    let x = OV::<S>::load(a.each_ref().map(|p| &p[o..o + 8]));
+                                    let mut r = x - pr;
+                                    if ctl == OdLuControl::UpdateQd {
+                                        r = OV::from_qv(r.to_qv());
+                                    }
+                                    if flag.bits() != 0 && ctl != OdLuControl::NoFallback {
+                                        let mut v = x;
+                                        for h in 0..jb {
+                                            let t = OD {
+                                                x: std::array::from_fn(|q| a[q][j * ld + j0 + h]),
+                                            };
+                                            if t.x[0] == 0.0 {
+                                                continue;
+                                            }
+                                            v = v + load_ov::<S>(pan, h * ld + i0) * OV::splat(-t);
+                                            if ctl == OdLuControl::UpdateQd {
+                                                v = OV::from_qv(v.to_qv());
+                                            }
+                                        }
+                                        r = sel_ov(flag, v, r);
+                                    }
+                                    sel_ov(mask, r, x).store(a.each_mut().map(|p| &mut p[o..o + 8]));
+                                };
+                                for &rb in live {
+                                    let i0 = je + 8 * rb;
+                                    let mask = rows_in::<S>(i0, je, n);
+                                    let arb = &ar[rb * kq..(rb + 1) * kq];
+                                    let (groups, rest) = cols.as_chunks::<4>();
+                                    for js in groups {
+                                        let (p, f) = Od::products::<S, 4>(
+                                            jb,
+                                            arb,
+                                            std::array::from_fn(|t| &br[js[t] * qk..(js[t] + 1) * qk]),
+                                            drop,
+                                        );
+                                        for (t, &j) in js.iter().enumerate() {
+                                            apply(j, i0, OV { c: p[t] }, f[t], mask);
+                                        }
+                                    }
+                                    for &j in rest {
+                                        let ([p], [f]) =
+                                            Od::products::<S, 1>(jb, arb, [&br[j * qk..(j + 1) * qk]], drop);
+                                        apply(j, i0, OV { c: p }, f, mask);
+                                    }
+                                }
+                            },
+                        )
+                    };
+                    if par && ncols * (ld - j0) > 512 {
+                        chunks.into_par_iter().for_each(task);
+                    } else {
+                        chunks.into_iter().for_each(task);
+                    }
+                    j0 = je;
                 }
                 Ok(ODLu { n, ld, c, perm })
             },
@@ -3424,10 +3669,27 @@ struct FactorOd {
 
 impl Kernel for FactorOd {
     type Output = Result<ODLu, String>;
-    /// ODLu::factor_control on the backend S
+    /// ODLu::factor_unblocked with a variant on the backend S
     #[inline(always)]
     fn run<S: Simd>(self) -> Self::Output {
         ODLu::factor_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
+    }
+}
+
+struct FactorOdBlocked {
+    n: usize,
+    ld: usize,
+    c: [Vec<f64>; 8],
+    par: bool,
+    ctl: OdLuControl,
+}
+
+impl Kernel for FactorOdBlocked {
+    type Output = Result<ODLu, String>;
+    /// ODLu::factor_blocked with a variant on the backend S
+    #[inline(always)]
+    fn run<S: Simd>(self) -> Self::Output {
+        ODLu::factor_blocked_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
     }
 }
 
@@ -3449,14 +3711,15 @@ impl Kernel for SolveOd<'_> {
 mod od_lu_tests {
     use super::*;
 
-    /// ODLu on one backend: the bits of the factors (with the parallel trailing update), the pivots, and the
-    /// solutions of A x = b and A^T x = b
+    /// ODLu on one backend, in getf2's order or the blocked one: the bits of the factors (with the parallel trailing
+    /// update), the pivots, and the solutions of A x = b and A^T x = b
     #[derive(Clone)]
     struct OdOnBackend {
         n: usize,
         ld: usize,
         c: [Vec<f64>; 8],
         b: Vec<OD>,
+        blocked: bool,
     }
 
     impl Kernel for OdOnBackend {
@@ -3464,7 +3727,12 @@ mod od_lu_tests {
         /// the bits of the factors, pivots and solutions on the backend S
         #[inline(always)]
         fn run<S: Simd>(self) -> Vec<u64> {
-            let lu = ODLu::factor_on::<S>(self.n, self.ld, self.c, true, OdLuControl::None).unwrap();
+            let lu = if self.blocked {
+                ODLu::factor_blocked_on::<S>(self.n, self.ld, self.c, true, OdLuControl::None)
+            } else {
+                ODLu::factor_on::<S>(self.n, self.ld, self.c, true, OdLuControl::None)
+            }
+            .unwrap();
             let (mut x, mut y) = (self.b.clone(), self.b);
             lu.solve_on::<S>(&mut x);
             lu.solve_t(&mut y);
@@ -3476,9 +3744,10 @@ mod od_lu_tests {
     }
 
     /// The octo-double LU's factors (with the parallel trailing update), pivots and solutions of A x = b and A^T x = b
-    /// are bitwise the same on every backend this CPU runs, on a block-sparse matrix (skipped zero updates) with all
-    /// eight parts in use and a b with zeros and negative zeros. Control: one flipped low bit is caught by the same
-    /// comparison.
+    /// are bitwise the same on every backend this CPU runs, in getf2's order and the blocked one, on a block-sparse
+    /// matrix (skipped zero updates) with all eight parts in use and a b with zeros and negative zeros, and in the
+    /// blocked order also with rows and columns scaled by 2^+-40 (entries that take the octo-double updates). Control:
+    /// one flipped low bit is caught by the same comparison.
     #[test]
     fn od_lu_every_backend_gives_the_same_bits() {
         let n = 61;
@@ -3514,12 +3783,27 @@ mod od_lu_tests {
                 _ => OD::new(std::array::from_fn(|q| next() * 2f64.powi(-53 * q as i32))),
             })
             .collect();
-        let ran = simd::for_each_available(OdOnBackend { n, ld, c, b });
-        let (first, want) = (ran[0].0, &ran[0].1);
-        for (name, got) in &ran[1..] {
-            let differ = want.iter().zip(got).filter(|(a, b)| a != b).count();
-            assert_eq!(differ, 0, "{name} against {first}");
+        let mut scaled = c.clone();
+        for j in 0..n {
+            for i in 0..n {
+                let e = ((i * 7 + j * 3) % 5) as i32 * 20 - 40;
+                for part in scaled.iter_mut() {
+                    part[j * ld + i] *= 2f64.powi(e);
+                }
+            }
         }
+        let runs = [(c.clone(), false), (c, true), (scaled, true)];
+        let mut ran = Vec::new();
+        for (c, blocked) in runs {
+            let b = b.clone();
+            ran = simd::for_each_available(OdOnBackend { n, ld, c, b, blocked });
+            let (first, want) = (ran[0].0, &ran[0].1);
+            for (name, got) in &ran[1..] {
+                let differ = want.iter().zip(got).filter(|(a, b)| a != b).count();
+                assert_eq!(differ, 0, "{name} against {first}, blocked {blocked}");
+            }
+        }
+        let want = &ran[0].1;
         let mut wrong = want.clone();
         let m = want.len() / 2;
         wrong[m] ^= 1;

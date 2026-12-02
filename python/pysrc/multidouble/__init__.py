@@ -370,13 +370,14 @@ __all__ += ["qd_op", "qd_add", "qd_sub", "qd_mul", "qd_div"]
 
 
 def od_solve(a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7):
-    """x with A x = b in octo-double, by LU with partial pivoting (the Rust crate's ODLu, getf2 order, its updates
-    8 rows at a time on the best SIMD backend, bitwise the same on every backend): A as eight (n, n) part arrays (A =
-    a0 + ... + a7 entrywise), b as eight part arrays of shape (n,), or (n, k) for k right-hand sides, the columns of
-    b. Each entry is renormalized first, so any eight parts summing to the value will do. The error is about cond(A)
-    2^-418 relative (partial pivoting is backward stable). Returns the eight parts of x, of b's shape. Raises
-    ValueError if A is singular (an exactly zero pivot), if A or b has an entry that is not finite, or for mismatched
-    shapes. ODLu(a0, ..., a7).solve(b0, ..., b7) gives the same bits and keeps the factors."""
+    """x with A x = b in octo-double, by LU with partial pivoting (the Rust crate's ODLu: getf2 order below n = 40,
+    blocked from there with the trailing products by Ozaki scheme II, its updates 8 rows at a time on the best SIMD
+    backend, bitwise the same on every backend): A as eight (n, n) part arrays (A = a0 + ... + a7 entrywise), b as
+    eight part arrays of shape (n,), or (n, k) for k right-hand sides, the columns of b. Each entry is renormalized
+    first, so any eight parts summing to the value will do. The error is about cond(A) 2^-418 relative (partial
+    pivoting is backward stable). Returns the eight parts of x, of b's shape. Raises ValueError if A is singular (an
+    exactly zero pivot), if A or b has an entry that is not finite, or for mismatched shapes. ODLu(a0, ...,
+    a7).solve(b0, ..., b7) gives the same bits and keeps the factors."""
     a = [_f64(v, f"a{q}") for q, v in enumerate((a0, a1, a2, a3, a4, a5, a6, a7))]
     b = [_f64(v, f"b{q}") for q, v in enumerate((b0, b1, b2, b3, b4, b5, b6, b7))]
     return _md.od_solve(*a, *b)
