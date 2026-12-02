@@ -46,6 +46,8 @@
 //!   a constant double-double matrix applied to them ([`field::DMat`]), solves with a `DDLu`, refined in the lane
 //!   type ([`field::FieldSolve`]), and an early end of a series for the tangents ([`field::TangentTail`]): the
 //!   arithmetic of power-series methods.
+//! * [`powr`]: rational powers x^(p/q) of double-, quad- and octo-double numbers and of their vectors' lanes, from a
+//!   root by `exp`, `ln` and a Newton step.
 //! * [`recip`]: ratios of integers p/q correctly rounded to up to eight parts by exact integer arithmetic
 //!   ([`recip::ratio_parts`], [`recip::recip_parts`]), as `DD::recip_int`, `QD::recip_int`, `OD::recip_int` and
 //!   `from_ratio`, the lanes' `recip_int` and `mul_recip`: constants such as 1/k in each precision's own rounding.
@@ -97,6 +99,7 @@ pub mod od;
 pub mod ov;
 mod ozaki;
 pub mod pack;
+pub mod powr;
 pub mod precision;
 pub mod qd;
 pub mod qv;
