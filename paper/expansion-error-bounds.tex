@@ -120,8 +120,9 @@ $n = 4$, and Section~\ref{sec:qd} lists the differences:
 \item its product of octo-double series is within $2^{-424}|c_m| + 4.15 \cdot 2^{-424}\sum|a_ib_{m-i}|$ at each
   index whose accumulator receives at most 50 terms, given exact transforms (Proposition~\ref{prop:mullow});
 \item its products of quad- and octo-double matrices by Ozaki scheme~II~\cite{OUI26}, for its blocked LU
-  factorizations, err by at most $2^{-206.29}$ and $2^{-426.14}$ times $\sum_h|a_{ih}b_{hj}|$ before their rounding to
-  the format, on the entries that a guard keeps (Proposition~\ref{prop:ozaki});
+  factorizations, err by at most $2^{-206.25}\sum_h|a_{ih}b_{hj}|$ at quad-double, the rounding to the format
+  included, and $2^{-426.14}\sum_h|a_{ih}b_{hj}|$ at octo-double before it, on the entries that a guard keeps
+  (Proposition~\ref{prop:ozaki}, Corollary~\ref{cor:ozround});
 \item the renormalization is exact until its last step, whatever the order of its input terms
   (Theorem~\ref{thm:renorm}), and the other bounds rest on this.
 \end{itemize}
@@ -553,7 +554,8 @@ Random positive terms of the same sizes err by less than $0.004\,u^8W$.
   and logarithm by $0.99998$ to $1.00138$ times $u^8|Z|$ (Table~\ref{tab:inputs}), so the least leading constant of the
   square root's bound lies between $1 - 5u$ and $3.00004$. Whether 3, or the functions' constants, are reached is open,
   and so is how close the accumulator's bound is to its worst case, which the constructed inputs reach to within
-  $2^{22.3}$.
+  $2^{22.3}$. Octo-double's rounding of the Ozaki pairs to the format is tested but not proved: its ten terms into
+  eight are beyond Theorem~\ref{thm:t1} (after Corollary~\ref{cor:ozround}).
 \end{itemize}
 
 \section{Computations}\label{sec:comp}

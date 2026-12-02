@@ -227,13 +227,12 @@ form is componentwise, of the form $|\Delta C| \le \gamma|L||U|$ that convention
 the normwise hypothesis on matrix products, $\max|\Delta C| \le \gamma'\max|L|\max|U|$, under which Demmel and
 Higham~\cite{DH92} bound the backward error of block LU factorization.
 
-The rounding of the $N_C$ pairs to the format adds its own error, which is not bounded here. Five terms into four and
-ten into eight exceed the $n + 1$ terms of Theorem~\ref{thm:t1}, quad-double's \texttt{renorm5} uses $\FastTwoSum$ in
-both passes and needs its own lemma, and at octo-double this rounding alone reaches $2^{-424}|x|$ for a result $x$
-(\texttt{od\_rounding\_reaches\_its\_bound} in \texttt{src/ozaki.rs}). Overflow and underflow are excluded by
-hypothesis. A zero row of $L$ or column of $U$ is left out, as $c \le \sigma_i\max_h|L_{ih}|$ fails there; it gives
-$X_{ij} = 0$, and the code returns an exact zero. The proposition covers \texttt{products}, with $K \le 32$;
-\texttt{products\_long}, which \texttt{field::DMat} uses with $K$ up to 512, is not covered.
+The rounding of the $N_C$ pairs to the format adds its own error. At quad-double, Lemma~\ref{lem:ozround} and
+Corollary~\ref{cor:ozround} bound it. At octo-double it is not proved; it is discussed after them. Overflow and
+underflow are excluded by hypothesis. A zero row of $L$ or column of $U$ is left out, as $c \le
+\sigma_i\max_h|L_{ih}|$ fails there; it gives $X_{ij} = 0$, and the code returns an exact zero. The proposition covers
+\texttt{products}, with $K \le 32$; \texttt{products\_long}, which \texttt{field::DMat} uses with $K$ up to 512, is not
+covered.
 
 \begin{proof}
 (a) The kernel computes the moduli's gcds and products. An integer of magnitude at most $2^{53}$ is a binary64 number,
@@ -256,3 +255,58 @@ $\lambda$ give at most $(\alpha/c + (\lambda + K\alpha^2)/(2c^2))T_{ij}$. Binary
 within $(1 \mp u)^K$ of the exact ones, and the entries within $2^{-51}$ of their leading parts, so the guard gives $(1
 - u)^{K+2}(1 - 2^{-51})^2T_{ij} \le 2^{10}(1 + 2^{-51})^2(1 + u)^{K+1}S_{ij}$.
 \end{proof}
+
+Quad-double rounds the five pairs to four parts by \texttt{renorm5}, with $\FastTwoSum$ in both passes. Five terms
+into four are the $n + 1$ terms of Theorem~\ref{thm:t1}, and the pairs' spacing makes each $\FastTwoSum$ that of
+$\TwoSum$.
+
+\begin{lemma}\label{lem:ozround}
+Let $p = 53$, let no value overflow or underflow, and let $c_m = k_m2^{a-48m}$ for $0 \le m \le 4$, with integers
+$|k_m| \le 2^{47} + 2^{23}$, and $x = \sum_mc_m$. Quad-double's \texttt{renorm5} of $c_0, \dots, c_4$ returns four
+parts whose sum is within $u^4|x| + 2^{a-202}$ of $x$.
+\end{lemma}
+
+\begin{proof}
+Each $c_m$ is a binary64 multiple of $2^{a-48m}$, at least that unless it is zero, and at most $(2^{48} -
+1)2^{a-48m}$. The first pass adds from the bottom, and its sums satisfy $|s_m| \le 2^{a-48m+48}$: this power of two
+bounds $|c_m + s_{m+1}|$ and is a binary64 number, so it bounds the rounding too. So $c_m = 0$ or $|s_{m+1}| \le
+|c_m|$, each $\FastTwoSum$ returns what $\TwoSum$ does (Lemma~\ref{lem:facts}(b)), and the pass is VecSum. A $\TwoSum$
+whose sum is at most $2^{E+p-1}$ leaves its sum a multiple of $2^G$ and its error below $2^G$, for some $G \le E$. So
+before step $j$ of the second pass the accumulator and $v_0, \dots, v_j$ are multiples of $2^{G_j}$, and $|v_{j+1}| <
+2^{G_j}$. The accumulator is zero or larger than $v_{j+1}$, and each $\FastTwoSum$ is the $\TwoSum$ of $\Ren_4$. Once
+four parts are set, \texttt{renorm5} adds the last term with one rounding, which is $\Ren_4$'s last step without its
+error. So the parts sum to those of $\Ren_4$. Theorem~\ref{thm:t1}(b) with $k = 0$ gives $|E| \le \us^4|v_0| +
+\sum_{j \ge 1}\us^{5-j}|v_j|$, with $|v_0| \le |x| + \sum_{j \ge 1}|v_j|$ by (a), and (d) bounds $|v_j| \le
+\us(1+u)^{4-j}\sigma_{j-1}$. The largest term, $\us|v_4| \le \us^2(|c_3| + |c_4|)$, is about $2^{a-203}$, and the
+terms past $u^4|x|$ sum to less than $2^{a-202}$.
+\end{proof}
+
+\begin{corollary}\label{cor:ozround}
+Under the hypotheses of Proposition~\ref{prop:ozaki}, an entry of a quad-double product that the guard keeps is within
+$(\frac{13}{4} + \frac1{16} + \frac1{2048})(1 + 2^{-20})2^{-208}S_{ij} \le 2^{-206.25}S_{ij}$ of $(LU)_{ij}$ after the
+rounding to the format.
+\end{corollary}
+
+\begin{proof}
+Pair $v$, scaled by $2^{2-2B}$, is $(d_12^{24} + d_0)2^{24(J_0 + 2v) - 434}$ for its digits $|d_0|, |d_1| \le
+2^{23}$. Largest first, the pairs are $c_m = k_m2^{-26-48m}$ with $|k_m| \le 2^{47} + 2^{23}$, and they sum to $x =
+(X_{ij} - \lambda)2^{-434}$ by Proposition~\ref{prop:ozaki}(a). The scale-back by $2^{434}/(\sigma_i\sigma'_j)$ is
+exact. With $a = -26$, Lemma~\ref{lem:ozround} adds at most $2^{-212}|\hat x| + 2^{206}/(\sigma_i\sigma'_j)$, where
+$\hat x$ is the entry before the rounding, and $|\hat x| \le (1 + 2^{-206})S_{ij}$ by (b). As $\sigma_i\sigma'_jT_{ij}
+\ge 2c^2$ and the guard bounds $T_{ij}$ by $2^{10}(1 + 2^{-46})S_{ij}$, $2^{206}/(\sigma_i\sigma'_j) \le 2^{-219}(1 +
+2^{-40})S_{ij}$. Added to (b)'s $\frac{13}{4}(1 + 2^{-20})2^{-208}S_{ij}$, these give the bound.
+\end{proof}
+
+The lemma's first term, $u^4|x|$, is the format's own rounding, as in Theorem~\ref{thm:t1}(e). The second is mostly
+$\us|v_4|$, VecSum's last error weighted once more by $\us$. The guard ties the pairs' scale to $S_{ij}$, which turns
+that term into $2^{-219}S_{ij}$. So the rounding adds about $2^{-212}S_{ij}$, as \texttt{src/ozaki.rs} states, and the
+total of $2^{-206.27}S_{ij}$ stays under its $2^{-205.8}S_{ij}$. The Lean proof is \texttt{ozRound\_qd} and
+\texttt{ozakiR\_qd} of \texttt{OzakiRound.lean}.
+
+At octo-double the rounding is not proved. Its renormalization takes the ten pairs to eight parts, $n + 2$ terms,
+which is beyond Theorem~\ref{thm:t1}: $\Ren_8$ can then lose the errors of two steps, not one, and the pairs' spacing
+does not rule that out by itself. In a model with $p = 7$, pairs of two 3-bit digits and four pairs rounded to two
+parts, a sum of pairs loses at two steps and errs by $1.14u^2|x|$. The code's $2^{-424}|x|$, and its total of
+$2^{-423.7}S_{ij}$, rest on tests: \texttt{od\_rounding\_reaches\_its\_bound} in \texttt{src/ozaki.rs} reaches
+$u^8|x|$ by a chain of ties, and about 300,000 sampled sums of pairs, dense and adversarial, stayed within it, none
+losing at two steps. A proof needs a lemma that the pairs of $X_{ij}$'s digits cannot lose twice, and is left open.
