@@ -141,6 +141,26 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         }
         Fl(r)
     }
+    /// e^x of every value, with its tangents or series coefficients (`Lane::exp`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    pub fn exp(self) -> Self {
+        let mut r = self.0;
+        for b in 0..B {
+            r[b] = self.0[b].exp();
+        }
+        Fl(r)
+    }
+    /// the natural logarithm of every value, with its tangents or series coefficients (`Lane::ln`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    pub fn ln(self) -> Self {
+        let mut r = self.0;
+        for b in 0..B {
+            r[b] = self.0[b].ln();
+        }
+        Fl(r)
+    }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn adds(self, s: DD) -> Self {

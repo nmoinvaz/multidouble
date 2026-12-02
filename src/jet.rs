@@ -280,6 +280,56 @@ impl<S: Simd, const N: usize> Lane for Jet<S, N> {
         }
         into.c[k] = (x.c[k] - a.finish()) / into.c[0].mul_pwr2(2.0);
     }
+    /// y = e^x by y_0 = e^(x_0) and y_k = sum_(0<j<=k) j x_j y_(k-j) / k, each coefficient by `exp_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::exp_at(&self, k, &mut y);
+        }
+        y
+    }
+    /// `exp`'s coefficient k, from the exponential's lower coefficients in `into`; the weights j and the divisor k are
+    /// exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].exp();
+            return;
+        }
+        let mut a = DDotAcc::zero();
+        for j in 1..=k {
+            a = a.add_prod(x.c[j].mul_f(j as f64), into.c[k - j]);
+        }
+        into.c[k] = a.finish() / DV::splat_f(k as f64);
+    }
+    /// y = ln x by y_0 = ln x_0 and y_k = (k x_k - sum_(0<j<k) j y_j x_(k-j)) / (k x_0), each coefficient by `ln_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::ln_at(&self, k, &mut y);
+        }
+        y
+    }
+    /// `ln`'s coefficient k, from the logarithm's lower coefficients in `into`; the weights j and k are exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].ln();
+            return;
+        }
+        let mut a = DDotAcc::zero();
+        for j in 1..k {
+            a = a.add_prod(into.c[j].mul_f(j as f64), x.c[k - j]);
+        }
+        let kf = k as f64;
+        into.c[k] = (x.c[k].mul_f(kf) - a.finish()) / x.c[0].mul_f(kf);
+    }
     type S = S;
     type Acc = [DDotAcc<S>; N];
     type P = Series<N>;
@@ -794,6 +844,56 @@ impl<S: Simd, const N: usize> Lane for QJet<S, N> {
             a = a.add_prod(into.c[i], into.c[k - i]);
         }
         into.c[k] = (x.c[k] - a.finish()) / into.c[0].mul_pwr2(2.0);
+    }
+    /// y = e^x by y_0 = e^(x_0) and y_k = sum_(0<j<=k) j x_j y_(k-j) / k, each coefficient by `exp_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::exp_at(&self, k, &mut y);
+        }
+        y
+    }
+    /// `exp`'s coefficient k, from the exponential's lower coefficients in `into`; the weights j and the divisor k are
+    /// exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].exp();
+            return;
+        }
+        let mut a = QDotAcc::zero();
+        for j in 1..=k {
+            a = a.add_prod(x.c[j].mul_f(j as f64), into.c[k - j]);
+        }
+        into.c[k] = a.finish() / QV::splat_f(k as f64);
+    }
+    /// y = ln x by y_0 = ln x_0 and y_k = (k x_k - sum_(0<j<k) j y_j x_(k-j)) / (k x_0), each coefficient by `ln_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::ln_at(&self, k, &mut y);
+        }
+        y
+    }
+    /// `ln`'s coefficient k, from the logarithm's lower coefficients in `into`; the weights j and k are exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].ln();
+            return;
+        }
+        let mut a = QDotAcc::zero();
+        for j in 1..k {
+            a = a.add_prod(into.c[j].mul_f(j as f64), x.c[k - j]);
+        }
+        let kf = k as f64;
+        into.c[k] = (x.c[k].mul_f(kf) - a.finish()) / x.c[0].mul_f(kf);
     }
     type S = S;
     type Acc = [QDotAcc<S>; N];
@@ -1351,6 +1451,56 @@ impl<S: Simd, const N: usize> Lane for OJet<S, N> {
             a.add_prod_mut(&into.c[i], &into.c[k - i]);
         }
         into.c[k] = (x.c[k] - a.finish()) / into.c[0].mul_pwr2(2.0);
+    }
+    /// y = e^x by y_0 = e^(x_0) and y_k = sum_(0<j<=k) j x_j y_(k-j) / k, each coefficient by `exp_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::exp_at(&self, k, &mut y);
+        }
+        y
+    }
+    /// `exp`'s coefficient k, from the exponential's lower coefficients in `into`; the weights j and the divisor k are
+    /// exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].exp();
+            return;
+        }
+        let mut a = ODotAcc::zero();
+        for j in 1..=k {
+            a.add_prod_mut(&x.c[j].mul_f(j as f64), &into.c[k - j]);
+        }
+        into.c[k] = a.finish() / OV::splat_f(k as f64);
+    }
+    /// y = ln x by y_0 = ln x_0 and y_k = (k x_k - sum_(0<j<k) j y_j x_(k-j)) / (k x_0), each coefficient by `ln_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::ln_at(&self, k, &mut y);
+        }
+        y
+    }
+    /// `ln`'s coefficient k, from the logarithm's lower coefficients in `into`; the weights j and k are exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln_at(x: &Self, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].ln();
+            return;
+        }
+        let mut a = ODotAcc::zero();
+        for j in 1..k {
+            a.add_prod_mut(&into.c[j].mul_f(j as f64), &x.c[k - j]);
+        }
+        let kf = k as f64;
+        into.c[k] = (x.c[k].mul_f(kf) - a.finish()) / x.c[0].mul_f(kf);
     }
     type S = S;
     type Acc = [ODotAcc<S>; N];

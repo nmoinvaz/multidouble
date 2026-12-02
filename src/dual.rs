@@ -368,6 +368,31 @@ pub trait Lane:
         let _ = k;
         *into = x.sqrt()
     }
+    /// The exponential: the value's (`DV::exp`, `QV::exp` and `crate::ov::OV::exp`, each lane bitwise the scalar
+    /// function; `V8::exp` on the f64 values), each tangent t y with y the value's exponential, and on a jet the
+    /// coefficients y_k = sum_(0<j<=k) j x_j y_(k-j) / k, from y' = x' y.
+    fn exp(self) -> Self;
+    /// coefficient k of `x.exp()` into coefficient k of `into`, from the exponential's coefficients 0..k - 1 already in
+    /// `into`: bit for bit that of `x.exp()` when they are its (jets). On every other lane `x.exp()`.
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp_at(x: &Self, k: usize, into: &mut Self) {
+        let _ = k;
+        *into = x.exp()
+    }
+    /// The natural logarithm: the value's (`DV::ln`, `QV::ln` and `crate::ov::OV::ln`, each lane bitwise the scalar
+    /// function; `V8::ln` on the f64 values), each tangent t / x, and on a jet the coefficients y_k = (k x_k -
+    /// sum_(0<j<k) j y_j x_(k-j)) / (k x_0), from x y' = x'. A zero value gives -inf and infinite or NaN tangents and
+    /// higher coefficients; a negative value gives NaN.
+    fn ln(self) -> Self;
+    /// coefficient k of `x.ln()` into coefficient k of `into`, from the logarithm's coefficients 0..k - 1 already in
+    /// `into`: bit for bit that of `x.ln()` when they are its (jets). On every other lane `x.ln()`.
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln_at(x: &Self, k: usize, into: &mut Self) {
+        let _ = k;
+        *into = x.ln()
+    }
     /// coefficient k of `x.mulp(p)` into coefficient k of `into`, bit for bit, the other coefficients unchanged
     /// (jets); on every other lane `x.mulp(p)`
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -436,6 +461,12 @@ impl<S: Simd> Lane for DV<S> {
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sqrt(self) -> Self {
         DV::sqrt(self)
+    }
+    fn exp(self) -> Self {
+        DV::exp(self)
+    }
+    fn ln(self) -> Self {
+        DV::ln(self)
     }
     const BLOCK_MIN: usize = 512;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
@@ -590,6 +621,22 @@ impl<S: Simd> Lane for Du<S> {
         Du {
             v: s,
             d: self.d / s.mul_pwr2(2.0),
+        }
+    }
+    /// the exponential y of the value, the tangent d y
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Du { v: y, d: self.d * y }
+    }
+    /// the logarithm of the value, the tangent d / v
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        Du {
+            v: self.v.ln(),
+            d: self.d / self.v,
         }
     }
     const BLOCK_MIN: usize = 512;
@@ -789,6 +836,25 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         Dun {
             v: s,
             d: self.d.map(|d| d / s2),
+        }
+    }
+    /// the exponential y of the value, each tangent d y, as `Du`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Dun {
+            v: y,
+            d: self.d.map(|d| d * y),
+        }
+    }
+    /// the logarithm of the value, each tangent d / v, as `Du`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        Dun {
+            v: self.v.ln(),
+            d: self.d.map(|d| d / self.v),
         }
     }
     const BLOCK_MIN: usize = 512;
@@ -1048,6 +1114,29 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i.div_by(s2, r),
         }
     }
+    /// the exponential y of the value, both parts of the complex tangent times y
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Dc {
+            v: y,
+            r: self.r * y,
+            i: self.i * y,
+        }
+    }
+    /// the logarithm of the value, both parts of the complex tangent over v
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        // both quotients by v share its divisor (on AVX-512 its reciprocal)
+        let r = self.v.hi.divisor();
+        Dc {
+            v: self.v.ln(),
+            r: self.r.div_by(self.v, r),
+            i: self.i.div_by(self.v, r),
+        }
+    }
     type S = S;
     type Acc = (DDotAcc<S>, DDotAcc<S>, DDotAcc<S>);
     dd_param!();
@@ -1243,6 +1332,22 @@ impl<S: Simd> Lane for Qu<S> {
         Qu {
             v: s,
             d: self.d / s.mul_pwr2(2.0),
+        }
+    }
+    /// the exponential y of the value, the tangent d y
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Qu { v: y, d: self.d * y }
+    }
+    /// the logarithm of the value, the tangent d / v
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        Qu {
+            v: self.v.ln(),
+            d: self.d / self.v,
         }
     }
     const BLOCK_MIN: usize = 64;
@@ -1469,6 +1574,25 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         Qun {
             v: s,
             d: self.d.map(|d| d / s2),
+        }
+    }
+    /// the exponential y of the value, each tangent d y, as `Qu`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Qun {
+            v: y,
+            d: self.d.map(|d| d * y),
+        }
+    }
+    /// the logarithm of the value, each tangent d / v, as `Qu`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        Qun {
+            v: self.v.ln(),
+            d: self.d.map(|d| d / self.v),
         }
     }
     const BLOCK_MIN: usize = 64;
@@ -1751,6 +1875,22 @@ impl<S: Simd> Lane for Ou<S> {
             d: self.d / s.mul_pwr2(2.0),
         }
     }
+    /// the exponential y of the value, the tangent d y
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Ou { v: y, d: self.d * y }
+    }
+    /// the logarithm of the value, the tangent d / v
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        Ou {
+            v: self.v.ln(),
+            d: self.d / self.v,
+        }
+    }
     const BLOCK_MIN: usize = 16;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual::<S, OV<S>, Self>(x, y, acc, |u| u.split())
@@ -2002,6 +2142,26 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         Oun {
             v: s,
             d: self.d.map(|d| d.div_by(s2, r)),
+        }
+    }
+    /// the exponential y of the value, each tangent d y, as `Ou`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Oun {
+            v: y,
+            d: self.d.map(|d| d * y),
+        }
+    }
+    /// the logarithm of the value, each tangent d / v, as `Ou`'s, the quotients sharing v's divisor
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        let r = self.v.c[0].divisor();
+        Oun {
+            v: self.v.ln(),
+            d: self.d.map(|d| d.div_by(self.v, r)),
         }
     }
     type S = S;
@@ -2386,6 +2546,16 @@ impl<S: Simd> Lane for F8<S> {
     fn sqrt(self) -> Self {
         F8(self.0.sqrt())
     }
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        F8(self.0.exp())
+    }
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        F8(self.0.ln())
+    }
     type S = S;
     type Acc = V8<S>;
     dd_param!();
@@ -2558,6 +2728,22 @@ impl<S: Simd> Lane for Fu<S> {
         Fu {
             v: s,
             d: self.d.div(s.add(s)),
+        }
+    }
+    /// the exponential y of the value, the tangent d y, in f64
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Fu { v: y, d: self.d.mul(y) }
+    }
+    /// the logarithm of the value, the tangent d / v, in f64
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        Fu {
+            v: self.v.ln(),
+            d: self.d.div(self.v),
         }
     }
     type S = S;
@@ -2778,6 +2964,26 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let r = s.hi.add(s.hi).divisor();
         Dtn {
             v: s,
+            d: self.d.map(|d| d.div_by(r)),
+        }
+    }
+    /// the exponential y of the value, each f64 tangent d_i y.hi, as `Dtn`'s product forms its tangents
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Dtn {
+            v: y,
+            d: self.d.map(|d| d.mul(y.hi)),
+        }
+    }
+    /// the logarithm of the value, each f64 tangent d_i / v.hi, as `Dtn`'s quotient forms its tangents
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        let r = self.v.hi.divisor();
+        Dtn {
+            v: self.v.ln(),
             d: self.d.map(|d| d.div_by(r)),
         }
     }
@@ -3007,6 +3213,26 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let r = s.add(s).divisor();
         Fun {
             v: s,
+            d: self.d.map(|d| d.div_by(r)),
+        }
+    }
+    /// the exponential y of the value, each tangent d_i y, in f64
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        let y = self.v.exp();
+        Fun {
+            v: y,
+            d: self.d.map(|d| d.mul(y)),
+        }
+    }
+    /// the logarithm of the value, each tangent d_i / v, in f64
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        let r = self.v.divisor();
+        Fun {
+            v: self.v.ln(),
             d: self.d.map(|d| d.div_by(r)),
         }
     }
@@ -3275,6 +3501,34 @@ impl<L: Lane> Lane for Counted<L> {
     fn sqrt_at(x: &Self, k: usize, into: &mut Self) {
         count(op::DIV);
         L::sqrt_at(&x.0, k, &mut into.0)
+    }
+    /// counted as a multiplication, whose recurrence an exponential's tangents and coefficients take
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp(self) -> Self {
+        count(op::MUL);
+        Counted(self.0.exp())
+    }
+    /// counted as `exp`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn exp_at(x: &Self, k: usize, into: &mut Self) {
+        count(op::MUL);
+        L::exp_at(&x.0, k, &mut into.0)
+    }
+    /// counted as a division, whose recurrence a logarithm's tangents and coefficients take
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln(self) -> Self {
+        count(op::DIV);
+        Counted(self.0.ln())
+    }
+    /// counted as `ln`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn ln_at(x: &Self, k: usize, into: &mut Self) {
+        count(op::DIV);
+        L::ln_at(&x.0, k, &mut into.0)
     }
     type S = L::S;
     type Acc = L::Acc;
