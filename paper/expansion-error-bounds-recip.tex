@@ -200,7 +200,8 @@ octo-double & 8 & 439 & 36 & $20 \times 22$ & $40 \times 23$ & 17 & 19 & 10 \\
 
 \begin{proposition}\label{prop:ozaki}
 Let $p = 53$ and $K \le 32$, let the parts of each entry of $L$ and $U$ lie on the ladder $H(2)$, $|a_q| \le
-(2u)^q|a_0|$, which the LUs' normalized entries satisfy, and let no value overflow or underflow.
+(2u)^q|a_0|$, which the LUs' normalized entries satisfy, let no value overflow or underflow, and let row $i$ of $L$
+and column $j$ of $U$ not be zero.
 \begin{itemize}
 \item[(a)] The moduli are pairwise coprime, and $M > 2^{449}$ at quad-double and $M > 2^{899}$ at octo-double. The
 digits' sums, at most $P2^{W_I-1}$, are exact, and so are the multiply-adds of an operand's residue and of a product's,
@@ -230,8 +231,9 @@ The rounding of the $N_C$ pairs to the format adds its own error, which is not b
 ten into eight exceed the $n + 1$ terms of Theorem~\ref{thm:t1}, quad-double's \texttt{renorm5} uses $\FastTwoSum$ in
 both passes and needs its own lemma, and at octo-double this rounding alone reaches $2^{-424}|x|$ for a result $x$
 (\texttt{od\_rounding\_reaches\_its\_bound} in \texttt{src/ozaki.rs}). Overflow and underflow are excluded by
-hypothesis. The proposition covers \texttt{products}, with $K \le 32$; \texttt{products\_long}, which
-\texttt{field::DMat} uses with $K$ up to 512, is not covered.
+hypothesis. A zero row of $L$ or column of $U$ is left out, as $c \le \sigma_i\max_h|L_{ih}|$ fails there; it gives
+$X_{ij} = 0$, and the code returns an exact zero. The proposition covers \texttt{products}, with $K \le 32$;
+\texttt{products\_long}, which \texttt{field::DMat} uses with $K$ up to 512, is not covered.
 
 \begin{proof}
 (a) The kernel computes the moduli's gcds and products. An integer of magnitude at most $2^{53}$ is a binary64 number,
