@@ -2621,11 +2621,22 @@ impl QDLu {
                             .zip(r3s.par_chunks_mut(ld))
                             .for_each(upd);
                     } else {
-                        r0s.chunks_mut(ld)
+                        // inline, not through upd: a `vectorize` per column costs about a third of the update's time
+                        // on AVX2 under runtime dispatch
+                        for (((a0, a1), a2), a3) in r0s
+                            .chunks_mut(ld)
                             .zip(r1s.chunks_mut(ld))
                             .zip(r2s.chunks_mut(ld))
                             .zip(r3s.chunks_mut(ld))
-                            .for_each(upd);
+                        {
+                            if a0[k] == 0.0 {
+                                continue;
+                            }
+                            let nt = -QD {
+                                x: [a0[k], a1[k], a2[k], a3[k]],
+                            };
+                            qd_axpy_rows::<S>([a0, a1, a2, a3], ml, k + 1, n, nt, ctl);
+                        }
                     }
                 }
                 Ok(QDLu { n, ld, c, perm })
