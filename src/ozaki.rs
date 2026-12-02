@@ -1,7 +1,8 @@
 //! Products of quad-double and octo-double matrices by Ozaki scheme II in f64 (K. Ozaki, Y. Uchino, T. Imamura, Ozaki
 //! Scheme II: A GEMM-oriented emulation of floating-point matrix multiplication using an integer modular technique,
 //! Int. J. High Perform. Comput. Appl., 2026, doi:10.1177/10943420261467787), for the trailing updates of the blocked
-//! LUs ([`crate::linalg::QDLu`], [`crate::linalg::ODLu`]).
+//! LUs ([`crate::linalg::QDLu`], [`crate::linalg::ODLu`]) and for a constant matrix applied to a field
+//! ([`crate::field::DMat`], `products_long`, inner dimensions up to 512).
 //!
 //! Each row of the first factor L (m x K) and each column of the second U (K x n) is scaled by a power of two, so that
 //! its largest entry lies in [2^(B-1), 2^B), and each of the P parts of each scaled entry is rounded to an integer:
@@ -32,8 +33,11 @@ use crate::simd::Simd;
 use crate::v8::{M8, V8};
 use std::sync::OnceLock;
 
-/// largest inner dimension: 32 (2^24)^2 = 2^53
+/// largest inner dimension of `products`: 32 (2^24)^2 = 2^53
 pub(crate) const KMAX: usize = 32;
+/// largest inner dimension of `products_long`, which reduces its sums after every KMAX terms: the moduli's product
+/// exceeds 2^4 K (2^B + P)^2 for K <= 512 in both formats (2^449.99 against 2^449 in quad-double)
+pub(crate) const KLONG: usize = 512;
 /// 1.5 2^52: x + RND - RND rounds x to the nearest integer (ties to even) for |x| <= 2^51
 const RND: f64 = 6_755_399_441_055_744.0;
 /// the largest T_ij / S_ij formed by residues
@@ -222,7 +226,7 @@ where
             x -= 2;
         }
         let bits: f64 = m.iter().map(|&v| (v as f64).log2()).sum();
-        let lk = (KMAX as f64).log2();
+        let lk = (KLONG as f64).log2();
         // |X| <= K (2^B + P)^2, and X / M below 2^-4 leaves the quotient estimate of `join` exact
         assert!(bits >= (2 * b) as f64 + lk + 4.0, "{bits}");
         // a residue's sum of ND digit products: digits at most P 2^(WI - 1), weights below 2^24
@@ -308,6 +312,11 @@ where
         (Q + 1) * kk * 8 + 24
     }
 
+    /// the length of the residues in an 8-row block's data, which lead it (`l_len`)
+    pub(crate) const fn lr_len(kk: usize) -> usize {
+        Q * kk * 8
+    }
+
     /// the length of a column's data (`residues_u`): its residues [k][h], the leading parts' magnitudes [h], then the
     /// scale-back factor, the largest and the sum of those magnitudes
     pub(crate) const fn u_len(kk: usize) -> usize {
@@ -318,7 +327,7 @@ where
     /// residues taken times c_k.
     #[inline(always)]
     pub(crate) fn residues_l<S: Simd>(kk: usize, x: impl Fn(usize) -> [V8<S>; P], out: &mut [f64]) {
-        debug_assert!(kk <= KMAX && out.len() >= Self::l_len(kk));
+        debug_assert!(kk <= KLONG && out.len() >= Self::l_len(kk));
         let (mut amax, mut asum) = (V8::<S>::zero(), V8::<S>::zero());
         for h in 0..kk {
             let a = x(h)[0].abs();
@@ -345,7 +354,7 @@ where
     /// multiple of 8).
     #[inline(always)]
     pub(crate) fn residues_u<S: Simd>(kk: usize, x: impl Fn(usize) -> [V8<S>; P], out: &mut [f64]) {
-        debug_assert!(kk <= KMAX && kk.is_multiple_of(8) && out.len() >= Self::u_len(kk));
+        debug_assert!(kk <= KLONG && kk.is_multiple_of(8) && out.len() >= Self::u_len(kk));
         for b in 0..kk / 8 {
             x(b)[0].abs().store(&mut out[Q * kk + 8 * b..Q * kk + 8 * b + 8]);
         }
@@ -378,6 +387,7 @@ where
         br: [&[f64]; W],
         drop_last: bool,
     ) -> ([[V8<S>; P]; W], [M8<S>; W]) {
+        debug_assert!(kk <= KMAX);
         let c = Self::crt();
         let mut y = [[V8::<S>::zero(); Q]; W];
         for k in 0..Q {
@@ -393,6 +403,82 @@ where
                 y[w][k] = reduce(acc[w], c.m[k], c.minv[k]);
             }
         }
+        Self::finish(kk, &ar[Q * kk * 8..], br, y, drop_last)
+    }
+
+    /// `products` for an inner dimension kk <= KLONG: each residue's sum is reduced modulo m_k after every KMAX terms
+    /// (a reduced sum, below 2^24, and KMAX products below (2^24 - 6)^2 stay below 2^53 - 2^25), so that kk <= KMAX
+    /// gives `products`' bits. The block's residues ar come in f32 (below 2^24 in magnitude, so exact), at half the
+    /// memory traffic, and the rest of its data in at. The moduli go G at a time (`sums`), so that their sums' chains
+    /// overlap; every sum is an exact integer, so the order of the terms within a stretch of KMAX does not change it.
+    #[inline(always)]
+    pub(crate) fn products_long<S: Simd, const W: usize>(
+        kk: usize,
+        ar: &[f32],
+        at: &[f64],
+        br: [&[f64]; W],
+        drop_last: bool,
+    ) -> ([[V8<S>; P]; W], [M8<S>; W]) {
+        debug_assert!(kk <= KLONG);
+        let mut y = [[V8::<S>::zero(); Q]; W];
+        // 4 to 6 lane vectors of sums at once: Q is a multiple of 6 in both formats
+        match W {
+            1 => Self::sums::<S, W, 6>(kk, ar, br, &mut y),
+            2 => Self::sums::<S, W, 3>(kk, ar, br, &mut y),
+            3 => Self::sums::<S, W, 2>(kk, ar, br, &mut y),
+            _ => Self::sums::<S, W, 1>(kk, ar, br, &mut y),
+        }
+        Self::finish(kk, at, br, y, drop_last)
+    }
+
+    /// the residues y[w][k] of `products_long`, the moduli G at a time
+    #[inline(always)]
+    fn sums<S: Simd, const W: usize, const G: usize>(kk: usize, ar: &[f32], br: [&[f64]; W], y: &mut [[V8<S>; Q]; W]) {
+        const { assert!(Q.is_multiple_of(G)) };
+        let c = Self::crt();
+        for k0 in (0..Q).step_by(G) {
+            // every stretch of KMAX terms as slices of its own length, so that the loop over them checks no bounds
+            let a: [&[[f32; 8]]; G] = std::array::from_fn(|g| &ar[(k0 + g) * kk * 8..].as_chunks::<8>().0[..kk]);
+            let b: [[&[f64]; W]; G] = std::array::from_fn(|g| br.map(|v| &v[(k0 + g) * kk..][..kk]));
+            let mut acc = [[V8::<S>::zero(); W]; G];
+            for h0 in (0..kk).step_by(KMAX) {
+                if h0 > 0 {
+                    for (g, ag) in acc.iter_mut().enumerate() {
+                        for v in ag.iter_mut() {
+                            *v = reduce(*v, c.m[k0 + g], c.minv[k0 + g]);
+                        }
+                    }
+                }
+                let n = KMAX.min(kk - h0);
+                let ac: [&[[f32; 8]]; G] = a.map(|v| &v[h0..h0 + n]);
+                let bc: [[&[f64]; W]; G] = b.map(|v| v.map(|u| &u[h0..h0 + n]));
+                for h in 0..n {
+                    for g in 0..G {
+                        let l = V8::load_f32(&ac[g][h]);
+                        for w in 0..W {
+                            acc[g][w] = madd(l, V8::splat(bc[g][w][h]), acc[g][w]);
+                        }
+                    }
+                }
+            }
+            for g in 0..G {
+                for w in 0..W {
+                    y[w][k0 + g] = reduce(acc[g][w], c.m[k0 + g], c.minv[k0 + g]);
+                }
+            }
+        }
+    }
+
+    /// The products from their residues y (`products`, `products_long`): S_ij, the flags and the CRT, from the
+    /// block's data past its residues at and the columns' br.
+    #[inline(always)]
+    fn finish<S: Simd, const W: usize>(
+        kk: usize,
+        at: &[f64],
+        br: [&[f64]; W],
+        mut y: [[V8<S>; Q]; W],
+        drop_last: bool,
+    ) -> ([[V8<S>; P]; W], [M8<S>; W]) {
         if drop_last {
             for yw in y.iter_mut() {
                 yw[Q - 1] = V8::zero();
@@ -400,18 +486,18 @@ where
         }
         // S_ij in f64, products then sums in order (not fused), as every backend forms them
         let mut sij = [V8::<S>::zero(); W];
-        let al = &ar[Q * kk * 8..(Q + 1) * kk * 8];
+        let al = &at[..kk * 8];
         for h in 0..kk {
             let l = V8::load(&al[h * 8..h * 8 + 8]);
             for w in 0..W {
                 sij[w] = sij[w].add(l.mul(V8::splat(br[w][Q * kk + h])));
             }
         }
-        let o = (Q + 1) * kk * 8;
+        let o = kk * 8;
         let (rs, rmax, rsum) = (
-            V8::load(&ar[o..o + 8]),
-            V8::load(&ar[o + 8..o + 16]),
-            V8::load(&ar[o + 16..o + 24]),
+            V8::load(&at[o..o + 8]),
+            V8::load(&at[o + 8..o + 16]),
+            V8::load(&at[o + 16..o + 24]),
         );
         let cu = |w: usize, i: usize| br[w][(Q + 1) * kk + i];
         let p = Self::join(&y, rs, std::array::from_fn(|w| cu(w, 0)));
