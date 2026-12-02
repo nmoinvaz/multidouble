@@ -196,8 +196,8 @@ def test_qd_logdet_resolves_what_dd_cannot(n, seed):
 @pytest.mark.parametrize("n", [12, 100])
 def test_logdet_needs_pivoting(n):
     """A random float64 matrix with its entry (0, 0) replaced by 1.37 2^-300: dd_logdet and qd_logdet agree with
-    mpmath (n = 100 takes the blocked double-double LU). Control: without pivoting ("no_pivot") the multipliers reach
-    2^300, and each either stops at an exactly zero pivot (ValueError) or misses the check."""
+    mpmath (n = 100 takes the blocked double-double and quad-double LUs). Control: without pivoting ("no_pivot") the
+    multipliers reach 2^300, and each either stops at an exactly zero pivot (ValueError) or misses the check."""
     rng = np.random.default_rng(200 + n)
     A = rng.standard_normal((n, n))
     A[0, 0] = 1.37 * 2.0**-300
@@ -268,8 +268,8 @@ def test_logdet_sign_follows_row_permutations(n):
     """Row permutations P of a random float64 matrix, odd and even (a transposition, a 3-cycle, a cyclic shift and
     random ones): partial pivoting picks the same pivots in another order, so ln|det PA| and the pivot range are those
     of A bit for bit, and the sign of det PA is parity(P) times that of det A, in both precisions (n = 100 takes the
-    blocked double-double LU). The sign of A itself is mpmath's. Control: with the sign's flips for the interchanges
-    dropped ("no_swap_sign") the check fails for every odd P."""
+    blocked double-double and quad-double LUs). The sign of A itself is mpmath's. Control: with the sign's flips for
+    the interchanges dropped ("no_swap_sign") the check fails for every odd P."""
     rng = np.random.default_rng(300 + n)
     A = rng.standard_normal((n, n))
     ref = mp_logdet([A])

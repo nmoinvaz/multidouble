@@ -541,7 +541,7 @@ fn staircase_rejects_bad_partitions() {
 // quad-double LU
 // ---------------------------------------------------------------------------------------------------------------
 
-use multidouble::linalg::{QDLu, QdLuControl};
+use multidouble::linalg::{QDLu, QdLuControl, QD_BLOCKED_MIN};
 use multidouble::qd::QdAcc;
 
 fn rand_qd(r: &mut Rng) -> QD {
@@ -634,6 +634,76 @@ fn control_qd_lu_update_in_dd_is_caught() {
     assert!(e > 1e-40, "{e:e}");
 }
 
+/// Control: the blocked path's trailing products with a residue dropped from the CRT leave the solve with no correct
+/// digit past double-double, which the same check rejects.
+#[test]
+fn control_qd_lu_dropped_modulus_is_caught() {
+    let e = qd_solve_errors(QD_BLOCKED_MIN, 126, false, QdLuControl::DropModulus);
+    println!("QDLu with a residue dropped: worst relative error {e:.1e}");
+    assert!(e > 1e-40, "{e:e}");
+}
+
+/// The worst componentwise backward error max_i |b - A x|_i / (|A| |x| + |b|)_i (Oettli and Prager) of the solve of
+/// A = D1 R D2, R as `matrix_qd` and D1, D2 diagonal with entries 2^e, e uniform in -s..=s. L21's rows and U12's
+/// columns then mix parts of widely different scales, where the Ozaki product's normwise error, 2^-216 max |l| sum |u|,
+/// can exceed 2^-206 sum |l u| by up to about 2^(2 s / 5).
+fn qd_scaled_backward_error(n: usize, s: i32, seed: u64, ctl: QdLuControl) -> f64 {
+    let mut r = Rng(seed);
+    let ld = ld_for(n);
+    let pow2 = |r: &mut Rng| 2f64.powi((r.next_u64() % (2 * s as u64 + 1)) as i32 - s);
+    let d1: Vec<f64> = (0..n).map(|_| pow2(&mut r)).collect();
+    let d2: Vec<f64> = (0..n).map(|_| pow2(&mut r)).collect();
+    let (_, mut c) = matrix_qd(n, &mut r);
+    for j in 0..n {
+        for i in 0..n {
+            let v = entry(&c, j * ld + i).mul_pwr2(d1[i] * d2[j]);
+            for q in 0..4 {
+                c[q][j * ld + i] = v.x[q];
+            }
+        }
+    }
+    let x: Vec<QD> = (0..n).map(|j| rand_qd(&mut r).mul_pwr2(1.0 / d2[j])).collect();
+    let b = apply_qd(n, ld, &c, &x, false);
+    let mut y = b.clone();
+    QDLu::factor_control(n, ld, c.clone(), false, ctl)
+        .unwrap()
+        .solve(&mut y);
+    let ay = apply_qd(n, ld, &c, &y, false);
+    (0..n)
+        .map(|i| {
+            let den = (0..n).map(|j| (c[0][j * ld + i] * y[j].x[0]).abs()).sum::<f64>() + b[i].x[0].abs();
+            let num = (ay[i] - b[i]).to_f64().abs();
+            // f64::max would pass over a NaN ratio
+            assert!(
+                num.is_finite() && den.is_finite() && den > 0.0,
+                "row {i}: {num:e} / {den:e}"
+            );
+            num / den
+        })
+        .fold(0.0, f64::max)
+}
+
+/// On the blocked path the entries whose Ozaki product could lose bits take the quad-double updates, so badly scaled
+/// systems keep the componentwise backward error of getf2 (201 to 206 bits at 2^+-200, n = 96); the check allows
+/// 2^-198. At 2^+-20 about half the trailing entries are flagged and the rest take the Ozaki product; at 2^+-200 all.
+#[test]
+fn qd_lu_badly_scaled_is_componentwise_stable() {
+    for (s, seed) in [(20, 127), (200, 128)] {
+        let e = qd_scaled_backward_error(96, s, seed, QdLuControl::None);
+        println!("QDLu, rows and columns scaled by 2^+-{s}: componentwise backward error {e:.1e}");
+        assert!(e < 2f64.powi(-198), "s = {s}: {e:e}");
+    }
+}
+
+/// Control: the blocked path with the Ozaki products kept on the flagged entries fails the same check at 2^+-200. (At
+/// 2^+-20 it loses only about 2 bits, which no bound with a margin separates.)
+#[test]
+fn control_qd_lu_without_fallback_is_caught() {
+    let e = qd_scaled_backward_error(96, 200, 128, QdLuControl::NoFallback);
+    println!("QDLu without the quad-double fallback: componentwise backward error {e:.1e}");
+    assert!(e > 2f64.powi(-198), "{e:e}");
+}
+
 #[test]
 fn qd_lu_parallel_is_bitwise_serial() {
     let mut r = Rng(62);
@@ -701,40 +771,45 @@ fn qd_lu_solves_what_dd_cannot() {
     assert!(ed > 1e-3, "double-double: {ed:e}");
 }
 
-/// a block-bidiagonal matrix (8 x 8 blocks, zero elsewhere): the skipped zero updates leave the solve exact to
-/// quad-double, and an exactly zero column is reported as singular
+/// a block-bidiagonal matrix (8 x 8 blocks, zero elsewhere), n = 48 (getf2) and 96 (blocked): the skipped zero updates
+/// leave the solve exact to quad-double, and an exactly zero column, in the first panel or the last, is reported as
+/// singular
 #[test]
 fn qd_lu_sparse_and_singular() {
     let mut r = Rng(64);
-    let n = 48;
-    let ld = ld_for(n);
-    let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
-    for j in 0..n {
-        for i in 0..n {
-            let (bi, bj) = (i / 8, j / 8);
-            if bi == bj || bi == bj + 1 {
-                let mut v = rand_qd(&mut r);
-                if i == j {
-                    v = v + QD::from_f64(4.0);
-                }
-                for q in 0..4 {
-                    c[q][j * ld + i] = v.x[q];
+    for n in [48, 96] {
+        let ld = ld_for(n);
+        let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for j in 0..n {
+            for i in 0..n {
+                let (bi, bj) = (i / 8, j / 8);
+                if bi == bj || bi == bj + 1 {
+                    let mut v = rand_qd(&mut r);
+                    if i == j {
+                        v = v + QD::from_f64(4.0);
+                    }
+                    for q in 0..4 {
+                        c[q][j * ld + i] = v.x[q];
+                    }
                 }
             }
         }
-    }
-    let x: Vec<QD> = (0..n).map(|_| rand_qd(&mut r)).collect();
-    let mut b = apply_qd(n, ld, &c, &x, false);
-    QDLu::factor(n, ld, c.clone(), true).unwrap().solve(&mut b);
-    let e = max_rel_err_qd(&b, &x);
-    println!("block-bidiagonal QDLu: worst relative error {e:.1e}");
-    assert!(e < 1e-58, "{e:e}");
-    for q in 0..4 {
-        for i in 0..n {
-            c[q][5 * ld + i] = 0.0;
+        let x: Vec<QD> = (0..n).map(|_| rand_qd(&mut r)).collect();
+        let mut b = apply_qd(n, ld, &c, &x, false);
+        QDLu::factor(n, ld, c.clone(), true).unwrap().solve(&mut b);
+        let e = max_rel_err_qd(&b, &x);
+        println!("block-bidiagonal QDLu, n = {n}: worst relative error {e:.1e}");
+        assert!(e < 1e-58, "n = {n}: {e:e}");
+        for z in [5, n - 5] {
+            let mut cz = c.clone();
+            for q in 0..4 {
+                for i in 0..n {
+                    cz[q][z * ld + i] = 0.0;
+                }
+            }
+            assert!(QDLu::factor(n, ld, cz, false).is_err(), "n = {n}, column {z}");
         }
     }
-    assert!(QDLu::factor(n, ld, c, false).is_err());
 }
 
 /// part q of entry (i, j) of the pinned system's matrix, or of entry i of b when j is None: small integers over powers

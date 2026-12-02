@@ -2458,6 +2458,9 @@ fn join(x: &mut [DD], h: &[f64], l: &[f64]) {
 // Dense quad-double LU
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Quad-double LU: matrices at least this large take `QDLu::factor_blocked`.
+pub const QD_BLOCKED_MIN: usize = 64;
+
 /// Deliberate breakage of `QDLu::factor_control`, for the controls of its accuracy tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QdLuControl {
@@ -2466,11 +2469,17 @@ pub enum QdLuControl {
     UpdateDd,
     /// no row interchanges: the pivot of every column is its diagonal entry
     NoPivot,
+    /// the blocked path's trailing products with the CRT's last residue zeroed
+    DropModulus,
+    /// the blocked path's trailing products kept on the entries flagged for the quad-double updates
+    NoFallback,
 }
 
-/// Dense quad-double LU with partial pivoting (LAPACK getf2 order, as `DDLu::factor_unblocked`), column-major with
-/// the leading dimension a multiple of 8 and each entry's four parts in four arrays, so that the multipliers and the
-/// trailing update run on 8-row `QV` lanes; the trailing columns are updated in parallel (rayon) for large matrices.
+/// Dense quad-double LU with partial pivoting, column-major with the leading dimension a multiple of 8 and each entry's
+/// four parts in four arrays, so that the multipliers and the updates run on 8-row `QV` lanes; the trailing columns are
+/// updated in parallel (rayon) for large matrices. Orders below `QD_BLOCKED_MIN` take LAPACK's getf2 order (as
+/// `DDLu::factor_unblocked`), larger ones the blocked order (`QDLu::factor_blocked`), whose trailing products are
+/// formed by Ozaki scheme II in f64.
 /// For systems whose condition number nears 2^104, where a double-double solve has no correct digit: a solve's error
 /// is about cond(A) 2^-209 (backward stability of partial pivoting; Higham, Accuracy and Stability of Numerical
 /// Algorithms, 2nd ed., SIAM 2002, ch. 9). An update with an exactly zero multiplier block (8 rows) or an exactly zero
@@ -2527,13 +2536,24 @@ fn qd_axpy_rows<S: Simd>(b: [&mut [f64]; 4], l: [&[f64]; 4], lo: usize, hi: usiz
 
 impl QDLu {
     /// Factor the n x n matrix given column-major with leading dimension ld (ld % 8 == 0, padding rows zero), part q
-    /// of entry (i, j) at c[q][j * ld + i]. par: update the trailing columns in parallel (rayon's current pool).
+    /// of entry (i, j) at c[q][j * ld + i]. par: update the trailing columns in parallel (rayon's current pool). Orders
+    /// from `QD_BLOCKED_MIN` up take `factor_blocked`, smaller ones `factor_unblocked`.
     pub fn factor(n: usize, ld: usize, c: [Vec<f64>; 4], par: bool) -> Result<QDLu, String> {
         Self::factor_control(n, ld, c, par, QdLuControl::None)
     }
 
-    /// `factor` with a control (`QdLuControl`; None is `factor`)
+    /// `factor` with a control (`QdLuControl`; None is `factor`), on the same path
     pub fn factor_control(n: usize, ld: usize, c: [Vec<f64>; 4], par: bool, ctl: QdLuControl) -> Result<QDLu, String> {
+        if n >= QD_BLOCKED_MIN {
+            simd::dispatch(FactorQdBlocked { n, ld, c, par, ctl })
+        } else {
+            simd::dispatch(FactorQd { n, ld, c, par, ctl })
+        }
+    }
+
+    /// LAPACK getf2 order: for each column k, pivot, scale, and update all trailing columns (in parallel if par).
+    pub fn factor_unblocked(n: usize, ld: usize, c: [Vec<f64>; 4], par: bool) -> Result<QDLu, String> {
+        let ctl = QdLuControl::None;
         simd::dispatch(FactorQd { n, ld, c, par, ctl })
     }
 
@@ -2638,6 +2658,270 @@ impl QDLu {
                             qd_axpy_rows::<S>([a0, a1, a2, a3], ml, k + 1, n, nt, ctl);
                         }
                     }
+                }
+                Ok(QDLu { n, ld, c, perm })
+            },
+        )
+    }
+
+    /// Blocked LU with partial pivoting (LAPACK getrf's right-looking order), panels of 32 columns:
+    ///  1. the panel is factored as in getf2 (pivot search, row swaps across the matrix, updates of the later panel
+    ///     columns);
+    ///  2. every column right of the panel gets the panel's updates on the panel's rows, k = j0, j0 + 1, ... in order
+    ///     (a unit-lower triangular solve, U12);
+    ///  3. the rows below take the trailing product L21 U12 at once, by Ozaki scheme II in f64 (`crate::ozaki`): each
+    ///     row of L21 and column of U12 scaled by a power of two to integers below 2^218 (each part rounded), their
+    ///     product formed exactly from residues modulo 18 primes, rounded to quad-double and subtracted.
+    ///
+    /// An entry of the product errs by at most 2^-216 T_ij, T_ij = max_h |l_ih| sum_h |u_hj| + max_h |u_hj| sum_h
+    /// |l_ih|, plus a quad-double rounding: a normwise bound, which keeps the partitioned LU backward stable (Demmel
+    /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's 32 updates in
+    /// quad-double err by about 32 2^-209 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij (rows or
+    /// columns whose parts differ widely in scale, where the normwise bound would lose bits against getf2), the entry
+    /// takes the panel's updates in quad-double in order instead, so every entry errs by at most about 2^-206 S_ij.
+    /// Every backend gives the same bits. Steps 2 and 3 run in parallel over chunks of 8 columns when par. Updates
+    /// that cannot change a value are skipped, as in `factor`: zero multipliers, zero pivot-row entries, 8-row blocks
+    /// of L21 and columns of U12 that are exactly zero.
+    pub fn factor_blocked(n: usize, ld: usize, c: [Vec<f64>; 4], par: bool) -> Result<QDLu, String> {
+        let ctl = QdLuControl::None;
+        simd::dispatch(FactorQdBlocked { n, ld, c, par, ctl })
+    }
+
+    fn factor_blocked_on<S: Simd>(
+        n: usize,
+        ld: usize,
+        mut c: [Vec<f64>; 4],
+        par: bool,
+        ctl: QdLuControl,
+    ) -> Result<QDLu, String> {
+        use crate::ozaki::{l_len, products, residues_l, residues_u, u_len};
+        const QNB: usize = crate::ozaki::KMAX;
+        const QCW: usize = 8;
+        S::vectorize(
+            #[inline(always)]
+            move || {
+                assert!(ld.is_multiple_of(8) && ld >= n && c.iter().all(|p| p.len() >= ld * n));
+                let mut perm = vec![0usize; n];
+                let mut m: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0f64; ld]);
+                let mut j0 = 0;
+                while j0 < n {
+                    let jb = QNB.min(n - j0);
+                    let je = j0 + jb;
+                    // 1. the panel, as getf2 on its columns
+                    for k in j0..je {
+                        let ck = k * ld;
+                        let (p, best) = choose_pivot::<S>(&c[0][ck..ck + ld], k, n, ctl == QdLuControl::NoPivot);
+                        if best == 0.0 || !best.is_finite() {
+                            return Err(format!("singular or non-finite pivot at column {k} ({best})"));
+                        }
+                        perm[k] = p;
+                        if p != k {
+                            for j in 0..n {
+                                for part in c.iter_mut() {
+                                    part.swap(j * ld + k, j * ld + p);
+                                }
+                            }
+                        }
+                        let piv = QV::<S>::splat(QD {
+                            x: std::array::from_fn(|q| c[q][ck + k]),
+                        });
+                        let mut i = 8 * ((k + 1) / 8);
+                        while i < n {
+                            let x = load_qv::<S>([&c[0], &c[1], &c[2], &c[3]], ck + i);
+                            let y = sel_qv(rows_in::<S>(i, k + 1, n), x / piv, x);
+                            let [c0, c1, c2, c3] = &mut c;
+                            let o = ck + i;
+                            y.store(
+                                &mut c0[o..o + 8],
+                                &mut c1[o..o + 8],
+                                &mut c2[o..o + 8],
+                                &mut c3[o..o + 8],
+                            );
+                            i += 8;
+                        }
+                        if k + 1 == n {
+                            break;
+                        }
+                        let r0 = 8 * ((k + 1) / 8);
+                        for q in 0..4 {
+                            for i in r0..ld {
+                                m[q][i] = if i > k && i < n { c[q][ck + i] } else { 0.0 };
+                            }
+                        }
+                        let ml = [&m[0][..], &m[1][..], &m[2][..], &m[3][..]];
+                        for j in k + 1..je {
+                            let o = j * ld;
+                            if c[0][o + k] == 0.0 {
+                                continue;
+                            }
+                            let nt = -QD {
+                                x: std::array::from_fn(|q| c[q][o + k]),
+                            };
+                            let [c0, c1, c2, c3] = &mut c;
+                            let r = o..o + ld;
+                            qd_axpy_rows::<S>(
+                                [&mut c0[r.clone()], &mut c1[r.clone()], &mut c2[r.clone()], &mut c3[r]],
+                                ml,
+                                k + 1,
+                                n,
+                                nt,
+                                ctl,
+                            );
+                        }
+                    }
+                    if je == n {
+                        break;
+                    }
+                    // 2. the residues of L21 (rows je..n of the panel's columns) by 8-row blocks, those with a nonzero
+                    //    multiplier
+                    let nrb = (n - je).div_ceil(8);
+                    let kq = l_len(jb);
+                    let mut ar = vec![0.0f64; nrb * kq];
+                    let mut live: Vec<usize> = Vec::with_capacity(nrb);
+                    for rb in 0..nrb {
+                        let i0 = je + 8 * rb;
+                        if (j0..je).all(|h| c[0][h * ld + i0..h * ld + i0 + 8].iter().all(|&v| v == 0.0)) {
+                            continue;
+                        }
+                        let x = |h: usize| -> [V8<S>; 4] {
+                            let o = (j0 + h) * ld + i0;
+                            std::array::from_fn(|q| V8::load(&c[q][o..o + 8]))
+                        };
+                        residues_l::<S>(jb, x, &mut ar[rb * kq..(rb + 1) * kq]);
+                        live.push(rb);
+                    }
+                    // 3. per column right of the panel: the triangular solve on rows j0..je, U12's residues, and the
+                    //    trailing product on rows je..n
+                    let [c0, c1, c2, c3] = &mut c;
+                    let (l0, r0s) = c0.split_at_mut(je * ld);
+                    let (l1, r1s) = c1.split_at_mut(je * ld);
+                    let (l2, r2s) = c2.split_at_mut(je * ld);
+                    let (l3, r3s) = c3.split_at_mut(je * ld);
+                    let pan: [&[f64]; 4] = [&l0[j0 * ld..], &l1[j0 * ld..], &l2[j0 * ld..], &l3[j0 * ld..]];
+                    let (ar, live) = (&ar[..], &live[..]);
+                    let drop = ctl == QdLuControl::DropModulus;
+                    let task = |(((a0, a1), a2), a3): Cols4| {
+                        S::vectorize(
+                            #[inline(always)]
+                            || {
+                                let w = a0.len() / ld;
+                                let qk = u_len(jb);
+                                let mut br = vec![0.0f64; w * qk];
+                                let mut cols: Vec<usize> = Vec::with_capacity(w);
+                                for j in 0..w {
+                                    let r = j * ld..(j + 1) * ld;
+                                    let (b0, b1, b2, b3) =
+                                        (&mut a0[r.clone()], &mut a1[r.clone()], &mut a2[r.clone()], &mut a3[r]);
+                                    for k in j0..je {
+                                        if b0[k] == 0.0 {
+                                            continue;
+                                        }
+                                        let nt = -QD {
+                                            x: [b0[k], b1[k], b2[k], b3[k]],
+                                        };
+                                        let o = (k - j0) * ld;
+                                        let lk: [&[f64]; 4] = std::array::from_fn(|q| &pan[q][o..o + ld]);
+                                        qd_axpy_rows::<S>(
+                                            [&mut *b0, &mut *b1, &mut *b2, &mut *b3],
+                                            lk,
+                                            k + 1,
+                                            je,
+                                            nt,
+                                            ctl,
+                                        );
+                                    }
+                                    if b0[j0..je].iter().all(|&v| v == 0.0) {
+                                        continue;
+                                    }
+                                    let bq: [&[f64]; 4] = [&*b0, &*b1, &*b2, &*b3];
+                                    let x = |b: usize| -> [V8<S>; 4] {
+                                        std::array::from_fn(|q| V8::load(&bq[q][j0 + 8 * b..j0 + 8 * b + 8]))
+                                    };
+                                    residues_u::<S>(jb, x, &mut br[j * qk..(j + 1) * qk]);
+                                    cols.push(j);
+                                }
+                                // a - p, or on the flagged lanes the panel's updates in quad-double in order, as getf2
+                                let mut apply = |j: usize, i0: usize, p: QV<S>, flag: M8<S>, mask: M8<S>| {
+                                    let o = j * ld + i0;
+                                    let a = load_qv::<S>([&a0[..], &a1[..], &a2[..], &a3[..]], o);
+                                    let mut r = a - p;
+                                    if ctl == QdLuControl::UpdateDd {
+                                        r = QV::from_dv(r.to_dv());
+                                    }
+                                    if flag.bits() != 0 && ctl != QdLuControl::NoFallback {
+                                        let mut v = a;
+                                        for h in 0..jb {
+                                            let t = QD {
+                                                x: [
+                                                    a0[j * ld + j0 + h],
+                                                    a1[j * ld + j0 + h],
+                                                    a2[j * ld + j0 + h],
+                                                    a3[j * ld + j0 + h],
+                                                ],
+                                            };
+                                            if t.x[0] == 0.0 {
+                                                continue;
+                                            }
+                                            let lo = h * ld + i0;
+                                            v = v + load_qv::<S>(pan, lo) * QV::splat(-t);
+                                            if ctl == QdLuControl::UpdateDd {
+                                                v = QV::from_dv(v.to_dv());
+                                            }
+                                        }
+                                        r = sel_qv(flag, v, r);
+                                    }
+                                    sel_qv(mask, r, a).store(
+                                        &mut a0[o..o + 8],
+                                        &mut a1[o..o + 8],
+                                        &mut a2[o..o + 8],
+                                        &mut a3[o..o + 8],
+                                    );
+                                };
+                                for &rb in live {
+                                    let i0 = je + 8 * rb;
+                                    let mask = rows_in::<S>(i0, je, n);
+                                    let arb = &ar[rb * kq..(rb + 1) * kq];
+                                    let (groups, rest) = cols.as_chunks::<4>();
+                                    for js in groups {
+                                        let (p, f) = products::<S, 4>(
+                                            jb,
+                                            arb,
+                                            std::array::from_fn(|t| &br[js[t] * qk..(js[t] + 1) * qk]),
+                                            drop,
+                                        );
+                                        for (t, &j) in js.iter().enumerate() {
+                                            apply(j, i0, p[t], f[t], mask);
+                                        }
+                                    }
+                                    for &j in rest {
+                                        let ([p], [f]) = products::<S, 1>(jb, arb, [&br[j * qk..(j + 1) * qk]], drop);
+                                        apply(j, i0, p, f, mask);
+                                    }
+                                }
+                            },
+                        )
+                    };
+                    let ncols = n - je;
+                    let (r0s, r1s, r2s, r3s) = (
+                        &mut r0s[..ncols * ld],
+                        &mut r1s[..ncols * ld],
+                        &mut r2s[..ncols * ld],
+                        &mut r3s[..ncols * ld],
+                    );
+                    if par && ncols * (ld - j0) > 4096 {
+                        r0s.par_chunks_mut(QCW * ld)
+                            .zip(r1s.par_chunks_mut(QCW * ld))
+                            .zip(r2s.par_chunks_mut(QCW * ld))
+                            .zip(r3s.par_chunks_mut(QCW * ld))
+                            .for_each(task);
+                    } else {
+                        r0s.chunks_mut(QCW * ld)
+                            .zip(r1s.chunks_mut(QCW * ld))
+                            .zip(r2s.chunks_mut(QCW * ld))
+                            .zip(r3s.chunks_mut(QCW * ld))
+                            .for_each(task);
+                    }
+                    j0 = je;
                 }
                 Ok(QDLu { n, ld, c, perm })
             },
@@ -2768,6 +3052,22 @@ impl Kernel for FactorQd {
     #[inline(always)]
     fn run<S: Simd>(self) -> Self::Output {
         QDLu::factor_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
+    }
+}
+
+struct FactorQdBlocked {
+    n: usize,
+    ld: usize,
+    c: [Vec<f64>; 4],
+    par: bool,
+    ctl: QdLuControl,
+}
+
+impl Kernel for FactorQdBlocked {
+    type Output = Result<QDLu, String>;
+    #[inline(always)]
+    fn run<S: Simd>(self) -> Self::Output {
+        QDLu::factor_blocked_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
     }
 }
 
