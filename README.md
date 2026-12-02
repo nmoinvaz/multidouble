@@ -113,6 +113,11 @@ Apple M5 and in 31% on an Intel Core i7-7700, with errors of the same size:
 
 ![Time to factor a quad-double matrix by getf2 and by the blocked order with Ozaki II trailing products against n, on ARM64 and x86-64](docs/qd-lu.svg)
 
+`ODLu` is blocked the same way from n = 40, from residues modulo 36 primes. Its updates cost more than `QDLu`'s, so
+the exact products save more: at n = 512 it factors in 17% of getf2's time on both machines, with the same errors:
+
+![Time to factor an octo-double matrix by getf2 and by the blocked order with Ozaki II trailing products against n, on ARM64 and x86-64](docs/od-lu.svg)
+
 ### Series products
 
 | Type | What it is |
@@ -368,7 +373,8 @@ cargo run --release --example lane_speedups > docs/lane-speedups.jsonl   # the e
 cargo run --release --example precision_costs > docs/precision-costs.jsonl   # add, multiply, divide, scalar against lanes
 cargo run --release --example hilbert > docs/hilbert.jsonl                   # Hilbert solves in each precision
 cargo run --release --example derivatives > docs/derivatives.jsonl           # central differences against dual numbers
-cargo run --release --example qd_lu_speedups > docs/qd-lu-aarch64.jsonl      # the quad-double LU, getf2 against blocked (qd-lu-x86_64.jsonl on x86-64)
+cargo run --release --example lu_speedups > docs/qd-lu-aarch64.jsonl         # the quad-double LU, getf2 against blocked (qd-lu-x86_64.jsonl on x86-64)
+cargo run --release --example lu_speedups -- od > docs/od-lu-aarch64.jsonl   # the octo-double LU, likewise
 ```
 
 Each precision costs more than the one below it:
