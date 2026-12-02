@@ -1,0 +1,10 @@
+{"isa": "avx2", "arch": "x86_64", "runs": 7, "version": "6.4.0", "date": "2026-12-02", "machine": "Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz, Linux"}
+{"n": 32, "getf2_ms": 0.2744, "blocked_ms": 0.2709, "getf2_err": 6.65e-64, "blocked_err": 6.65e-64}
+{"n": 48, "getf2_ms": 0.8278, "blocked_ms": 0.8002, "getf2_err": 3.78e-64, "blocked_err": 3.78e-64}
+{"n": 64, "getf2_ms": 1.8889, "blocked_ms": 1.5698, "getf2_err": 4.62e-64, "blocked_err": 4.62e-64}
+{"n": 96, "getf2_ms": 5.9324, "blocked_ms": 3.9726, "getf2_err": 6.72e-64, "blocked_err": 6.36e-64}
+{"n": 128, "getf2_ms": 13.4683, "blocked_ms": 7.9293, "getf2_err": 1.82e-63, "blocked_err": 1.78e-63}
+{"n": 192, "getf2_ms": 44.8731, "blocked_ms": 20.6489, "getf2_err": 3.11e-63, "blocked_err": 3.07e-63}
+{"n": 256, "getf2_ms": 104.0075, "blocked_ms": 42.4501, "getf2_err": 3.67e-63, "blocked_err": 3.48e-63}
+{"n": 384, "getf2_ms": 347.4358, "blocked_ms": 119.6326, "getf2_err": 4.64e-63, "blocked_err": 4.71e-63}
+{"n": 512, "getf2_ms": 828.0992, "blocked_ms": 257.5929, "getf2_err": 8.01e-63, "blocked_err": 7.98e-63}
