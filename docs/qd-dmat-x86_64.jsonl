@@ -1,0 +1,13 @@
+{"format": "qd", "isa": "avx2", "arch": "x86_64", "runs": 7, "version": "6.4.0", "date": "2026-12-02", "machine": "Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz, Linux"}
+{"m": 8, "cols": 1, "ordered_us": 0.962, "residues_us": 1.421, "diff_log2": -213.9, "differ": 7}
+{"m": 8, "cols": 8, "ordered_us": 8.827, "residues_us": 10.256, "diff_log2": -211.6, "differ": 55}
+{"m": 16, "cols": 1, "ordered_us": 2.923, "residues_us": 3.503, "diff_log2": -215.0, "differ": 15}
+{"m": 16, "cols": 8, "ordered_us": 27.56, "residues_us": 23.666, "diff_log2": -211.8, "differ": 122}
+{"m": 32, "cols": 1, "ordered_us": 10.831, "residues_us": 9.084, "diff_log2": -211.8, "differ": 32}
+{"m": 32, "cols": 8, "ordered_us": 103.815, "residues_us": 55.191, "diff_log2": -211.3, "differ": 252}
+{"m": 80, "cols": 1, "ordered_us": 59.698, "residues_us": 36.829, "diff_log2": -210.5, "differ": 78}
+{"m": 80, "cols": 8, "ordered_us": 592.104, "residues_us": 257.553, "diff_log2": -210.4, "differ": 627}
+{"m": 160, "cols": 1, "ordered_us": 242.069, "residues_us": 287.474, "diff_log2": -209.2, "differ": 160}
+{"m": 160, "cols": 8, "ordered_us": 2510.076, "residues_us": 1467.321, "diff_log2": -208.9, "differ": 1272}
+{"m": 320, "cols": 1, "ordered_us": 1473.476, "residues_us": 1956.682, "diff_log2": -209.1, "differ": 320}
+{"m": 320, "cols": 8, "ordered_us": 8857.009, "residues_us": 5893.456, "diff_log2": -208.3, "differ": 2540}

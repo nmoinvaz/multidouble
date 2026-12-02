@@ -1,0 +1,13 @@
+{"format": "qd", "isa": "neon", "arch": "aarch64", "runs": 7, "version": "6.4.0", "date": "2026-12-02", "machine": "Apple M5, macOS"}
+{"m": 8, "cols": 1, "ordered_us": 1.361, "residues_us": 1.377, "diff_log2": -213.9, "differ": 7, "apply_residues": false}
+{"m": 8, "cols": 8, "ordered_us": 13.287, "residues_us": 9.919, "diff_log2": -211.6, "differ": 55, "apply_residues": false}
+{"m": 16, "cols": 1, "ordered_us": 5.273, "residues_us": 3.131, "diff_log2": -215.0, "differ": 15, "apply_residues": false}
+{"m": 16, "cols": 8, "ordered_us": 48.258, "residues_us": 21.993, "diff_log2": -211.8, "differ": 122, "apply_residues": false}
+{"m": 32, "cols": 1, "ordered_us": 18.738, "residues_us": 8.034, "diff_log2": -211.8, "differ": 32, "apply_residues": true}
+{"m": 32, "cols": 8, "ordered_us": 169.985, "residues_us": 53.825, "diff_log2": -211.3, "differ": 252, "apply_residues": true}
+{"m": 80, "cols": 1, "ordered_us": 110.869, "residues_us": 34.310, "diff_log2": -210.5, "differ": 78, "apply_residues": true}
+{"m": 80, "cols": 8, "ordered_us": 952.337, "residues_us": 200.798, "diff_log2": -210.4, "differ": 627, "apply_residues": true}
+{"m": 160, "cols": 1, "ordered_us": 419.207, "residues_us": 115.131, "diff_log2": -209.2, "differ": 160, "apply_residues": false}
+{"m": 160, "cols": 8, "ordered_us": 3977.039, "residues_us": 628.664, "diff_log2": -208.9, "differ": 1272, "apply_residues": false}
+{"m": 320, "cols": 1, "ordered_us": 1515.699, "residues_us": 396.882, "diff_log2": -209.1, "differ": 320, "apply_residues": false}
+{"m": 320, "cols": 8, "ordered_us": 15267.167, "residues_us": 1809.500, "diff_log2": -208.3, "differ": 2540, "apply_residues": false}

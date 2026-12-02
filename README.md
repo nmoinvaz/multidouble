@@ -103,7 +103,7 @@ differences at their best step lose about a third of the digits:
 |---|---|
 | `field::Fl<T, B>` | 8 B values of a lane type as B lane vectors: the arithmetic of power-series methods, for every lane type |
 | `field::cs`, `field::cs_range`, `field::cs_w`, `field::horner` | Cauchy products and Horner evaluation, also in place, one lane vector or one coefficient at a time, and on threads, all with the same bits |
-| `field::DMat` | a constant double-double matrix applied to a field |
+| `field::DMat` | a constant double-double matrix applied to a field, on the quad- and octo-double lanes exactly from residues by Ozaki scheme II |
 | `field::FieldSolve` | solves with a `DDLu`, refined in the lane type, and a jet's system order by order |
 | `field::TangentTail` | ends a series once its tangent terms have stayed small for a run of orders |
 | `linalg::DDLu` | dense LU with partial pivoting in double-double, blocked in `f64`: solves, transpose solves, solves refined to quad-double, Gram matrices, and the sign and ln\|det\| |
@@ -127,6 +127,17 @@ Apple M5 and in 31% on an Intel Core i7-7700, with errors of the same size:
 the exact products save more: at n = 512 it factors in 17% of getf2's time on both machines, with the same errors:
 
 ![Time to factor an octo-double matrix by getf2 and by the blocked order with Ozaki II trailing products against n, on ARM64 and x86-64](docs/od-lu.svg)
+
+`DMat::apply` forms its quad- and octo-double products the same way: each column of the field exactly from residues
+of the matrix, formed on first use and kept as `f32`, and of the column. Entries where that product could lose bits
+against the ordered sums (`DMat::apply_dd`) take those sums. Octo-double takes the residues at every order up to 512
+and quad-double from M = 32 to 128. Above 128 one quad-double column's residues outgrow the cache, and on an Intel Core
+i7-7700 shared with another job they took longer than the ordered sums. At M = 80 one quad-double column takes 31% of
+the ordered sums' time on an Apple M5 and 62% on the i7-7700, and one octo-double column 15% and 20%:
+
+![Time to apply the spectral derivative matrix to a quad-double field by the ordered sums and by residues against M, on ARM64 and x86-64](docs/qd-dmat.svg)
+
+![Time to apply the spectral derivative matrix to an octo-double field by the ordered sums and by residues against M, on ARM64 and x86-64](docs/od-dmat.svg)
 
 ### Series products
 
@@ -385,6 +396,8 @@ cargo run --release --example hilbert > docs/hilbert.jsonl                   # H
 cargo run --release --example derivatives > docs/derivatives.jsonl           # central differences against dual numbers
 cargo run --release --example lu_speedups > docs/qd-lu-aarch64.jsonl         # the quad-double LU, getf2 against blocked (qd-lu-x86_64.jsonl on x86-64)
 cargo run --release --example lu_speedups -- od > docs/od-lu-aarch64.jsonl   # the octo-double LU, likewise
+cargo run --release --example dmat_speedups > docs/qd-dmat-aarch64.jsonl     # D f in quad-double, ordered sums against residues (qd-dmat-x86_64.jsonl on x86-64)
+cargo run --release --example dmat_speedups -- od > docs/od-dmat-aarch64.jsonl   # D f in octo-double, likewise
 ```
 
 Each precision costs more than the one below it:
