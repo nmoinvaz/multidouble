@@ -28,6 +28,8 @@ pub trait Simd: Copy + Send + Sync + Debug + 'static + sealed::Sealed {
     fn splat(x: f64) -> Self::R;
     fn zero() -> Self::R;
     fn load(s: &[f64]) -> Self::R;
+    /// 8 f32 widened to f64, which is exact
+    fn load_f32(s: &[f32; 8]) -> Self::R;
     fn store(a: Self::R, s: &mut [f64]);
     fn add(a: Self::R, b: Self::R) -> Self::R;
     fn sub(a: Self::R, b: Self::R) -> Self::R;

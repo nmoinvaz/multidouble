@@ -43,6 +43,11 @@ mod avx512 {
             assert!(s.len() >= 8);
             unsafe { V8(_mm512_loadu_pd(s.as_ptr())) }
         }
+        /// 8 f32 widened to f64 (exact)
+        #[inline(always)]
+        pub fn load_f32(s: &[f32; 8]) -> Self {
+            unsafe { V8(_mm512_cvtps_pd(_mm256_loadu_ps(s.as_ptr()))) }
+        }
         #[inline(always)]
         pub fn store(self, s: &mut [f64]) {
             assert!(s.len() >= 8);
@@ -277,6 +282,17 @@ mod avx2 {
         pub fn load(s: &[f64]) -> Self {
             assert!(s.len() >= 8);
             unsafe { V8([_mm256_loadu_pd(s.as_ptr()), _mm256_loadu_pd(s.as_ptr().add(4))]) }
+        }
+        /// 8 f32 widened to f64 (exact)
+        #[inline(always)]
+        pub fn load_f32(s: &[f32; 8]) -> Self {
+            let p = s.as_ptr();
+            unsafe {
+                V8([
+                    _mm256_cvtps_pd(_mm_loadu_ps(p)),
+                    _mm256_cvtps_pd(_mm_loadu_ps(p.add(4))),
+                ])
+            }
         }
         #[inline(always)]
         pub fn store(self, s: &mut [f64]) {
@@ -518,6 +534,20 @@ mod sse2 {
                 ])
             }
         }
+        /// 8 f32 widened to f64 (exact)
+        #[inline(always)]
+        pub fn load_f32(s: &[f32; 8]) -> Self {
+            let p = s.as_ptr();
+            unsafe {
+                let (a, b) = (_mm_loadu_ps(p), _mm_loadu_ps(p.add(4)));
+                V8([
+                    _mm_cvtps_pd(a),
+                    _mm_cvtps_pd(_mm_movehl_ps(a, a)),
+                    _mm_cvtps_pd(b),
+                    _mm_cvtps_pd(_mm_movehl_ps(b, b)),
+                ])
+            }
+        }
         #[inline(always)]
         pub fn store(self, s: &mut [f64]) {
             assert!(s.len() >= 8);
@@ -742,6 +772,11 @@ mod portable {
             r.copy_from_slice(&s[..8]);
             V8(r)
         }
+        /// 8 f32 widened to f64 (exact)
+        #[inline(always)]
+        pub fn load_f32(s: &[f32; 8]) -> Self {
+            V8(s.map(f64::from))
+        }
         #[inline(always)]
         pub fn store(self, s: &mut [f64]) {
             s[..8].copy_from_slice(&self.0);
@@ -906,6 +941,10 @@ macro_rules! simd {
             #[inline(always)]
             fn load(s: &[f64]) -> $m::V8 {
                 $m::V8::load(s)
+            }
+            #[inline(always)]
+            fn load_f32(s: &[f32; 8]) -> $m::V8 {
+                $m::V8::load_f32(s)
             }
             #[inline(always)]
             fn store(a: $m::V8, s: &mut [f64]) {
@@ -1177,6 +1216,11 @@ impl<S: Simd> V8<S> {
     pub fn load(s: &[f64]) -> Self {
         V8(S::load(s))
     }
+    /// 8 f32 widened to f64 (exact)
+    #[inline(always)]
+    pub fn load_f32(s: &[f32; 8]) -> Self {
+        V8(S::load_f32(s))
+    }
     #[inline(always)]
     pub fn store(self, s: &mut [f64]) {
         S::store(self.0, s)
@@ -1336,6 +1380,8 @@ mod neon_model {
     #[derive(Clone, Copy, Debug)]
     pub struct float64x2_t(pub [f64; 2]);
     #[derive(Clone, Copy, Debug)]
+    pub struct float32x2_t(pub [f32; 2]);
+    #[derive(Clone, Copy, Debug)]
     pub struct uint64x2_t(pub [u64; 2]);
 
     fn f1(a: float64x2_t, f: impl Fn(f64) -> f64) -> float64x2_t {
@@ -1362,6 +1408,12 @@ mod neon_model {
     }
     pub unsafe fn vld1q_f64(p: *const f64) -> float64x2_t {
         unsafe { float64x2_t([*p, *p.add(1)]) }
+    }
+    pub unsafe fn vld1_f32(p: *const f32) -> float32x2_t {
+        unsafe { float32x2_t([*p, *p.add(1)]) }
+    }
+    pub fn vcvt_f64_f32(a: float32x2_t) -> float64x2_t {
+        float64x2_t(a.0.map(f64::from))
     }
     pub unsafe fn vst1q_f64(p: *mut f64, a: float64x2_t) {
         unsafe {
@@ -1608,7 +1660,9 @@ mod neon_check {
             let c: [f64; 8] = std::array::from_fn(|_| next());
             let (va, vb, vc) = (V8::load(&a), V8::load(&b), V8::load(&c));
             let mut out = [0.0; 8];
-            let checks: [(V8, &dyn Fn(usize) -> f64); 12] = [
+            let af = a.map(|x| x as f32);
+            let checks: [(V8, &dyn Fn(usize) -> f64); 13] = [
+                (V8::load_f32(&af), &|j| f64::from(af[j])),
                 (va.add(vb), &|j| a[j] + b[j]),
                 (va.sub(vb), &|j| a[j] - b[j]),
                 (va.mul(vb), &|j| a[j] * b[j]),

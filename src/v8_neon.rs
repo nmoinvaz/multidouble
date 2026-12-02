@@ -43,6 +43,19 @@ impl V8 {
         let p = s.as_ptr();
         unsafe { V8([vld1q_f64(p), vld1q_f64(p.add(2)), vld1q_f64(p.add(4)), vld1q_f64(p.add(6))]) }
     }
+    /// 8 f32 widened to f64 (exact)
+    #[inline(always)]
+    pub fn load_f32(s: &[f32; 8]) -> Self {
+        let p = s.as_ptr();
+        unsafe {
+            V8([
+                vcvt_f64_f32(vld1_f32(p)),
+                vcvt_f64_f32(vld1_f32(p.add(2))),
+                vcvt_f64_f32(vld1_f32(p.add(4))),
+                vcvt_f64_f32(vld1_f32(p.add(6))),
+            ])
+        }
+    }
     #[inline(always)]
     pub fn store(self, s: &mut [f64]) {
         assert!(s.len() >= 8);
