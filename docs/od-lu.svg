@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="492" viewBox="0 0 960 492" font-family="system-ui, sans-serif">
+<style>@media (prefers-color-scheme: dark){[fill="#fcfcfb"]{fill:#201f1d}[stroke="#fcfcfb"]{stroke:#201f1d}[fill="#0b0b0b"]{fill:#e8e6e3}[stroke="#0b0b0b"]{stroke:#e8e6e3}[fill="#52514e"]{fill:#a8a49d}[stroke="#52514e"]{stroke:#a8a49d}[fill="#e7e6e2"]{fill:#343230}[stroke="#e7e6e2"]{stroke:#343230}[fill="#c98500"]{fill:#d69a2d}[stroke="#c98500"]{stroke:#d69a2d}[fill="#eb6834"]{fill:#dd5c26}[stroke="#eb6834"]{stroke:#dd5c26}[fill="#eda100"]{fill:#c08800}[stroke="#eda100"]{stroke:#c08800}[fill="#e87ba4"]{fill:#d1678f}[stroke="#e87ba4"]{stroke:#d1678f}[fill="#4a3aa7"]{fill:#7263cf}[stroke="#4a3aa7"]{stroke:#7263cf}[fill="#a6339a"]{fill:#c257b5}[stroke="#a6339a"]{stroke:#c257b5}[fill="#7a7668"]{fill:#948e82}[stroke="#7a7668"]{stroke:#948e82}}</style>
+<rect width="960" height="492" fill="#fcfcfb"/>
+<text x="16.0" y="24.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="normal">The octo-double LU: getf2 against the blocked order with Ozaki II trailing products</text>
+<text x="16.0" y="40.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">time to factor a random well-conditioned n x n matrix on one thread, least thread CPU time of 7 factorizations each; lower is faster</text>
+<text x="944.0" y="62.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal">getf2</text>
+<circle cx="902.1" cy="58" r="4.5" fill="#7a7668"/>
+<text x="886.1" y="62.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal">blocked, Ozaki II</text>
+<circle cx="767.6" cy="58" r="4.5" fill="#2a78d6"/>
+<text x="84.0" y="90.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">ARM64: Apple M5, NEON</text>
+<line x1="142.0" y1="104.0" x2="142.0" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="142.0" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="220.6" y1="104.0" x2="220.6" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="220.6" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="299.3" y1="104.0" x2="299.3" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="299.3" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="403.3" y1="104.0" x2="403.3" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="403.3" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">500</text>
+<line x1="84.0" y1="404.0" x2="424.0" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="408.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1</text>
+<line x1="84.0" y1="381.4" x2="424.0" y2="381.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="385.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2</text>
+<line x1="84.0" y1="351.6" x2="424.0" y2="351.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="355.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5</text>
+<line x1="84.0" y1="329.0" x2="424.0" y2="329.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="333.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="84.0" y1="306.4" x2="424.0" y2="306.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="310.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">20</text>
+<line x1="84.0" y1="276.6" x2="424.0" y2="276.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="280.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="84.0" y1="254.0" x2="424.0" y2="254.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="258.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="84.0" y1="231.4" x2="424.0" y2="231.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="235.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="84.0" y1="201.6" x2="424.0" y2="201.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="205.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">500</text>
+<line x1="84.0" y1="179.0" x2="424.0" y2="179.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="183.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1000</text>
+<line x1="84.0" y1="156.4" x2="424.0" y2="156.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="160.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2000</text>
+<line x1="84.0" y1="126.6" x2="424.0" y2="126.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="130.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5000</text>
+<line x1="84.0" y1="104.0" x2="424.0" y2="104.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="108.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">10000</text>
+<line x1="84.0" y1="404.0" x2="424.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<line x1="84.0" y1="104.0" x2="84.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<text x="254.0" y="438.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="normal">matrix size n (log scale)</text>
+<text x="34.1" y="254.0" font-size="12" fill="#0b0b0b" text-anchor="middle" transform="rotate(-90 34.1 254.0)">time to factor (ms, log scale)</text>
+<path d="M91.3 383.0 L116.7 364.3 L137.3 351.0 L170.0 325.2 L216.0 295.7 L248.7 274.9 L294.7 248.6 L327.3 226.6 L373.3 197.0 L406.0 176.8" fill="none" stroke="#2a78d6" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="M91.3 383.1 L116.7 362.9 L137.3 346.2 L170.0 314.6 L216.0 276.4 L248.7 248.9 L294.7 213.2 L327.3 183.4 L373.3 145.6 L406.0 119.0" fill="none" stroke="#7a7668" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<g><circle cx="88.3" cy="383.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 32: 1.906 ms</title></g>
+<g><circle cx="113.7" cy="364.3" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 40: 3.386 ms</title></g>
+<g><circle cx="134.3" cy="351.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 48: 5.083 ms</title></g>
+<g><circle cx="170.0" cy="325.2" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 64: 11.236 ms</title></g>
+<g><circle cx="216.0" cy="295.7" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 96: 27.763 ms</title></g>
+<g><circle cx="248.7" cy="274.9" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 128: 52.611 ms</title></g>
+<g><circle cx="294.7" cy="248.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 192: 117.887 ms</title></g>
+<g><circle cx="327.3" cy="226.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 256: 231.900 ms</title></g>
+<g><circle cx="373.3" cy="197.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 384: 575.554 ms</title></g>
+<g><circle cx="406.0" cy="176.8" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 512: 1068.713 ms</title></g>
+<g><circle cx="94.3" cy="383.1" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 32: 1.902 ms</title></g>
+<g><circle cx="119.7" cy="362.9" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 40: 3.534 ms</title></g>
+<g><circle cx="140.3" cy="346.2" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 48: 5.896 ms</title></g>
+<g><circle cx="170.0" cy="314.6" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 64: 15.545 ms</title></g>
+<g><circle cx="216.0" cy="276.4" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 96: 50.271 ms</title></g>
+<g><circle cx="248.7" cy="248.9" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 128: 116.799 ms</title></g>
+<g><circle cx="294.7" cy="213.2" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 192: 350.165 ms</title></g>
+<g><circle cx="327.3" cy="183.4" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 256: 872.436 ms</title></g>
+<g><circle cx="373.3" cy="145.6" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 384: 2785.763 ms</title></g>
+<g><circle cx="406.0" cy="119.0" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 512: 6306.265 ms</title></g>
+<g opacity="0.35"><line x1="442.0" y1="134.0" x2="442.0" y2="190.0" stroke="#52514e" stroke-width="2"/><polygon points="442.0,196.0 438.0,187.0 446.0,187.0" fill="#52514e"/><text x="442.0" y="158.0" font-size="11" fill="#52514e" text-anchor="middle" transform="rotate(90.0 442.0 165.0)">faster</text></g>
+<circle cx="113.7" cy="364.3" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="114.5" y1="354.3" x2="127.7" y2="194.3" stroke="#0b0b0b" stroke-width="1"/>
+<text x="131.7" y="198.3" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">blocked from here: −4.2%</text>
+<circle cx="406.0" cy="176.8" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="405.6" y1="186.8" x2="400.0" y2="326.8" stroke="#0b0b0b" stroke-width="1"/>
+<text x="396.0" y="330.8" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">n = 512: −83.1%</text>
+<text x="560.0" y="90.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">x86-64: Intel Core i7-7700, AVX2</text>
+<line x1="618.0" y1="104.0" x2="618.0" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="618.0" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="696.6" y1="104.0" x2="696.6" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="696.6" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="775.3" y1="104.0" x2="775.3" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="775.3" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="879.3" y1="104.0" x2="879.3" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="879.3" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">500</text>
+<line x1="560.0" y1="404.0" x2="900.0" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="408.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1</text>
+<line x1="560.0" y1="381.4" x2="900.0" y2="381.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="385.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2</text>
+<line x1="560.0" y1="351.6" x2="900.0" y2="351.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="355.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5</text>
+<line x1="560.0" y1="329.0" x2="900.0" y2="329.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="333.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="560.0" y1="306.4" x2="900.0" y2="306.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="310.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">20</text>
+<line x1="560.0" y1="276.6" x2="900.0" y2="276.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="280.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="560.0" y1="254.0" x2="900.0" y2="254.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="258.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="560.0" y1="231.4" x2="900.0" y2="231.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="235.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="560.0" y1="201.6" x2="900.0" y2="201.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="205.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">500</text>
+<line x1="560.0" y1="179.0" x2="900.0" y2="179.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="183.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1000</text>
+<line x1="560.0" y1="156.4" x2="900.0" y2="156.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="160.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2000</text>
+<line x1="560.0" y1="126.6" x2="900.0" y2="126.6" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="130.6" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5000</text>
+<line x1="560.0" y1="104.0" x2="900.0" y2="104.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="108.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">10000</text>
+<line x1="560.0" y1="404.0" x2="900.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<line x1="560.0" y1="104.0" x2="560.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<text x="730.0" y="438.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="normal">matrix size n (log scale)</text>
+<text x="510.1" y="254.0" font-size="12" fill="#0b0b0b" text-anchor="middle" transform="rotate(-90 510.1 254.0)">time to factor (ms, log scale)</text>
+<path d="M567.3 387.6 L592.7 369.9 L613.3 357.0 L646.0 334.7 L692.0 305.3 L724.7 284.7 L770.7 255.3 L803.3 233.9 L849.3 203.6 L882.0 181.3" fill="none" stroke="#2a78d6" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="M567.3 387.5 L592.7 367.8 L613.3 351.9 L646.0 324.2 L692.0 286.0 L724.7 258.5 L770.7 219.4 L803.3 191.6 L849.3 152.2 L882.0 124.2" fill="none" stroke="#7a7668" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<g><circle cx="564.3" cy="387.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 32: 1.657 ms</title></g>
+<g><circle cx="589.7" cy="369.9" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 40: 2.848 ms</title></g>
+<g><circle cx="610.3" cy="357.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 48: 4.238 ms</title></g>
+<g><circle cx="646.0" cy="334.7" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 64: 8.400 ms</title></g>
+<g><circle cx="692.0" cy="305.3" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 96: 20.686 ms</title></g>
+<g><circle cx="724.7" cy="284.7" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 128: 39.005 ms</title></g>
+<g><circle cx="770.7" cy="255.3" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 192: 96.075 ms</title></g>
+<g><circle cx="803.3" cy="233.9" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 256: 185.630 ms</title></g>
+<g><circle cx="849.3" cy="203.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 384: 469.384 ms</title></g>
+<g><circle cx="882.0" cy="181.3" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>blocked, Ozaki II, n = 512: 931.886 ms</title></g>
+<g><circle cx="570.3" cy="387.5" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 32: 1.660 ms</title></g>
+<g><circle cx="595.7" cy="367.8" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 40: 3.035 ms</title></g>
+<g><circle cx="616.3" cy="351.9" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 48: 4.951 ms</title></g>
+<g><circle cx="646.0" cy="324.2" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 64: 11.586 ms</title></g>
+<g><circle cx="692.0" cy="286.0" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 96: 37.441 ms</title></g>
+<g><circle cx="724.7" cy="258.5" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 128: 87.155 ms</title></g>
+<g><circle cx="770.7" cy="219.4" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 192: 289.475 ms</title></g>
+<g><circle cx="803.3" cy="191.6" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 256: 678.642 ms</title></g>
+<g><circle cx="849.3" cy="152.2" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 384: 2275.228 ms</title></g>
+<g><circle cx="882.0" cy="124.2" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>getf2, n = 512: 5370.853 ms</title></g>
+<g opacity="0.35"><line x1="918.0" y1="134.0" x2="918.0" y2="190.0" stroke="#52514e" stroke-width="2"/><polygon points="918.0,196.0 914.0,187.0 922.0,187.0" fill="#52514e"/><text x="918.0" y="158.0" font-size="11" fill="#52514e" text-anchor="middle" transform="rotate(90.0 918.0 165.0)">faster</text></g>
+<circle cx="589.7" cy="369.9" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="590.5" y1="359.9" x2="603.7" y2="199.9" stroke="#0b0b0b" stroke-width="1"/>
+<text x="607.7" y="203.9" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">blocked from here: −6.2%</text>
+<circle cx="882.0" cy="181.3" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="881.6" y1="191.3" x2="876.0" y2="331.3" stroke="#0b0b0b" stroke-width="1"/>
+<text x="872.0" y="335.3" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">n = 512: −82.6%</text>
+<text x="16.0" y="480.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">multidouble 6.4.0 of 2026-12-02  ·  examples/lu_speedups.rs  ·  Apple M5, macOS; Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz, Linux</text>
+<text x="16.0" y="464.0" font-size="10" fill="#c98500" text-anchor="start" font-weight="normal">⚠</text>
+<text x="30.0" y="464.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">the M5 ran beside other jobs (load average about 6 to 9); its times are high, its ratios held across runs</text>
+<a href="https://github.com/nmoinvaz/multidouble"><text x="944" y="480" font-size="10" fill="#52514e" text-anchor="end" text-decoration="underline">github.com/nmoinvaz/multidouble</text></a>
+</svg>
