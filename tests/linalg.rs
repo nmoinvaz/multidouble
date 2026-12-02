@@ -704,6 +704,37 @@ fn control_qd_lu_without_fallback_is_caught() {
     assert!(e > 2f64.powi(-198), "{e:e}");
 }
 
+/// An update that cancels to exactly zero takes getf2's order. A is the identity but for row and column 32, so that
+/// entry (32, 32) is a - l u: l = (1/2, 1/2, 2^-230) and u = (1, -1, 1) with a = 0, whose Ozaki product is exactly 0
+/// (scaled to 2^218, 2^-230 rounds to zero), and l = (1/2, 2^-230) and u = (1, 1) with a = 1/2, whose product rounds to
+/// a. getf2's pivot there is -2^-230 in both. Control: without the fallback the blocked path finds a zero pivot.
+#[test]
+fn qd_lu_cancelled_update_takes_getf2s_order() {
+    let n = QD_BLOCKED_MIN;
+    let tiny = 2f64.powi(-230);
+    for (l, u, a) in [
+        (&[0.5, 0.5, tiny][..], &[1.0, -1.0, 1.0][..], 0.0),
+        (&[0.5, tiny][..], &[1.0, 1.0][..], 0.5),
+    ] {
+        let ld = ld_for(n);
+        let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for k in 0..n {
+            c[0][k * ld + k] = 1.0;
+        }
+        for (h, (&lh, &uh)) in l.iter().zip(u).enumerate() {
+            c[0][h * ld + 32] = lh; // A(32, h)
+            c[0][32 * ld + h] = uh; // A(h, 32)
+        }
+        c[0][32 * ld + 32] = a;
+        let blocked = QDLu::factor_blocked(n, ld, c.clone(), false).unwrap();
+        let getf2 = QDLu::factor_unblocked(n, ld, c.clone(), false).unwrap();
+        assert_eq!(getf2.at(32, 32).x[0], -tiny);
+        assert_eq!(blocked.at(32, 32).x, getf2.at(32, 32).x);
+        let kept = QDLu::factor_control(n, ld, c, false, QdLuControl::NoFallback);
+        assert!(kept.is_err(), "{:?}", kept.map(|lu| lu.at(32, 32).x));
+    }
+}
+
 #[test]
 fn qd_lu_parallel_is_bitwise_serial() {
     let mut r = Rng(62);
