@@ -1147,7 +1147,7 @@ fn psolve_case<const N: usize>(r: &mut Rng, h: &mut u64) -> bool {
 
 /// The octo-double jet solve with psolve's coupling is the loop written out bit for bit, on `OJet<N>` with 0, 4 and 5
 /// refinement steps, N = 2, 5 and 8, so that a caller's loop can be replaced by it without a change in its results.
-/// The outputs' bits are pinned (the hash recorded with the first implementation; every backend gives these bits).
+/// The outputs' bits are pinned (the hash recorded with D's products by residues; every backend gives these bits).
 /// Control: the coupling reassociated, r - (omega_j D x + kappa_j x), changes the bits.
 #[test]
 fn jet_solve_is_the_psolve_loop_bitwise() {
@@ -1160,7 +1160,7 @@ fn jet_solve_is_the_psolve_loop_bitwise() {
             moved |= psolve_case::<5>(&mut r, &mut h);
             moved |= psolve_case::<8>(&mut r, &mut h);
         }
-        let want: u64 = 0x61e7_7eff_6938_303a;
+        let want: u64 = 0xaf7c_0550_2f93_8b96;
         assert!(h == want, "pinned: {h:#018x}, want {want:#018x}");
         assert!(moved, "control: a reassociated coupling gives the same bits");
     })

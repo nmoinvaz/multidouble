@@ -232,8 +232,9 @@ fn greedy8(d: &Dy) -> OD {
     OD { x }
 }
 
-/// D f for octo-double lanes: each row's sum of |D_ij f_j| bounds the error by 2^-418 (about 2^-431 seen), and the
-/// product is the scalar accumulator over the columns in order, bit for bit. Control: D transposed misses the bound.
+/// D f for octo-double lanes: each row's sum of |D_ij f_j| bounds the error by 2^-418 (about 2^-431 seen), both for
+/// the product by residues (`DMat::apply`) and for the ordered sums (`DMat::apply_dd`), which are the scalar
+/// accumulator over the columns in order, bit for bit. Control: D transposed misses the bound.
 #[test]
 fn matrix_product_in_octo_double() {
     let mut r = Rng(83);
@@ -241,19 +242,22 @@ fn matrix_product_in_octo_double() {
     let d = dmat(&a);
     let x: Vec<OD> = (0..M).map(|_| od_s(&mut r, 1.0)).collect();
     let y = ovalues(&d.apply(&ofield(&x)));
+    let yo = ovalues(&d.apply_dd(&ofield(&x)));
     let (want, mag) = exact_matvec(&a, &x);
     let at: Vec<DD> = (0..M * M).map(|k| a[(k % M) * M + k / M]).collect();
     let yt = ovalues(&dmat(&at).apply(&ofield(&x)));
     let mut worst_t = 0f64;
     for i in 0..M {
-        let e = y[i].exact().sub(&want[i]).abs().ratio(&mag[i]);
-        assert!(e <= OD::EPS, "row {i}: {e:e}");
+        for v in [y[i], yo[i]] {
+            let e = v.exact().sub(&want[i]).abs().ratio(&mag[i]);
+            assert!(e <= OD::EPS, "row {i}: {e:e}");
+        }
         worst_t = worst_t.max(yt[i].exact().sub(&want[i]).abs().ratio(&mag[i]));
         let mut s = OdAcc::zero();
         for j in 0..M {
             s = s.add_prod(x[j], OD::from_dd(a[i * M + j]));
         }
-        assert!(same(s.finish(), y[i]), "row {i}: not the scalar accumulator");
+        assert!(same(s.finish(), yo[i]), "row {i}: not the scalar accumulator");
     }
     assert!(worst_t > 1e-10, "control: the transposed product passes ({worst_t:e})");
     let _ = ODotAcc::zero();

@@ -15,7 +15,8 @@
 //! lane vectors on separate threads (`cs_at_par`, `cs_range_at_par`, `cs_w_at_par`, when `cs_at_splits`, which weighs
 //! a product by its precision's cost), bitwise the same, and several independent order-k sums at once, every lane
 //! vector of each its own task (`sums_at_par`, `SumAt`). A matrix product is `MatLane::dmat_apply`: the double-double
-//! columns through the accumulator by default, the columns' f64 copy for the f64 lanes.
+//! columns through the accumulator by default, the columns' f64 copy for the f64 lanes, and on the quad- and
+//! octo-double lanes each column exactly from residues of the matrix (formed once) and of the field (Ozaki scheme II).
 use crate::dd::DD;
 use crate::dual::{mutate, Counted, Dc, Dtn, Du, Dun, Fu, Fun, Lane, Ou, Oun, Qu, Qun, Tangents, F8};
 use crate::dv::{DDotAcc, DV};
@@ -23,12 +24,14 @@ use crate::jet::{Jet, OJet, QJet};
 use crate::linalg::DDLu;
 use crate::od::OD;
 use crate::ov::OV;
+use crate::ozaki::{Od, Qd, KLONG};
 use crate::qd::QD;
 use crate::qv::QV;
 use crate::simd::Simd;
-use crate::v8::V8;
+use crate::v8::{M8, V8};
 use rayon::prelude::*;
 use std::ops::{Add, Div, Mul, Neg, Sub};
+use std::sync::OnceLock;
 
 /// 8 B values of the lane type T as B lane vectors: value j is lane j % 8 of vector j / 8.
 #[derive(Clone, Copy, Debug)]
@@ -1188,12 +1191,36 @@ impl<T: Tangents, const B: usize> Fl<T, B> {
 }
 
 /// A constant (8 B) x (8 B) double-double matrix stored by columns (column j as a field over the rows), with a copy
-/// of the columns' hi parts for the f64 lanes.
+/// of the columns' hi parts for the f64 lanes, and the residues its quad- and octo-double products take
+/// (`MatLane`), formed from the columns on first use and kept: change the columns only by forming a new matrix.
 #[derive(Clone)]
 pub struct DMat<S: Simd, const B: usize> {
+    /// column j as a field over the rows; not to be changed once formed, as the products by residues cache D's data
     pub cols: Vec<Fl<DV<S>, B>>,
     /// `cols64[j][b] = cols[j].0[b].hi`
     pub cols64: Vec<[V8<S>; B]>,
+    /// the data of the 8-row blocks for the products by residues (`Wide::FMT`: quad-double, octo-double)
+    wide: [OnceLock<WideData>; 2],
+}
+
+/// D's data for the products by residues in one format, per 8-row block: its residues in f32 (exact, below 2^24 in
+/// magnitude) and the rest of `crate::ozaki::Fmt::residues_l`'s data
+#[derive(Clone)]
+struct WideData {
+    r: Vec<f32>,
+    t: Vec<f64>,
+}
+
+/// Deliberate breakage of `DMat::apply_control` on the quad- and octo-double lanes, for the controls of its tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DMatControl {
+    None,
+    /// the products by residues at every order 8 B <= 512, whatever their speed against the ordered sums
+    Residues,
+    /// the products by residues with the CRT's last residue zeroed
+    DropModulus,
+    /// the products by residues kept on the entries flagged for the ordered sums
+    NoFallback,
 }
 
 impl<S: Simd, const B: usize> DMat<S, B> {
@@ -1207,7 +1234,11 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             cols.push(Fl::<DV<S>, B>::load(&ch, &cl));
         }
         let cols64 = cols.iter().map(|c| c.0.map(|v| v.hi)).collect();
-        DMat { cols, cols64 }
+        DMat {
+            cols,
+            cols64,
+            wide: Default::default(),
+        }
     }
 
     /// D f in the lane type's precision (`MatLane::dmat_apply`)
@@ -1215,6 +1246,11 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn apply<T: MatLane<S = S>>(&self, f: &Fl<T, B>) -> Fl<T, B> {
         T::dmat_apply(self, f)
+    }
+
+    /// `apply` with a control (`DMatControl`; None is `apply`) on the quad- and octo-double lanes, `apply` on others
+    pub fn apply_control<T: MatLane<S = S>>(&self, f: &Fl<T, B>, ctl: DMatControl) -> Fl<T, B> {
+        T::dmat_apply_control(self, f, ctl)
     }
 
     /// Lane vector b of `apply`, bitwise (`MatLane::dmat_apply_lane`), so that a caller can form the B lane vectors
@@ -1259,17 +1295,297 @@ impl<S: Simd, const B: usize> DMat<S, B> {
         }
         Fl(out)
     }
+
+    /// whether the lanes of columns C take the products by residues: at the orders where they are faster than the
+    /// ordered sums (`Wide::MIN_M` to `Wide::MAX_M`, within the CRT's reach `KLONG`), or at every order within the
+    /// CRT's reach under `DMatControl::Residues`
+    fn by_residues<C: Wide>(ctl: DMatControl) -> bool {
+        let (lo, hi) = if ctl == DMatControl::None {
+            (C::MIN_M, C::MAX_M)
+        } else {
+            (8, KLONG)
+        };
+        (lo..=hi).contains(&(8 * B))
+    }
+
+    /// the data of the 8-row blocks of D for columns C (`Wide::residues_d`), formed on first use
+    fn wide_data<C: Wide<S = S>>(&self) -> &WideData {
+        self.wide[C::FMT].get_or_init(|| {
+            let (n, nr) = (C::l_len(8 * B), C::lr_len(8 * B));
+            let mut d = WideData {
+                r: Vec::with_capacity(B * nr),
+                t: Vec::with_capacity(B * (n - nr)),
+            };
+            let mut o = vec![0.0; n];
+            S::vectorize(
+                #[inline(always)]
+                || {
+                    for rb in 0..B {
+                        C::residues_d(self, rb, &mut o);
+                        d.r.extend(o[..nr].iter().map(|&x| {
+                            // NaN from a non-finite entry of D, whose row is flagged in `products`
+                            debug_assert!(x.is_nan() || f64::from(x as f32) == x);
+                            x as f32
+                        }));
+                        d.t.extend_from_slice(&o[nr..]);
+                    }
+                },
+            );
+            d
+        })
+    }
+
+    /// D f on a lane of quad- or octo-double columns (`WideLane`): by residues where `by_residues`, D's data cached;
+    /// else `apply_dd`
+    fn apply_wide<T: WideLane<S = S>>(&self, f: &Fl<T, B>, ctl: DMatControl) -> Fl<T, B> {
+        if !Self::by_residues::<T::C>(ctl) {
+            return self.apply_dd(f);
+        }
+        let mut out = [T::zero(); B];
+        self.wide_into(f, 0, ctl, &mut out);
+        Fl(out)
+    }
+
+    /// lane vector b of `apply_wide`, bitwise
+    fn apply_wide_lane<T: WideLane<S = S>>(&self, b: usize, f: &Fl<T, B>) -> T {
+        if !Self::by_residues::<T::C>(DMatControl::None) {
+            return self.apply_dd_lane(b, f);
+        }
+        let mut out = [T::zero()];
+        self.wide_into(f, b, DMatControl::None, &mut out);
+        out[0]
+    }
+
+    /// The lane vectors b0, b0 + 1, ... of D f by residues into out: each column w of f (`WideLane::col`) scaled and
+    /// reduced once over all 8 B entries, then each 8-row block's products with up to four columns at once
+    /// (`Wide::products`). The entries flagged there take the ordered sums of their column (`apply_dd_lane` on C),
+    /// so a column's product does not depend on the lane's other columns.
+    fn wide_into<T: WideLane<S = S>>(&self, f: &Fl<T, B>, b0: usize, ctl: DMatControl, out: &mut [T]) {
+        let m = 8 * B;
+        let (qr, qt, qu) = (T::C::lr_len(m), T::C::l_len(m) - T::C::lr_len(m), T::C::u_len(m));
+        let d = self.wide_data::<T::C>();
+        S::vectorize(
+            #[inline(always)]
+            || {
+                let mut br = vec![0.0; T::NC * qu];
+                for (w, o) in br.chunks_exact_mut(qu).enumerate() {
+                    T::C::residues_f(m, |jb| f.0[jb].col(w), o);
+                }
+                for (i, o) in out.iter_mut().enumerate() {
+                    let rb = b0 + i;
+                    let a = (&d.r[rb * qr..(rb + 1) * qr], &d.t[rb * qt..(rb + 1) * qt]);
+                    let col = |w: usize| &br[w * qu..(w + 1) * qu];
+                    let mut w0 = 0;
+                    while w0 < T::NC {
+                        let g = (T::NC - w0).min(4);
+                        match g {
+                            1 => self.wide_group::<T, 1>(f, rb, w0, a, [col(w0)], ctl, o),
+                            2 => self.wide_group::<T, 2>(f, rb, w0, a, std::array::from_fn(|w| col(w0 + w)), ctl, o),
+                            3 => self.wide_group::<T, 3>(f, rb, w0, a, std::array::from_fn(|w| col(w0 + w)), ctl, o),
+                            _ => self.wide_group::<T, 4>(f, rb, w0, a, std::array::from_fn(|w| col(w0 + w)), ctl, o),
+                        }
+                        w0 += g;
+                    }
+                }
+            },
+        )
+    }
+
+    /// the columns w0 .. w0 + W of lane vector rb by residues into o, the flagged entries by the ordered sums
+    #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
+    fn wide_group<T: WideLane<S = S>, const W: usize>(
+        &self,
+        f: &Fl<T, B>,
+        rb: usize,
+        w0: usize,
+        a: (&[f32], &[f64]),
+        br: [&[f64]; W],
+        ctl: DMatControl,
+        o: &mut T,
+    ) {
+        let (p, flag) = T::C::products::<W>(8 * B, a.0, a.1, br, ctl == DMatControl::DropModulus);
+        for w in 0..W {
+            let mut x = p[w];
+            if flag[w].bits() != 0 && ctl != DMatControl::NoFallback {
+                let fw = Fl::<T::C, B>(std::array::from_fn(|jb| f.0[jb].col(w0 + w)));
+                x = T::C::sel(flag[w], self.apply_dd_lane(rb, &fw), x);
+            }
+            o.set_col(w0 + w, x);
+        }
+    }
+}
+
+/// A quad- or octo-double lane vector (`QV`, `OV`), the type of a column of D's products by residues: Ozaki scheme II
+/// in f64 (`crate::ozaki`), D's rows (the first factor, entries hi + lo) and f's columns (the second) each scaled by a
+/// power of two to integers below 2^218 in quad-double and 2^439 in octo-double, their product formed exactly from
+/// residues modulo 18 and 36 primes and rounded to the format. An entry errs by at most 2^-216 and 2^-437 T_i, T_i =
+/// max_j |d_ij| sum_j |f_j| + max_j |f_j| sum_j |d_ij|, plus the rounding to the format (up to 2^-212 and 2^-424
+/// S_i, S_i = sum_j |d_ij f_j|). Where T_i exceeds 2^10 S_i, or the product is exactly zero with S_i > 0 (every term
+/// lost to cancellation or to the scaling), the entry takes the ordered sums instead (`DMat::apply_dd_lane`), so every
+/// entry errs by at most about 2^-205.8 S_i and 2^-423.7 S_i, as the ordered sums do (about 2^-209 and 2^-418 S_i).
+/// The bounds hold while the parts stay normal: where S_i falls below about 2^-860 in quad-double and 2^-650 in
+/// octo-double, an entry may also err by the subnormal spacing 2^-1074 of its last parts, as any expansion in f64
+/// parts does. Every backend gives the same bits.
+pub(crate) trait Wide: MatLane {
+    /// the index of D's data for this format in `DMat::wide`
+    const FMT: usize;
+    /// the smallest order 8 B whose products by residues are faster than the ordered sums
+    const MIN_M: usize;
+    /// the largest such order, at most `KLONG`
+    const MAX_M: usize;
+    /// the length of the data of an 8-row block of D over kk columns (`crate::ozaki::Fmt::l_len`)
+    fn l_len(kk: usize) -> usize;
+    /// the length of its residues, which lead it (`crate::ozaki::Fmt::lr_len`)
+    fn lr_len(kk: usize) -> usize;
+    /// the length of the data of a column of kk entries (`crate::ozaki::Fmt::u_len`)
+    fn u_len(kk: usize) -> usize;
+    /// the data of the 8-row block rb of D: its entries hi + lo as the leading two parts
+    fn residues_d<const B: usize>(d: &DMat<Self::S, B>, rb: usize, out: &mut [f64]);
+    /// the data of a column of kk entries, x(jb) its lane vector jb
+    fn residues_f(kk: usize, x: impl Fn(usize) -> Self, out: &mut [f64]);
+    /// the products of an 8-row block, its residues ar and the rest at, with W columns, and their flags
+    /// (`crate::ozaki::Fmt::products_long`)
+    fn products<const W: usize>(
+        kk: usize,
+        ar: &[f32],
+        at: &[f64],
+        br: [&[f64]; W],
+        drop_last: bool,
+    ) -> ([Self; W], [M8<Self::S>; W]);
+    /// per lane: t where set, f elsewhere
+    fn sel(m: M8<Self::S>, t: Self, f: Self) -> Self;
+}
+
+impl<S: Simd> Wide for QV<S> {
+    const FMT: usize = 0;
+    // below 32 the ordered sums are faster on x86-64 (AVX2), for one column and for a jet's 8
+    const MIN_M: usize = 32;
+    // above 128 one column's residues of D (72 B an entry against the ordered sums' 16) outgrow the cache: on an Intel
+    // Core i7-7700 under another job's load they took 19% and 33% longer than the ordered sums at M = 160 and 320
+    const MAX_M: usize = 128;
+    fn l_len(kk: usize) -> usize {
+        Qd::l_len(kk)
+    }
+    fn lr_len(kk: usize) -> usize {
+        Qd::lr_len(kk)
+    }
+    fn u_len(kk: usize) -> usize {
+        Qd::u_len(kk)
+    }
+    #[inline(always)]
+    fn residues_d<const B: usize>(d: &DMat<S, B>, rb: usize, out: &mut [f64]) {
+        let z = V8::zero();
+        Qd::residues_l::<S>(
+            8 * B,
+            |h| {
+                let c = d.cols[h].0[rb];
+                [c.hi, c.lo, z, z]
+            },
+            out,
+        );
+    }
+    #[inline(always)]
+    fn residues_f(kk: usize, x: impl Fn(usize) -> Self, out: &mut [f64]) {
+        Qd::residues_u::<S>(kk, |jb| x(jb).c, out);
+    }
+    #[inline(always)]
+    fn products<const W: usize>(
+        kk: usize,
+        ar: &[f32],
+        at: &[f64],
+        br: [&[f64]; W],
+        drop_last: bool,
+    ) -> ([Self; W], [M8<S>; W]) {
+        let (p, flag) = Qd::products_long::<S, W>(kk, ar, at, br, drop_last);
+        (p.map(|c| QV { c }), flag)
+    }
+    #[inline(always)]
+    fn sel(m: M8<S>, t: Self, f: Self) -> Self {
+        QV {
+            c: std::array::from_fn(|q| m.sel(t.c[q], f.c[q])),
+        }
+    }
+}
+
+impl<S: Simd> Wide for OV<S> {
+    const FMT: usize = 1;
+    const MIN_M: usize = 8;
+    const MAX_M: usize = KLONG;
+    fn l_len(kk: usize) -> usize {
+        Od::l_len(kk)
+    }
+    fn lr_len(kk: usize) -> usize {
+        Od::lr_len(kk)
+    }
+    fn u_len(kk: usize) -> usize {
+        Od::u_len(kk)
+    }
+    #[inline(always)]
+    fn residues_d<const B: usize>(d: &DMat<S, B>, rb: usize, out: &mut [f64]) {
+        Od::residues_l::<S>(
+            8 * B,
+            |h| {
+                let c = d.cols[h].0[rb];
+                std::array::from_fn(|q| match q {
+                    0 => c.hi,
+                    1 => c.lo,
+                    _ => V8::zero(),
+                })
+            },
+            out,
+        );
+    }
+    #[inline(always)]
+    fn residues_f(kk: usize, x: impl Fn(usize) -> Self, out: &mut [f64]) {
+        Od::residues_u::<S>(kk, |jb| x(jb).c, out);
+    }
+    #[inline(always)]
+    fn products<const W: usize>(
+        kk: usize,
+        ar: &[f32],
+        at: &[f64],
+        br: [&[f64]; W],
+        drop_last: bool,
+    ) -> ([Self; W], [M8<S>; W]) {
+        let (p, flag) = Od::products_long::<S, W>(kk, ar, at, br, drop_last);
+        (p.map(|c| OV { c }), flag)
+    }
+    #[inline(always)]
+    fn sel(m: M8<S>, t: Self, f: Self) -> Self {
+        OV {
+            c: std::array::from_fn(|q| m.sel(t.c[q], f.c[q])),
+        }
+    }
+}
+
+/// A lane of NC quad- or octo-double columns (the value, the tangents, a jet's coefficients), each multiplied by D on
+/// its own (`Wide`)
+pub(crate) trait WideLane: Lane {
+    type C: Wide<S = Self::S>;
+    const NC: usize;
+    fn col(&self, w: usize) -> Self::C;
+    fn set_col(&mut self, w: usize, c: Self::C);
 }
 
 /// A lane type with the product of a constant matrix: `DMat::apply_dd` by default (the double-double columns through
 /// the dot accumulator); the f64 lanes multiply by the columns' f64 copy with fused multiply-adds, `Dtn<N>` its value
 /// by the double-double columns and its tangents by the f64 copy, each in chunks of 8 columns with the accumulators
-/// held across a chunk (bitwise a loop over the columns).
+/// held across a chunk (bitwise a loop over the columns). The quad- and octo-double lanes (`QV`, `Qu`, `Qun<N>`,
+/// `QJet<N>`, `OV`, `Ou`, `Oun<N>`, `OJet<N>`) take each of their columns (value, tangents, coefficients) by residues
+/// (`Wide`) at the orders where that is faster, so that a column's product is that of its own entries, the same in
+/// every lane type; the others, and the entries flagged there, take `apply_dd`.
 pub trait MatLane: Lane {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<Self::S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         d.apply_dd(f)
+    }
+    /// `dmat_apply` with a control (`DMat::apply_control`): the quad- and octo-double lanes' products by residues
+    /// broken or forced; `dmat_apply` on the others
+    fn dmat_apply_control<const B: usize>(d: &DMat<Self::S, B>, f: &Fl<Self, B>, ctl: DMatControl) -> Fl<Self, B> {
+        let _ = ctl;
+        Self::dmat_apply(d, f)
     }
     /// lane vector b of `dmat_apply`: the default's accumulator b alone; a lane type with its own `dmat_apply` forms
     /// the whole product and takes lane vector b of it
@@ -1284,15 +1600,48 @@ impl<S: Simd> MatLane for DV<S> {}
 impl<S: Simd> MatLane for Du<S> {}
 impl<S: Simd, const N: usize> MatLane for Dun<S, N> {}
 impl<S: Simd> MatLane for Dc<S> {}
-impl<S: Simd> MatLane for QV<S> {}
-impl<S: Simd> MatLane for OV<S> {}
-impl<S: Simd> MatLane for Qu<S> {}
-impl<S: Simd, const N: usize> MatLane for Qun<S, N> {}
-impl<S: Simd> MatLane for Ou<S> {}
-impl<S: Simd, const N: usize> MatLane for Oun<S, N> {}
 impl<S: Simd, const N: usize> MatLane for Jet<S, N> {}
-impl<S: Simd, const N: usize> MatLane for QJet<S, N> {}
-impl<S: Simd, const N: usize> MatLane for OJet<S, N> {}
+
+// The quad- and octo-double lanes: D applied to each column by residues (`DMat::apply_wide`).
+macro_rules! wide_lane {
+    ([$($g:tt)*] $t:ty, $c:ty, $nc:expr, |$x:ident, $w:ident| $col:expr, |$y:ident, $v:ident, $u:ident| $set:expr) => {
+        impl<S: Simd, $($g)*> WideLane for $t {
+            type C = $c;
+            const NC: usize = $nc;
+            #[inline(always)]
+            fn col(&self, $w: usize) -> $c {
+                let $x = self;
+                $col
+            }
+            #[inline(always)]
+            fn set_col(&mut self, $v: usize, $u: $c) {
+                let $y = self;
+                $set
+            }
+        }
+        impl<S: Simd, $($g)*> MatLane for $t {
+            fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+                d.apply_wide(f, DMatControl::None)
+            }
+            fn dmat_apply_control<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>, ctl: DMatControl) -> Fl<Self, B> {
+                d.apply_wide(f, ctl)
+            }
+            fn dmat_apply_lane<const B: usize>(d: &DMat<S, B>, b: usize, f: &Fl<Self, B>) -> Self {
+                d.apply_wide_lane(b, f)
+            }
+        }
+    };
+}
+wide_lane!([] QV<S>, QV<S>, 1, |x, _w| *x, |y, _v, u| *y = u);
+wide_lane!([] OV<S>, OV<S>, 1, |x, _w| *x, |y, _v, u| *y = u);
+wide_lane!([] Qu<S>, QV<S>, 2, |x, w| if w == 0 { x.v } else { x.d }, |y, v, u| if v == 0 { y.v = u } else { y.d = u });
+wide_lane!([] Ou<S>, OV<S>, 2, |x, w| if w == 0 { x.v } else { x.d }, |y, v, u| if v == 0 { y.v = u } else { y.d = u });
+wide_lane!([const N: usize] Qun<S, N>, QV<S>, N + 1, |x, w| if w == 0 { x.v } else { x.d[w - 1] },
+    |y, v, u| if v == 0 { y.v = u } else { y.d[v - 1] = u });
+wide_lane!([const N: usize] Oun<S, N>, OV<S>, N + 1, |x, w| if w == 0 { x.v } else { x.d[w - 1] },
+    |y, v, u| if v == 0 { y.v = u } else { y.d[v - 1] = u });
+wide_lane!([const N: usize] QJet<S, N>, QV<S>, N, |x, w| x.c[w], |y, v, u| y.c[v] = u);
+wide_lane!([const N: usize] OJet<S, N>, OV<S>, N, |x, w| x.c[w], |y, v, u| y.c[v] = u);
 
 // The f64 lanes' products go through D by chunks of 8 columns (one input lane vector jb): each output lane vector's
 // accumulators are held in registers across the chunk, the chunk's input values broadcast from memory, so they are
