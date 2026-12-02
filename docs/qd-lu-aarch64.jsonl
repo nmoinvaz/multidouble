@@ -1,0 +1,10 @@
+{"isa": "neon", "arch": "aarch64", "runs": 7, "version": "6.4.0", "date": "2026-12-02", "machine": "Apple M5, macOS"}
+{"n": 32, "getf2_ms": 0.3719, "blocked_ms": 0.3712, "getf2_err": 6.65e-64, "blocked_err": 6.65e-64}
+{"n": 48, "getf2_ms": 1.1542, "blocked_ms": 1.0268, "getf2_err": 3.78e-64, "blocked_err": 3.78e-64}
+{"n": 64, "getf2_ms": 2.6323, "blocked_ms": 2.0001, "getf2_err": 4.62e-64, "blocked_err": 4.62e-64}
+{"n": 96, "getf2_ms": 8.5478, "blocked_ms": 5.1532, "getf2_err": 6.72e-64, "blocked_err": 6.36e-64}
+{"n": 128, "getf2_ms": 19.8820, "blocked_ms": 10.0701, "getf2_err": 1.82e-63, "blocked_err": 1.78e-63}
+{"n": 192, "getf2_ms": 65.6318, "blocked_ms": 26.2132, "getf2_err": 3.11e-63, "blocked_err": 3.07e-63}
+{"n": 256, "getf2_ms": 155.8682, "blocked_ms": 52.6007, "getf2_err": 3.67e-63, "blocked_err": 3.48e-63}
+{"n": 384, "getf2_ms": 513.6482, "blocked_ms": 143.1883, "getf2_err": 4.64e-63, "blocked_err": 4.71e-63}
+{"n": 512, "getf2_ms": 1236.2660, "blocked_ms": 298.8906, "getf2_err": 8.01e-63, "blocked_err": 7.98e-63}

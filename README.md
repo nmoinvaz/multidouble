@@ -106,6 +106,13 @@ On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves kee
 
 ![The error of Hilbert solves in f64, double-double, quad-double and octo-double as the matrix size grows, animated](docs/hilbert.svg)
 
+From n = 64 `QDLu` is blocked. It factors panels of 32 columns as getf2 does, and forms each trailing product exactly
+in `f64` by Ozaki scheme II [[11]](#ref-oui26), from residues modulo 18 primes. Entries where that product could lose
+bits against the quad-double updates take those updates instead. At n = 512 it factors in 24% of getf2's time on an
+Apple M5 and in 31% on an Intel Core i7-7700, with errors of the same size:
+
+![Time to factor a quad-double matrix by getf2 and by the blocked order with Ozaki II trailing products against n, on ARM64 and x86-64](docs/qd-lu.svg)
+
 ### Series products
 
 | Type | What it is |
@@ -361,6 +368,7 @@ cargo run --release --example lane_speedups > docs/lane-speedups.jsonl   # the e
 cargo run --release --example precision_costs > docs/precision-costs.jsonl   # add, multiply, divide, scalar against lanes
 cargo run --release --example hilbert > docs/hilbert.jsonl                   # Hilbert solves in each precision
 cargo run --release --example derivatives > docs/derivatives.jsonl           # central differences against dual numbers
+cargo run --release --example qd_lu_speedups > docs/qd-lu-aarch64.jsonl      # the quad-double LU, getf2 against blocked (qd-lu-x86_64.jsonl on x86-64)
 ```
 
 Each precision costs more than the one below it:
@@ -427,6 +435,10 @@ Jacobian at the speed of SIMD f64 code, and at large D, where rounding is amplif
    Trans. Comput. 66(8), 1281–1292, 2017, [doi:10.1109/TC.2017.2690633](https://doi.org/10.1109/TC.2017.2690633).
 10. <a id="ref-vdh02"></a>J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34(6), 479–542, 2002,
     [doi:10.1006/jsco.2002.0562](https://doi.org/10.1006/jsco.2002.0562).
+11. <a id="ref-oui26"></a>K. Ozaki, Y. Uchino, T. Imamura, "Ozaki Scheme II: A GEMM-oriented emulation of
+    floating-point matrix multiplication using an integer modular technique", Int. J. High Perform. Comput. Appl., 2026,
+    [doi:10.1177/10943420261467787](https://doi.org/10.1177/10943420261467787),
+    [arXiv:2504.08009](https://arxiv.org/abs/2504.08009).
 
 ## Related crates
 
