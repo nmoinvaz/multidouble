@@ -9,9 +9,9 @@ FloatSpec~\cite{FloatSpec}, a port of Flocq~\cite{BM11} that supplies the roundi
 $\FastTwoSum$. The proofs are in \texttt{paper/lean/} of the repository~\cite{md}. Tables~\ref{tab:lean}
 and~\ref{tab:lean2} give the files of \texttt{ExpansionBounds/} and the theorems for each statement.
 \begin{itemize}
-\item The proofs hold for every precision $p \ge 2$, except that Lemmas~\ref{lem:red} and~\ref{lem:lnb},
-Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow} and~\ref{prop:ozaki}, the
-octo-double part
+\item The proofs hold for every precision $p \ge 2$, except that Lemmas~\ref{lem:red}, \ref{lem:lnb}
+and~\ref{lem:ozround}, Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow}
+and~\ref{prop:ozaki}, Corollary~\ref{cor:ozround}, the octo-double part
 of Corollary~\ref{cor:mulrecip} and the constants at $n = 8$ are stated at $p = 53$, Proposition~\ref{prop:ddmul} and
 the double-double part of Corollary~\ref{cor:mulrecip} from $p = 3$, and each published double-word theorem from its own
 precision, 3 to 7.
@@ -50,7 +50,9 @@ proves (c) from the pairs' bounds of (b) and the products' parts.
 \texttt{ozJoin\_qd} and \texttt{ozJoin\_od} give from the congruences of \texttt{ozRes\_chain} and the bound on
 $|X_{ij}|$ of \texttt{ozX\_qd} and \texttt{ozX\_od}. The moduli are
 listed in \texttt{OzakiCRT.lean}, and the kernel checks that they are pairwise coprime, by their gcds; their primality
-is not used. The rounding to the format is not proved.
+is not used. Corollary~\ref{cor:ozround} meets Proposition~\ref{prop:ozaki} at the pairs: \texttt{ozPairs\_qd} gives
+their form from the code's digits. \texttt{qdRenorm5} models \texttt{qd::renorm5} branch for branch, and
+\texttt{qdRenorm5\_sum} shows that it sums as $\Ren_4$. Octo-double's rounding to the format is not proved.
 \end{itemize}
 
 \begin{table*}[tp]
@@ -188,6 +190,9 @@ Proposition~\ref{prop:ozaki} & \texttt{OzakiFloat.lean}, \texttt{OzakiDigits.lea
   \texttt{ozCarryC\_eq}, \texttt{ozJoin\_qd}, \texttt{ozJoin\_od}, \texttt{ozEntry\_le}, \texttt{ozX\_qd},
   \texttt{ozX\_od}, \texttt{ozEntry\_loss}, \texttt{ozT\_bound}, \texttt{ozGuard}, \texttt{ozaki\_qd},
   \texttt{ozaki\_od} \\
+Lemma~\ref{lem:ozround}, Corollary~\ref{cor:ozround} & \texttt{OzakiRound.lean} & \texttt{qdRenorm5\_sum},
+  \texttt{ozLevel}, \texttt{ozRound\_qd}, \texttt{ozRqd\_le}, \texttt{ozPairs\_qd}, \texttt{ozakiR\_qd},
+  \texttt{ozR\_qd\_74} \\
 \bottomrule
 \end{tabular}
 \end{table*}
