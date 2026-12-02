@@ -48,7 +48,8 @@
 //! that needs most, and a lane keeps its value through each step it does not take (masked), so that it performs the
 //! scalar type's operations and no others. A NaN's sign and payload follow the order of its operands, which the
 //! compiler may change, so a lane whose result has a NaN part, possible only for a special value or for parts off the
-//! ladder, takes the scalar function's result: the bits match, NaNs included.
+//! ladder, takes the scalar function's result: the bits match, NaNs included. `V8`'s lanes take the double-double
+//! function of their f64 value, rounded to f64, so that they do not depend on the platform's libm.
 use crate::dd::{two_sum, DD};
 use crate::dv::{self, DV};
 use crate::dw;
@@ -2001,6 +2002,17 @@ impl<S: Simd> OV<S> {
             #[inline(always)]
             || scalar_nans(self, ln_of(self), OD::ln),
         )
+    }
+}
+
+impl<S: Simd> V8<S> {
+    /// e^x on every lane: `DD::exp` of the lane rounded to f64, so that it does not depend on the platform's libm
+    pub fn exp(self) -> Self {
+        V8::from_array(self.to_array().map(|x| DD::from_f64(x).exp().hi))
+    }
+    /// ln x on every lane: `DD::ln` of the lane rounded to f64, so that it does not depend on the platform's libm
+    pub fn ln(self) -> Self {
+        V8::from_array(self.to_array().map(|x| DD::from_f64(x).ln().hi))
     }
 }
 
