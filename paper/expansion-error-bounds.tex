@@ -119,6 +119,9 @@ $n = 4$, and Section~\ref{sec:qd} lists the differences:
   (Propositions~\ref{prop:ddmul} and~\ref{prop:ratio});
 \item its product of octo-double series is within $2^{-424}|c_m| + 4.15 \cdot 2^{-424}\sum|a_ib_{m-i}|$ at each
   index whose accumulator receives at most 50 terms, given exact transforms (Proposition~\ref{prop:mullow});
+\item its products of quad- and octo-double matrices by Ozaki scheme~II~\cite{OUI26}, for its blocked LU
+  factorizations, err by at most $2^{-206.29}$ and $2^{-426.14}$ times $\sum_h|a_{ih}b_{hj}|$ before their rounding to
+  the format, on the entries that a guard keeps (Proposition~\ref{prop:ozaki});
 \item the renormalization is exact until its last step, whatever the order of its input terms
   (Theorem~\ref{thm:renorm}), and the other bounds rest on this.
 \end{itemize}
@@ -592,7 +595,7 @@ cited there, and the build fails on a proof left unfinished.
 % column after one at the height under it. The trigger balances the two columns of the references.
 \renewcommand{\dblfloatpagefraction}{0.3}
 \clearpage
-\IEEEtriggeratref{17}
+\IEEEtriggeratref{18}
 \begin{thebibliography}{99}
 \bibitem{Priest91} D. M. Priest. Algorithms for arbitrary precision floating point arithmetic. \emph{ARITH-10},
 132--143, 1991. doi:10.1109/ARITH.1991.145549.
@@ -659,6 +662,11 @@ doi:10.1145/3372885.3373824.
 Paris-Sud, 2008. \url{https://www.texmacs.org/joris/stablemult/stablemult.pdf}.
 \bibitem{Johansson17} F. Johansson. Arb: efficient arbitrary-precision midpoint-radius interval arithmetic. \emph{IEEE
 Trans. Comput.} 66(8), 1281--1292, 2017. doi:10.1109/TC.2017.2690633.
+\bibitem{OUI26} K. Ozaki, Y. Uchino, T. Imamura. Ozaki scheme II: a GEMM-oriented emulation of floating-point matrix
+multiplication using an integer modular technique. \emph{Int. J. High Perform. Comput. Appl.}, 2026.
+doi:10.1177/10943420261467787. arXiv:2504.08009.
+\bibitem{DH92} J. W. Demmel, N. J. Higham. Stability of block algorithms with fast level-3 BLAS. \emph{ACM Trans. Math.
+Softw.} 18(3), 274--291, 1992. doi:10.1145/131766.131769.
 \end{thebibliography}
 
 \end{document}
