@@ -393,6 +393,19 @@ pub trait Lane:
         let _ = k;
         *into = x.ln()
     }
+    /// The rational power x^(p/q), q >= 1: the value's power (`DV::powr`, `QV::powr` and `crate::ov::OV::powr`, each
+    /// lane bitwise the scalar power; `V8::powr` on the f64 values), each tangent t p y / (q x) with y the value's
+    /// power, and on a jet the coefficients y_k = sum_(0<j<=k) (p j - q (k - j)) x_j y_(k-j) / (q k x_0), from q x y' =
+    /// p x' y. A zero value gives infinite or NaN tangents and higher coefficients; a negative value gives NaN.
+    fn powr(self, p: i32, q: u32) -> Self;
+    /// coefficient k of `x.powr(p, q)` into coefficient k of `into`, from the power's coefficients 0..k - 1 already in
+    /// `into`: bit for bit that of `x.powr(p, q)` when they are its (jets). On every other lane `x.powr(p, q)`.
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr_at(x: &Self, p: i32, q: u32, k: usize, into: &mut Self) {
+        let _ = k;
+        *into = x.powr(p, q)
+    }
     /// coefficient k of `x.mulp(p)` into coefficient k of `into`, bit for bit, the other coefficients unchanged
     /// (jets); on every other lane `x.mulp(p)`
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -467,6 +480,9 @@ impl<S: Simd> Lane for DV<S> {
     }
     fn ln(self) -> Self {
         DV::ln(self)
+    }
+    fn powr(self, p: i32, q: u32) -> Self {
+        DV::powr(self, p, q)
     }
     const BLOCK_MIN: usize = 512;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
@@ -638,6 +654,15 @@ impl<S: Simd> Lane for Du<S> {
             v: self.v.ln(),
             d: self.d / self.v,
         }
+    }
+    /// the power y of the value, the tangent d p y / (q v)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * DV::splat(DD::from_ratio(p as i64, q as u64));
+        Du { v: y, d: self.d * c }
     }
     const BLOCK_MIN: usize = 512;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
@@ -855,6 +880,18 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         Dun {
             v: self.v.ln(),
             d: self.d.map(|d| d / self.v),
+        }
+    }
+    /// the power y of the value, each tangent d p y / (q v), as `Du`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * DV::splat(DD::from_ratio(p as i64, q as u64));
+        Dun {
+            v: y,
+            d: self.d.map(|d| d * c),
         }
     }
     const BLOCK_MIN: usize = 512;
@@ -1137,6 +1174,19 @@ impl<S: Simd> Lane for Dc<S> {
             i: self.i.div_by(self.v, r),
         }
     }
+    /// the power y of the value, both parts of the complex tangent times p y / (q v)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * DV::splat(DD::from_ratio(p as i64, q as u64));
+        Dc {
+            v: y,
+            r: self.r * c,
+            i: self.i * c,
+        }
+    }
     type S = S;
     type Acc = (DDotAcc<S>, DDotAcc<S>, DDotAcc<S>);
     dd_param!();
@@ -1349,6 +1399,15 @@ impl<S: Simd> Lane for Qu<S> {
             v: self.v.ln(),
             d: self.d / self.v,
         }
+    }
+    /// the power y of the value, the tangent d p y / (q v)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * QV::splat(crate::qd::QD::from_ratio(p as i64, q as u64));
+        Qu { v: y, d: self.d * c }
     }
     const BLOCK_MIN: usize = 64;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
@@ -1593,6 +1652,18 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         Qun {
             v: self.v.ln(),
             d: self.d.map(|d| d / self.v),
+        }
+    }
+    /// the power y of the value, each tangent d p y / (q v), as `Qu`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * QV::splat(crate::qd::QD::from_ratio(p as i64, q as u64));
+        Qun {
+            v: y,
+            d: self.d.map(|d| d * c),
         }
     }
     const BLOCK_MIN: usize = 64;
@@ -1891,6 +1962,15 @@ impl<S: Simd> Lane for Ou<S> {
             d: self.d / self.v,
         }
     }
+    /// the power y of the value, the tangent d p y / (q v)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * OV::splat(crate::od::OD::from_ratio(p as i64, q as u64));
+        Ou { v: y, d: self.d * c }
+    }
     const BLOCK_MIN: usize = 16;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual::<S, OV<S>, Self>(x, y, acc, |u| u.split())
@@ -2162,6 +2242,18 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
         Oun {
             v: self.v.ln(),
             d: self.d.map(|d| d.div_by(self.v, r)),
+        }
+    }
+    /// the power y of the value, each tangent d p y / (q v), as `Ou`'s
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        // (y / v) (p / q), so that no product overflows where the factor does not
+        let c = (y / self.v) * OV::splat(crate::od::OD::from_ratio(p as i64, q as u64));
+        Oun {
+            v: y,
+            d: self.d.map(|d| d * c),
         }
     }
     type S = S;
@@ -2556,6 +2648,9 @@ impl<S: Simd> Lane for F8<S> {
     fn ln(self) -> Self {
         F8(self.0.ln())
     }
+    fn powr(self, p: i32, q: u32) -> Self {
+        F8(self.0.powr(p, q))
+    }
     type S = S;
     type Acc = V8<S>;
     dd_param!();
@@ -2745,6 +2840,14 @@ impl<S: Simd> Lane for Fu<S> {
             v: self.v.ln(),
             d: self.d.div(self.v),
         }
+    }
+    /// the power y of the value, the tangent d p y / (q v), in f64
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        let c = y.div(self.v).mul(V8::splat(p as f64 / q as f64));
+        Fu { v: y, d: self.d.mul(c) }
     }
     type S = S;
     type Acc = (V8<S>, V8<S>);
@@ -2985,6 +3088,17 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         Dtn {
             v: self.v.ln(),
             d: self.d.map(|d| d.div_by(r)),
+        }
+    }
+    /// the power y of the value, each f64 tangent d_i times the f64 factor p y / (q v)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        let c = ((y / self.v) * DV::splat(DD::from_ratio(p as i64, q as u64))).hi;
+        Dtn {
+            v: y,
+            d: self.d.map(|d| d.mul(c)),
         }
     }
     type S = S;
@@ -3234,6 +3348,17 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         Fun {
             v: self.v.ln(),
             d: self.d.map(|d| d.div_by(r)),
+        }
+    }
+    /// the power y of the value, each tangent d_i p y / (q v), in f64
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let y = self.v.powr(p, q);
+        let c = y.div(self.v).mul(V8::splat(p as f64 / q as f64));
+        Fun {
+            v: y,
+            d: self.d.map(|d| d.mul(c)),
         }
     }
     type S = S;
@@ -3529,6 +3654,20 @@ impl<L: Lane> Lane for Counted<L> {
     fn ln_at(x: &Self, k: usize, into: &mut Self) {
         count(op::DIV);
         L::ln_at(&x.0, k, &mut into.0)
+    }
+    /// counted as a division, whose recurrence a power's tangents and coefficients take
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        count(op::DIV);
+        Counted(self.0.powr(p, q))
+    }
+    /// counted as `powr`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr_at(x: &Self, p: i32, q: u32, k: usize, into: &mut Self) {
+        count(op::DIV);
+        L::powr_at(&x.0, p, q, k, &mut into.0)
     }
     type S = L::S;
     type Acc = L::Acc;

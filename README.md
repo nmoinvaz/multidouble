@@ -84,6 +84,13 @@ field. `Lane::exp` and `Lane::ln` take the exponential and the logarithm the sam
 function's bits (the f64 lanes' by the double-double function, rounded), each tangent t e^v or t / v, and on a jet the
 series by the recurrences of y' = x' y and x y' = x' with exact integer weights, one order at a time with `Lane::exp_at`
 and `Lane::ln_at`; `field::Fl::exp` and `field::Fl::ln` take them on a field.
+`Lane::powr` takes the rational power x^(p/q) on every lane the same way: the value's with the scalar power's bits
+(`DD::powr`, `QD::powr`, `OD::powr`, a root by `exp`, `ln` and a Newton step, with x^|p| carried as y 2^e so that no
+step leaves f64's range where the power does not), each tangent t (p / q) (y / x), and on a jet the power's series by
+its recurrence with exact integer weights, one order at a time with `Lane::powr_at`; `field::Fl::powr` takes it on a
+field, and `field::cs_powr` forms one coefficient of the power of a series of fields. The recurrence loses digits with
+the order where the power's coefficients fall faster than its terms, as near a double zero of x or for a series that
+falls like 1 / k!.
 
 The dual numbers give a derivative to within the precision's own rounding, with no step to choose, where central
 differences at their best step lose about a third of the digits:
