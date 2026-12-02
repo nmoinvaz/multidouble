@@ -2694,7 +2694,7 @@ impl QDLu {
         par: bool,
         ctl: QdLuControl,
     ) -> Result<QDLu, String> {
-        use crate::ozaki::{l_len, products, residues_l, residues_u, u_len};
+        use crate::ozaki::Qd;
         const QNB: usize = crate::ozaki::KMAX;
         const QCW: usize = 8;
         S::vectorize(
@@ -2775,7 +2775,7 @@ impl QDLu {
                     // 2. the residues of L21 (rows je..n of the panel's columns) by 8-row blocks, those with a nonzero
                     //    multiplier
                     let nrb = (n - je).div_ceil(8);
-                    let kq = l_len(jb);
+                    let kq = Qd::l_len(jb);
                     let mut ar = vec![0.0f64; nrb * kq];
                     let mut live: Vec<usize> = Vec::with_capacity(nrb);
                     for rb in 0..nrb {
@@ -2787,7 +2787,7 @@ impl QDLu {
                             let o = (j0 + h) * ld + i0;
                             std::array::from_fn(|q| V8::load(&c[q][o..o + 8]))
                         };
-                        residues_l::<S>(jb, x, &mut ar[rb * kq..(rb + 1) * kq]);
+                        Qd::residues_l::<S>(jb, x, &mut ar[rb * kq..(rb + 1) * kq]);
                         live.push(rb);
                     }
                     // 3. per column right of the panel: the triangular solve on rows j0..je, U12's residues, and the
@@ -2805,7 +2805,7 @@ impl QDLu {
                             #[inline(always)]
                             || {
                                 let w = a0.len() / ld;
-                                let qk = u_len(jb);
+                                let qk = Qd::u_len(jb);
                                 let mut br = vec![0.0f64; w * qk];
                                 let mut cols: Vec<usize> = Vec::with_capacity(w);
                                 for j in 0..w {
@@ -2837,7 +2837,7 @@ impl QDLu {
                                     let x = |b: usize| -> [V8<S>; 4] {
                                         std::array::from_fn(|q| V8::load(&bq[q][j0 + 8 * b..j0 + 8 * b + 8]))
                                     };
-                                    residues_u::<S>(jb, x, &mut br[j * qk..(j + 1) * qk]);
+                                    Qd::residues_u::<S>(jb, x, &mut br[j * qk..(j + 1) * qk]);
                                     cols.push(j);
                                 }
                                 // a - p, or on the flagged lanes the panel's updates in quad-double in order, as getf2
@@ -2883,19 +2883,20 @@ impl QDLu {
                                     let arb = &ar[rb * kq..(rb + 1) * kq];
                                     let (groups, rest) = cols.as_chunks::<4>();
                                     for js in groups {
-                                        let (p, f) = products::<S, 4>(
+                                        let (p, f) = Qd::products::<S, 4>(
                                             jb,
                                             arb,
                                             std::array::from_fn(|t| &br[js[t] * qk..(js[t] + 1) * qk]),
                                             drop,
                                         );
                                         for (t, &j) in js.iter().enumerate() {
-                                            apply(j, i0, p[t], f[t], mask);
+                                            apply(j, i0, QV { c: p[t] }, f[t], mask);
                                         }
                                     }
                                     for &j in rest {
-                                        let ([p], [f]) = products::<S, 1>(jb, arb, [&br[j * qk..(j + 1) * qk]], drop);
-                                        apply(j, i0, p, f, mask);
+                                        let ([p], [f]) =
+                                            Qd::products::<S, 1>(jb, arb, [&br[j * qk..(j + 1) * qk]], drop);
+                                        apply(j, i0, QV { c: p }, f, mask);
                                     }
                                 }
                             },
