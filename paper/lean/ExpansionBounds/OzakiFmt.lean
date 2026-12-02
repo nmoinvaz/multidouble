@@ -291,7 +291,7 @@ theorem ozJoin_od (hp : p = 53) (fused : Bool) {c y : ℕ → ℤ} {X : ℤ}
 
 /-- the T form, and under the guard the S form, of an entry's error before the rounding to the format, for
 `K ≤ 32`, entries within `η = 2^{-51}` of their leading parts, from per-format bounds `t_T` and `t_S` on the
-constants -/
+constants; `hLm` and `hUm` force `Lm, Um > 0`, so a zero row of `L` or column of `U` is left out -/
 theorem ozaki_final (hp : p = 53) {K : ℕ} (hK : K ≤ 32) {l u L U : ℕ → ℝ} {s s' Lm Um Xt α c Δ tT : ℝ}
     (hs : 0 < s) (hs' : 0 < s') (hc : 0 < c) (hα : 0 ≤ α) (hΔ : 0 ≤ Δ)
     (hL : ∀ h < K, |s * l h - L h| ≤ α) (hU : ∀ h < K, |s' * u h - U h| ≤ α)
@@ -361,7 +361,8 @@ theorem ozaki_final (hp : p = 53) {K : ℕ} (hK : K ≤ 32) {l u L U : ℕ → �
   exact hb'.trans (le_of_mul_le_mul_right h2 (mul_pos hZ0 hE0))
 
 /-- quad-double: an entry errs, before the rounding to the format, by at most `3 · 2^{-218} T + 2^{-220}(1 +
-1/57100) T`, and under the guard by at most `(13/4)(1 + 2^{-20}) 2^{-208} S` -/
+1/57100) T`, and under the guard by at most `(13/4)(1 + 2^{-20}) 2^{-208} S`, for a row of `L` and a column of `U`
+that are not zero; at a zero one `hLm` or `hUm` fails, `X = 0`, and the code returns an exact zero -/
 theorem ozaki_qd (hp : p = 53) {K : ℕ} (hK : K ≤ 32) {l u L U : ℕ → ℝ} {s s' Lm Um Xt : ℝ}
     (hs : 0 < s) (hs' : 0 < s') (hL : ∀ h < K, |s * l h - L h| ≤ 3 / 2) (hU : ∀ h < K, |s' * u h - U h| ≤ 3 / 2)
     (hLm : 2 ^ 217 * (1 - 2 ^ (-51 : ℤ)) ≤ s * Lm) (hUm : 2 ^ 217 * (1 - 2 ^ (-51 : ℤ)) ≤ s' * Um)
@@ -386,7 +387,8 @@ theorem ozaki_qd (hp : p = 53) {K : ℕ} (hK : K ≤ 32) {l u L U : ℕ → ℝ}
     hS (tS := 13 / 4 * (1 + 2 ^ (-20 : ℤ)) * 2 ^ (-208 : ℤ)) hl hu hLm' hUm' hr hcm hg (by norm_num [ozDQD])⟩
 
 /-- octo-double: an entry errs, before the rounding to the format, by at most `7 · 2^{-439} T + 2^{-441}(1 +
-1/57100) T`, and under the guard by at most `(29/4)(1 + 2^{-20}) 2^{-429} S` -/
+1/57100) T`, and under the guard by at most `(29/4)(1 + 2^{-20}) 2^{-429} S`, for a row of `L` and a column of `U`
+that are not zero; at a zero one `hLm` or `hUm` fails, `X = 0`, and the code returns an exact zero -/
 theorem ozaki_od (hp : p = 53) {K : ℕ} (hK : K ≤ 32) {l u L U : ℕ → ℝ} {s s' Lm Um Xt : ℝ}
     (hs : 0 < s) (hs' : 0 < s') (hL : ∀ h < K, |s * l h - L h| ≤ 7 / 2) (hU : ∀ h < K, |s' * u h - U h| ≤ 7 / 2)
     (hLm : 2 ^ 438 * (1 - 2 ^ (-51 : ℤ)) ≤ s * Lm) (hUm : 2 ^ 438 * (1 - 2 ^ (-51 : ℤ)) ≤ s' * Um)
