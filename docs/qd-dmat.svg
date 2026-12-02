@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="492" viewBox="0 0 960 492" font-family="system-ui, sans-serif">
+<style>@media (prefers-color-scheme: dark){[fill="#fcfcfb"]{fill:#201f1d}[stroke="#fcfcfb"]{stroke:#201f1d}[fill="#0b0b0b"]{fill:#e8e6e3}[stroke="#0b0b0b"]{stroke:#e8e6e3}[fill="#52514e"]{fill:#a8a49d}[stroke="#52514e"]{stroke:#a8a49d}[fill="#e7e6e2"]{fill:#343230}[stroke="#e7e6e2"]{stroke:#343230}[fill="#c98500"]{fill:#d69a2d}[stroke="#c98500"]{stroke:#d69a2d}[fill="#eb6834"]{fill:#dd5c26}[stroke="#eb6834"]{stroke:#dd5c26}[fill="#eda100"]{fill:#c08800}[stroke="#eda100"]{stroke:#c08800}[fill="#e87ba4"]{fill:#d1678f}[stroke="#e87ba4"]{stroke:#d1678f}[fill="#4a3aa7"]{fill:#7263cf}[stroke="#4a3aa7"]{stroke:#7263cf}[fill="#a6339a"]{fill:#c257b5}[stroke="#a6339a"]{stroke:#c257b5}[fill="#7a7668"]{fill:#948e82}[stroke="#7a7668"]{stroke:#948e82}}</style>
+<rect width="960" height="492" fill="#fcfcfb"/>
+<text x="16.0" y="24.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="normal">D f in quad-double: the ordered sums against exact products from residues</text>
+<text x="16.0" y="40.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">time per column to apply the M x M spectral derivative matrix to a random field on one thread, least thread CPU time of 7 rounds; lower is faster</text>
+<text x="944.0" y="62.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal">ordered sums</text>
+<circle cx="857.4" cy="58" r="4.5" fill="#7a7668"/>
+<text x="841.4" y="62.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal">residues, a jet of 8 (per column)</text>
+<circle cx="620.9" cy="58" r="4.5" fill="#eb6834"/>
+<text x="604.9" y="62.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal">residues, one column</text>
+<circle cx="467.3" cy="58" r="4.5" fill="#2a78d6"/>
+<text x="84.0" y="90.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">ARM64: Apple M5, NEON</text>
+<line x1="125.4" y1="104.0" x2="125.4" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="125.4" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="181.5" y1="104.0" x2="181.5" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="181.5" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">20</text>
+<line x1="255.7" y1="104.0" x2="255.7" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="255.7" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="311.8" y1="104.0" x2="311.8" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="311.8" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="367.9" y1="104.0" x2="367.9" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="367.9" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="84.0" y1="404.0" x2="424.0" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="408.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">0.5</text>
+<line x1="84.0" y1="381.4" x2="424.0" y2="381.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="385.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1</text>
+<line x1="84.0" y1="358.8" x2="424.0" y2="358.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="362.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2</text>
+<line x1="84.0" y1="329.0" x2="424.0" y2="329.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="333.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5</text>
+<line x1="84.0" y1="306.4" x2="424.0" y2="306.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="310.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="84.0" y1="283.8" x2="424.0" y2="283.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="287.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">20</text>
+<line x1="84.0" y1="254.0" x2="424.0" y2="254.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="258.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="84.0" y1="231.4" x2="424.0" y2="231.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="235.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="84.0" y1="208.8" x2="424.0" y2="208.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="212.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="84.0" y1="179.0" x2="424.0" y2="179.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="183.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">500</text>
+<line x1="84.0" y1="156.4" x2="424.0" y2="156.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="160.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1000</text>
+<line x1="84.0" y1="133.8" x2="424.0" y2="133.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="137.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2000</text>
+<line x1="84.0" y1="104.0" x2="424.0" y2="104.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="78.0" y="108.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5000</text>
+<line x1="84.0" y1="404.0" x2="424.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<line x1="84.0" y1="104.0" x2="84.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<text x="254.0" y="438.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="normal">matrix order M (log scale)</text>
+<text x="40.5" y="254.0" font-size="12" fill="#0b0b0b" text-anchor="middle" transform="rotate(-90 40.5 254.0)">time per column (µs, log scale)</text>
+<path d="M107.3 371.0 L163.4 344.2 L219.5 313.6 L293.7 266.3 L349.8 226.8 L405.9 186.5" fill="none" stroke="#2a78d6" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="M107.3 374.4 L163.4 348.5 L219.5 319.3 L293.7 276.4 L349.8 239.3 L405.9 204.8" fill="none" stroke="#eb6834" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="M107.3 371.4 L163.4 327.3 L219.5 286.0 L293.7 228.1 L349.8 184.7 L405.9 142.9" fill="none" stroke="#7a7668" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<g><circle cx="101.3" cy="371.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 8: 1.38 µs</title></g>
+<g><circle cx="160.4" cy="344.2" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 16: 3.13 µs</title></g>
+<g><circle cx="216.5" cy="313.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 32: 8.03 µs</title></g>
+<g><circle cx="293.7" cy="266.3" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 80: 34.31 µs</title></g>
+<g><circle cx="349.8" cy="226.8" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 160: 115.13 µs</title></g>
+<g><circle cx="405.9" cy="186.5" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 320: 396.88 µs</title></g>
+<g><circle cx="107.3" cy="374.4" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 8: 1.24 µs</title></g>
+<g><circle cx="166.4" cy="348.5" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 16: 2.75 µs</title></g>
+<g><circle cx="222.5" cy="319.3" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 32: 6.73 µs</title></g>
+<g><circle cx="293.7" cy="276.4" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 80: 25.10 µs</title></g>
+<g><circle cx="349.8" cy="239.3" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 160: 78.58 µs</title></g>
+<g><circle cx="405.9" cy="204.8" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 320: 226.19 µs</title></g>
+<g><circle cx="113.3" cy="371.4" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 8: 1.36 µs</title></g>
+<g><circle cx="163.4" cy="327.3" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 16: 5.27 µs</title></g>
+<g><circle cx="219.5" cy="286.0" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 32: 18.74 µs</title></g>
+<g><circle cx="293.7" cy="228.1" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 80: 110.87 µs</title></g>
+<g><circle cx="349.8" cy="184.7" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 160: 419.21 µs</title></g>
+<g><circle cx="405.9" cy="142.9" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 320: 1515.70 µs</title></g>
+<g opacity="0.35"><line x1="442.0" y1="134.0" x2="442.0" y2="190.0" stroke="#52514e" stroke-width="2"/><polygon points="442.0,196.0 438.0,187.0 446.0,187.0" fill="#52514e"/><text x="442.0" y="158.0" font-size="11" fill="#52514e" text-anchor="middle" transform="rotate(90.0 442.0 165.0)">faster</text></g>
+<path d="M219.5 104.0 L219.5 404.0" fill="none" stroke="#52514e" stroke-width="1.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"></path>
+<path d="M331.8 104.0 L331.8 404.0" fill="none" stroke="#52514e" stroke-width="1.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"></path>
+<text x="225.5" y="394.0" font-size="11" fill="#52514e" text-anchor="start" font-weight="normal">apply: residues</text>
+<circle cx="293.7" cy="266.3" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="292.8" y1="256.3" x2="283.7" y2="152.0" stroke="#0b0b0b" stroke-width="1"/>
+<text x="279.7" y="156.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">one column, M = 80: −69.1%</text>
+<circle cx="331.8" cy="198.7" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="330.2" y1="188.8" x2="319.8" y2="120.0" stroke="#0b0b0b" stroke-width="1"/>
+<text x="315.8" y="124.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">ordered sums above M = 128</text>
+<text x="560.0" y="90.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">x86-64: Intel Core i7-7700, AVX2</text>
+<line x1="601.4" y1="104.0" x2="601.4" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="601.4" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="657.5" y1="104.0" x2="657.5" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="657.5" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">20</text>
+<line x1="731.7" y1="104.0" x2="731.7" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="731.7" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="787.8" y1="104.0" x2="787.8" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="787.8" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="843.9" y1="104.0" x2="843.9" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="843.9" y="419.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="560.0" y1="404.0" x2="900.0" y2="404.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="408.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">0.5</text>
+<line x1="560.0" y1="381.4" x2="900.0" y2="381.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="385.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1</text>
+<line x1="560.0" y1="358.8" x2="900.0" y2="358.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="362.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2</text>
+<line x1="560.0" y1="329.0" x2="900.0" y2="329.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="333.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5</text>
+<line x1="560.0" y1="306.4" x2="900.0" y2="306.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="310.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="560.0" y1="283.8" x2="900.0" y2="283.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="287.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">20</text>
+<line x1="560.0" y1="254.0" x2="900.0" y2="254.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="258.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">50</text>
+<line x1="560.0" y1="231.4" x2="900.0" y2="231.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="235.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="560.0" y1="208.8" x2="900.0" y2="208.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="212.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">200</text>
+<line x1="560.0" y1="179.0" x2="900.0" y2="179.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="183.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">500</text>
+<line x1="560.0" y1="156.4" x2="900.0" y2="156.4" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="160.4" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1000</text>
+<line x1="560.0" y1="133.8" x2="900.0" y2="133.8" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="137.8" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2000</text>
+<line x1="560.0" y1="104.0" x2="900.0" y2="104.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="554.0" y="108.0" font-size="11" fill="#52514e" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">5000</text>
+<line x1="560.0" y1="404.0" x2="900.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<line x1="560.0" y1="104.0" x2="560.0" y2="404.0" stroke="#52514e" stroke-width="1"/>
+<text x="730.0" y="438.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="normal">matrix order M (log scale)</text>
+<text x="516.5" y="254.0" font-size="12" fill="#0b0b0b" text-anchor="middle" transform="rotate(-90 516.5 254.0)">time per column (µs, log scale)</text>
+<path d="M583.3 370.0 L639.4 340.6 L695.5 309.6 L769.7 264.0 L825.8 197.0 L881.9 134.6" fill="none" stroke="#2a78d6" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="M583.3 373.3 L639.4 346.1 L695.5 318.5 L769.7 268.3 L825.8 211.7 L881.9 166.4" fill="none" stroke="#eb6834" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="M583.3 382.7 L639.4 346.5 L695.5 303.8 L769.7 248.2 L825.8 202.6 L881.9 143.8" fill="none" stroke="#7a7668" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"></path>
+<g><circle cx="580.3" cy="370.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 8: 1.42 µs</title></g>
+<g><circle cx="633.4" cy="340.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 16: 3.50 µs</title></g>
+<g><circle cx="692.5" cy="309.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 32: 9.08 µs</title></g>
+<g><circle cx="766.7" cy="264.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 80: 36.83 µs</title></g>
+<g><circle cx="822.8" cy="197.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 160: 287.47 µs</title></g>
+<g><circle cx="881.9" cy="134.6" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>residues, one column, M = 320: 1956.68 µs</title></g>
+<g><circle cx="586.3" cy="373.3" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 8: 1.28 µs</title></g>
+<g><circle cx="639.4" cy="346.1" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 16: 2.96 µs</title></g>
+<g><circle cx="695.5" cy="318.5" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 32: 6.90 µs</title></g>
+<g><circle cx="772.7" cy="268.3" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 80: 32.19 µs</title></g>
+<g><circle cx="825.8" cy="211.7" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 160: 183.42 µs</title></g>
+<g><circle cx="881.9" cy="166.4" r="5.5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>residues, a jet of 8 (per column), M = 320: 736.68 µs</title></g>
+<g><circle cx="583.3" cy="382.7" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 8: 0.96 µs</title></g>
+<g><circle cx="645.4" cy="346.5" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 16: 2.92 µs</title></g>
+<g><circle cx="698.5" cy="303.8" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 32: 10.83 µs</title></g>
+<g><circle cx="769.7" cy="248.2" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 80: 59.70 µs</title></g>
+<g><circle cx="828.8" cy="202.6" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 160: 242.07 µs</title></g>
+<g><circle cx="881.9" cy="143.8" r="5.5" fill="#7a7668" stroke="#fcfcfb" stroke-width="2"/><title>ordered sums, M = 320: 1473.48 µs</title></g>
+<g opacity="0.35"><line x1="918.0" y1="134.0" x2="918.0" y2="190.0" stroke="#52514e" stroke-width="2"/><polygon points="918.0,196.0 914.0,187.0 922.0,187.0" fill="#52514e"/><text x="918.0" y="158.0" font-size="11" fill="#52514e" text-anchor="middle" transform="rotate(90.0 918.0 165.0)">faster</text></g>
+<path d="M695.5 104.0 L695.5 404.0" fill="none" stroke="#52514e" stroke-width="1.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"></path>
+<path d="M807.8 104.0 L807.8 404.0" fill="none" stroke="#52514e" stroke-width="1.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 4"></path>
+<text x="701.5" y="394.0" font-size="11" fill="#52514e" text-anchor="start" font-weight="normal">apply: residues</text>
+<circle cx="766.7" cy="264.0" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="765.8" y1="254.0" x2="756.7" y2="152.0" stroke="#0b0b0b" stroke-width="1"/>
+<text x="752.7" y="156.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">one column, M = 80: −38.3%</text>
+<circle cx="807.8" cy="217.3" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
+<line x1="806.5" y1="207.4" x2="795.8" y2="120.0" stroke="#0b0b0b" stroke-width="1"/>
+<text x="791.8" y="124.0" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">ordered sums above M = 128</text>
+<text x="16.0" y="480.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">multidouble 6.4.0 of 2026-12-02  ·  examples/dmat_speedups.rs  ·  Apple M5, macOS; Intel(R) Core(TM) i7-7700 CPU @ 3.60GHz, Linux</text>
+<text x="16.0" y="464.0" font-size="10" fill="#c98500" text-anchor="start" font-weight="normal">⚠</text>
+<text x="30.0" y="464.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">Intel Core i7-7700: timed while another job (about 9 GB, 5 to 7 cores) ran on the machine · Apple M5: load average 45 to 73 during the run</text>
+<a href="https://github.com/nmoinvaz/multidouble"><text x="944" y="480" font-size="10" fill="#52514e" text-anchor="end" text-decoration="underline">github.com/nmoinvaz/multidouble</text></a>
+</svg>
