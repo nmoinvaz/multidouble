@@ -10,7 +10,8 @@ $\FastTwoSum$. The proofs are in \texttt{paper/lean/} of the repository~\cite{md
 and~\ref{tab:lean2} give the files of \texttt{ExpansionBounds/} and the theorems for each statement.
 \begin{itemize}
 \item The proofs hold for every precision $p \ge 2$, except that Lemmas~\ref{lem:red} and~\ref{lem:lnb},
-Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio} and~\ref{prop:mullow}, the octo-double part
+Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow} and~\ref{prop:ozaki}, the
+octo-double part
 of Corollary~\ref{cor:mulrecip} and the constants at $n = 8$ are stated at $p = 53$, Proposition~\ref{prop:ddmul} and
 the double-double part of Corollary~\ref{cor:mulrecip} from $p = 3$, and each published double-word theorem from its own
 precision, 3 to 7.
@@ -44,6 +45,12 @@ logarithm's constant is proved on the convex variant of its bound, at the two en
 Proposition~\ref{prop:ddexplog} computes.
 \item Proposition~\ref{prop:mullow} takes the inverse transform's rounded weights as exact (\texttt{FftExact}), and
 proves (c) from the pairs' bounds of (b) and the products' parts.
+\item Proposition~\ref{prop:ozaki} is proved in steps that meet at their hypotheses: \texttt{ozaki\_qd} and
+\texttt{ozaki\_od} take each scaled entry's loss, which \texttt{ozEntry\_loss} gives, and the join's $\lambda$, which
+\texttt{ozJoin\_qd} and \texttt{ozJoin\_od} give from the congruences of \texttt{ozRes\_chain} and the bound on
+$|X_{ij}|$ of \texttt{ozX\_qd} and \texttt{ozX\_od}. The moduli are
+listed in \texttt{OzakiCRT.lean}, and the kernel checks that they are pairwise coprime, by their gcds; their primality
+is not used. The rounding to the format is not proved.
 \end{itemize}
 
 \begin{table*}[tp]
@@ -174,6 +181,13 @@ Proposition~\ref{prop:mullow} & \texttt{MullowPair.lean}, \texttt{MullowDigits.l
   \texttt{MullowLoad.lean}, \texttt{MullowOD.lean} & \texttt{magic\_rnd}, \texttt{step\_exact}, \texttt{cRem\_eq},
   \texttt{cDig\_eq}, \texttt{coef\_err}, \texttt{alpha\_bounds}, \texttt{coef\_ok}, \texttt{pair\_err},
   \texttt{plan\_rho}, \texttt{pair\_value}, \texttt{rd\_sum}, \texttt{rd\_H}, \texttt{mullow\_od} \\
+Proposition~\ref{prop:ozaki} & \texttt{OzakiFloat.lean}, \texttt{OzakiDigits.lean}, \texttt{OzakiCRT.lean},
+  \texttt{OzakiJoin.lean}, \texttt{OzakiBound.lean}, \texttt{OzakiFmt.lean}, \texttt{OzakiRes.lean} &
+  \texttt{ozFold\_eq}, \texttt{ozReduce\_spec}, \texttt{ozRemC\_eq}, \texttt{ozSum\_eq}, \texttt{ozRes\_operand},
+  \texttt{ozRes\_prod}, \texttt{ozRes\_chain}, \texttt{ozMod\_facts}, \texttt{ozCrt\_dvd}, \texttt{ozQuot\_exact},
+  \texttt{ozCarryC\_eq}, \texttt{ozJoin\_qd}, \texttt{ozJoin\_od}, \texttt{ozEntry\_le}, \texttt{ozX\_qd},
+  \texttt{ozX\_od}, \texttt{ozEntry\_loss}, \texttt{ozT\_bound}, \texttt{ozGuard}, \texttt{ozaki\_qd},
+  \texttt{ozaki\_od} \\
 \bottomrule
 \end{tabular}
 \end{table*}

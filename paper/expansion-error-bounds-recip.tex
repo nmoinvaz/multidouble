@@ -1,13 +1,14 @@
-% Ratios of integers, multidouble's double-double product, and the squares of the relaxed series product.
-% \input after the exponential's section of expansion-error-bounds.tex.
+% Ratios of integers, multidouble's double-double product, the squares of the relaxed series product, and the
+% products of matrices by Ozaki scheme II. \input after the exponential's section of expansion-error-bounds.tex.
 
-\section{Ratios of integers and products of series}\label{sec:recip}
+\section{Ratios of integers and products of series and matrices}\label{sec:recip}
 
 A precision-generic power series needs constants such as $1/k$ in its own rounding: \texttt{DD::ONE / k} widened to
 eight parts keeps an error of $2^{-106}$. multidouble's \texttt{recip::ratio\_parts(p, q)} forms $p/q$ as its greedy
 expansion by integer arithmetic, and \texttt{mul\_recip(k)} multiplies by it. Its \texttt{series::Relaxed} sums the
-Cauchy products of a recurrence in van der Hoeven's squares~\cite{vdH02}, and \texttt{series::mullow} forms products of
-series by an exact integer convolution.
+Cauchy products of a recurrence in van der Hoeven's squares~\cite{vdH02}, \texttt{series::mullow} forms products of
+series by an exact integer convolution, and \texttt{ozaki} forms products of matrices from exact products of
+residues.
 
 \begin{lemma}\label{lem:greedy}
 Let $x$ be real, $r_0 = \RN(x)$ and $r_i = \RN(x - r_0 - \dots - r_{i-1})$. Then $|r_{i+1}| \le u|r_i|$, so $r_0,
@@ -145,4 +146,110 @@ The weights are below $2^{50}$, so their carry into digits is exact.
 - 53j$, so the eight lose less than $2^{h_b - 423}$. Chunk $j \ge 1$ is below $2^{53 + b_j}$, at most $2^{1 - 53j} \le
 (2u)^j$ times the first. Theorem~\ref{thm:acc} for $K \le 50$ terms on $H(2)$ (Table~\ref{tab:acc-k}) gives
 $2^{-424}(|Z| + \sum_k\mu_k)$, and $\sum_k\mu_k \le 1.0001\sum|a_ib_j|$.
+\end{proof}
+
+\texttt{ozaki} forms the trailing products of multidouble's blocked LU factorizations of quad- and octo-double
+matrices, \texttt{QDLu} and \texttt{ODLu}, by Ozaki scheme~II~\cite{OUI26}. It multiplies $L$, of size $m \times K$
+with $K \le 32$, by $U$, of size $K \times n$, whose entries have $P$ parts. Write $L^0_{ih}$ and $U^0_{hj}$ for the
+leading parts, and $r_i$ and $r'_j$ for the largest $|L^0_{ih}|$ of row $i$ and $|U^0_{hj}|$ of column $j$.
+Table~\ref{tab:ozaki} gives the parameters.
+\begin{itemize}
+\item \emph{Scaling.} Row $i$ of $L$ is multiplied by $\sigma_i = 2^{B-1-e_i}$, where $2^{e_i} \le r_i < 2^{e_i+1}$,
+  and column $j$ of $U$ by $\sigma'_j$ likewise. Each part of a scaled entry is rounded to an integer, written from the
+  top in $N_D$ balanced digits of $W_I$ bits, $|d| \le 2^{W_I-1}$, and the digits of the $P$ parts are added. These
+  give the integers $L'_{ih}$ and $U'_{hj}$.
+\item \emph{Residues.} The moduli $m_k$, $k < Q$, are the $Q$ largest primes at most $2^{25} - 17$, $M$ is their
+  product, and $c_k$ is the inverse of $M/m_k$ modulo $m_k$. The residues of $c_kL'$ and of $U'$ are the digits'
+  multiply-adds with the weights $c_k2^{W_Id}$ and $2^{W_Id}$, reduced as $x - m_k\,\mathrm{rnd}(x\,\RN(1/m_k))$, with
+  $\mathrm{rnd}$ the rounding to an integer of Proposition~\ref{prop:mullow}(a). The residue matrices are multiplied in
+  binary64 and reduced, which gives residues $y_k$ of $c_kX_{ij}$, where $X = L'U'$.
+\item \emph{Join.} By the Chinese remainder theorem (CRT), $X_{ij} = \sum_ky_kM/m_k - qM$ for an integer $q$, which
+  the code takes as $\sum_ky_k\RN(1/m_k)$, summed in binary64 and rounded. It forms the sum in slots of $W_O$ bits
+  from slot $S_0$ up, the residues times the $W_O$-bit limbs of $M/m_k$ less $q$ times those of $M$, and carries the
+  slots into balanced digits, $|d| \le 2^{W_O-1}$.
+\item \emph{Rounding.} The digits from digit $J_0$ up, of weight $2^{B-2}$ and above, are added in $N_C$ pairs,
+  rounded to the format by its renormalization, and multiplied by $2^{2-2B}/(\sigma_i\sigma'_j)$.
+\end{itemize}
+The error of an entry is measured against $S_{ij} = \sum_h|L_{ih}U_{hj}|$ and $T_{ij} = \max_h|L_{ih}|\sum_h|U_{hj}| +
+\max_h|U_{hj}|\sum_h|L_{ih}|$. $T_{ij}$ can exceed $S_{ij}$ by any factor: a row whose entries span many binades keeps
+few bits of its small ones, and they matter where they meet large entries of $U$. From the leading parts, in binary64
+and in a fixed order, the code forms $\hat S_{ij}$, the sum of the rounded products $|L^0_{ih}||U^0_{hj}|$, and
+$\hat T_{ij} = \RN(\RN(r_i\hat\Sigma'_j) + \RN(\hat\Sigma_ir'_j))$, where $\hat\Sigma_i$ and $\hat\Sigma'_j$ are the sums
+of the $|L^0_{ih}|$ and the $|U^0_{hj}|$. Its \emph{guard} keeps an entry where $\hat T_{ij} \le 2^{10}\hat S_{ij}$. It
+flags the others, and those whose product is zero while $\hat S_{ij} > 0$, for the caller to form in the format.
+
+\nopagebreak
+\begin{table}[H]
+\centering
+\caption{The parameters of \texttt{ozaki}: the parts $P$, the scale $2^B$, the moduli $Q$, the digits of $L'$ and $U'$
+and those of $X$ (number $\times$ width), the lowest slot formed $S_0$, the lowest digit kept $J_0$ and the pairs
+kept $N_C$.}
+\label{tab:ozaki}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lcccccccc}
+\toprule
+format & $P$ & $B$ & $Q$ & $N_D \times W_I$ & $N_S \times W_O$ & $S_0$ & $J_0$ & $N_C$ \\
+\midrule
+quad-double & 4 & 218 & 18 & $10 \times 24$ & $19 \times 24$ & 7 & 9 & 5 \\
+octo-double & 8 & 439 & 36 & $20 \times 22$ & $40 \times 23$ & 17 & 19 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{proposition}\label{prop:ozaki}
+Let $p = 53$ and $K \le 32$, let the parts of each entry of $L$ and $U$ lie on the ladder $H(2)$, $|a_q| \le
+(2u)^q|a_0|$, which the LUs' normalized entries satisfy, and let no value overflow or underflow.
+\begin{itemize}
+\item[(a)] The moduli are pairwise coprime, and $M > 2^{449}$ at quad-double and $M > 2^{899}$ at octo-double. The
+digits' sums, at most $P2^{W_I-1}$, are exact, and so are the multiply-adds of an operand's residue and of a product's,
+from residues of at most $2^{24} - 7$: they stay within $2^{53} - 2^{25}$. Each reduction is exact and returns a
+residue $r$ with $2|r| \le m_k + 3$, and $y_k \equiv c_kX_{ij} \pmod{m_k}$. As $|X_{ij}| \le 2^{2B+6}$, which is below
+$M/16$, the estimate of $q$ rounds to $q$, and $|q| \le 4Q$. The slots, carries and digits are exact, and the
+kept pairs, each a binary64 number, sum to $(X_{ij} - \lambda)2^{2-2B}$. Here $\lambda$, what the slots below $S_0$
+and the digits below $J_0$ leave out, is at most $2^{215}(1 + 2^{-18})$ at quad-double and $2^{436}(1 + 2^{-15.8})$
+at octo-double.
+\item[(b)] Before the rounding to the format, an entry is within $(P - 1)2^{-B}T_{ij} + 2^{-B-2}(1 +
+2^{-15.8})T_{ij}$ of $(LU)_{ij}$, and if the guard keeps it, within $(P - \frac34)(1 + 2^{-20})2^{10-B}S_{ij}$. This
+is $2^{-216.29}T_{ij}$ and $2^{-206.29}S_{ij}$ at quad-double, and $2^{-436.14}T_{ij}$ and $2^{-426.14}S_{ij}$ at
+octo-double.
+\end{itemize}
+\end{proposition}
+
+The Lean proof ends in \texttt{ozaki\_qd} and \texttt{ozaki\_od} of \texttt{OzakiFmt.lean}, and Table~\ref{tab:lean2}
+lists its steps. The scheme is that of Ozaki, Uchino and Imamura~\cite{OUI26}: scaling by powers of two, integers, an
+exact product of residues modulo pairwise coprime moduli, and the CRT. Ours are its parameters for quad- and
+octo-double, the bounds of (b) for entries that are expansions, and the guard. A scaled entry loses at most $(P -
+1)/2$ to its digits, and $\lambda$ adds the second term of the T form. The guard turns the T form into the S form. The S
+form is componentwise, of the form $|\Delta C| \le \gamma|L||U|$ that conventional multiplication satisfies, so it implies
+the normwise hypothesis on matrix products, $\max|\Delta C| \le \gamma'\max|L|\max|U|$, under which Demmel and
+Higham~\cite{DH92} bound the backward error of block LU factorization.
+
+The rounding of the $N_C$ pairs to the format adds its own error, which is not bounded here. Five terms into four and
+ten into eight exceed the $n + 1$ terms of Theorem~\ref{thm:t1}, quad-double's \texttt{renorm5} uses $\FastTwoSum$ in
+both passes and needs its own lemma, and at octo-double this rounding alone reaches $2^{-424}|x|$ for a result $x$
+(\texttt{od\_rounding\_reaches\_its\_bound} in \texttt{src/ozaki.rs}). Overflow and underflow are excluded by
+hypothesis. The proposition covers \texttt{products}, with $K \le 32$; \texttt{products\_long}, which
+\texttt{field::DMat} uses with $K$ up to 512, is not covered.
+
+\begin{proof}
+(a) The kernel computes the moduli's gcds and products. An integer of magnitude at most $2^{53}$ is a binary64 number,
+so a multiply-add of integers, fused or not, is exact while its product and sum are, and the digits are their model in
+real numbers, as in Proposition~\ref{prop:mullow}(a). An operand's $N_D$ products are each at most $P2^{W_I-1}2^{24}$,
+and sum to at most $5 \cdot 2^{50}$ at both formats; a product's are each at most $(2^{24} - 7)^2$, and 32 of them sum
+to less than $2^{53} - 2^{25}$. For such an $x$, $\mathrm{rnd}(\RN(x\,\RN(1/m_k)))$ is within 1 of $x/m_k$, and the
+reduction is exact. The weights give $y_k \equiv c_k\sum_hL'_{ih}U'_{hj}$. A scaled entry is at most $2^B(1 +
+2^{-51})$, and its integer lies within $(P - 1)/2$ of it, by (b), so $|X_{ij}| \le 32(2^B + 2^{B-50})^2 \le
+2^{2B+6}$. The estimate of $q$ is within $(2Q^2 + 3Q)u$ of $\sum_ky_k/m_k$, which is within $2^{-7}$ of $q$. A slot,
+with the quotient's term and a carry of at most $2^{30}$, is at most $2^{53}$, so the carries are exact. The kept
+digits reach above $2^{2B+6}$, so the digits above them and the last carry are zero. The slots below $S_0$ leave out at
+most $(\sum_k|y_k| + |q|)(2^{W_OS_0} - 1)$, and the two digits from $S_0$ to $J_0$ at most $2^{B-3}(1 + 2^{-W_O})$.
+
+(b) A part from $2^{52}$ up is an integer and loses nothing to its digits, a part below 1 loses at most itself, and any
+part loses at most $1/2$. On the ladder, a first part from $2^{52}$ up loses nothing, and one below $2^{52}$ leaves the
+third and later parts below $2^{-52}$, so an entry loses at most $\alpha = (P - 1)/2$, which the parts $(2^{215}, \frac12, \frac12, \frac12)$ reach. With $c = 2^{B-1}(1 -
+2^{-51}) \le \sigma_i\max_h|L_{ih}|$ and $T_{ij} \ge 2\max_h|L_{ih}|\max_h|U_{hj}|$, the losses, their products and
+$\lambda$ give at most $(\alpha/c + (\lambda + K\alpha^2)/(2c^2))T_{ij}$. Binary64 sums of $K$ nonnegative terms lie
+within $(1 \mp u)^K$ of the exact ones, and the entries within $2^{-51}$ of their leading parts, so the guard gives $(1
+- u)^{K+2}(1 - 2^{-51})^2T_{ij} \le 2^{10}(1 + 2^{-51})^2(1 + u)^{K+1}S_{ij}$.
 \end{proof}
