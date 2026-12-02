@@ -167,8 +167,9 @@ Table~\ref{tab:ozaki} gives the parameters.
   the code takes as $\sum_ky_k\RN(1/m_k)$, summed in binary64 and rounded. It forms the sum in slots of $W_O$ bits
   from slot $S_0$ up, the residues times the $W_O$-bit limbs of $M/m_k$ less $q$ times those of $M$, and carries the
   slots into balanced digits, $|d| \le 2^{W_O-1}$.
-\item \emph{Rounding.} The digits from digit $J_0$ up, of weight $2^{B-2}$ and above, are added in $N_C$ pairs,
-  rounded to the format by its renormalization, and multiplied by $2^{2-2B}/(\sigma_i\sigma'_j)$.
+\item \emph{Rounding.} The digits from digit $J_0$ up, of weight $2^{B-2}$ and above, are added in $N_C$ pairs and
+  scaled by $2^{2-2B}$, rounded to the format by its renormalization, and multiplied by $2^{2B-2}/(\sigma_i\sigma'_j) =
+  2^{e_i+e'_j}$.
 \end{itemize}
 The error of an entry is measured against $S_{ij} = \sum_h|L_{ih}U_{hj}|$ and $T_{ij} = \max_h|L_{ih}|\sum_h|U_{hj}| +
 \max_h|U_{hj}|\sum_h|L_{ih}|$. $T_{ij}$ can exceed $S_{ij}$ by any factor: a row whose entries span many binades keeps
