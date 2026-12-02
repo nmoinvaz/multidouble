@@ -192,14 +192,15 @@ def _parts(names, *v):
 
 
 def qd_solve(a0, a1, a2, a3, b0, b1, b2, b3):
-    """x with A x = b in quad-double, by LU with partial pivoting (the Rust crate's QDLu, getf2 order, its updates 8
-    rows at a time on the best SIMD backend, bitwise the same on every backend): A as four (n, n) part arrays (A = a0 +
-    a1 + a2 + a3 entrywise), b as four part arrays of shape (n,), or (n, k) for k right-hand sides, the columns of b.
-    Each entry is the exact sum of its four parts in any order, so any four parts summing to the value will do, and
-    normalized parts give the bits of their renormalization as before. The error is about cond(A) 2^-209 relative
-    (partial pivoting is backward stable). Returns the four parts of x, of b's shape. Raises ValueError if A is singular
-    (an exactly zero pivot), if A or b has an entry that is not finite, or for mismatched shapes. QDLu(a0, a1, a2,
-    a3).solve(b0, b1, b2, b3) gives the same bits and keeps the factors."""
+    """x with A x = b in quad-double, by LU with partial pivoting (the Rust crate's QDLu: getf2 order below n = 64,
+    blocked from there with the trailing products by Ozaki scheme II, its updates 8 rows at a time on the best SIMD
+    backend, bitwise the same on every backend): A as four (n, n) part arrays (A = a0 + a1 + a2 + a3 entrywise), b as
+    four part arrays of shape (n,), or (n, k) for k right-hand sides, the columns of b. Each entry is the exact sum of
+    its four parts in any order, so any four parts summing to the value will do, and normalized parts give the bits of
+    their renormalization as before. The error is about cond(A) 2^-209 relative (partial pivoting is backward stable).
+    Returns the four parts of x, of b's shape. Raises ValueError if A is singular (an exactly zero pivot), if A or b has
+    an entry that is not finite, or for mismatched shapes. QDLu(a0, a1, a2, a3).solve(b0, b1, b2, b3) gives the same
+    bits and keeps the factors."""
     a = _parts(("a0", "a1", "a2", "a3"), a0, a1, a2, a3)
     b = _parts(("b0", "b1", "b2", "b3"), b0, b1, b2, b3)
     return _md.qd_solve(*a, *b)

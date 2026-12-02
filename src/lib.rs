@@ -94,6 +94,7 @@ pub(crate) mod lane32;
 pub mod linalg;
 pub mod od;
 pub mod ov;
+mod ozaki;
 pub mod pack;
 pub mod precision;
 pub mod qd;
