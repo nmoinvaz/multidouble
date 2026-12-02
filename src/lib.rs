@@ -22,7 +22,8 @@
 //! * [`any_order`]: how the constructors `QD::new`, `OD::new` and `OV::new` take their parts in any order, and the
 //!   controls' mutations of the constructors.
 //! * [`explog`]: `exp` and `ln` of [`dd::DD`], [`qd::QD`] and [`od::OD`], and of their lanes [`dv::DV`], [`qv::QV`]
-//!   and [`ov::OV`] with each lane's bits.
+//!   and [`ov::OV`] with each lane's bits; [`v8::V8`]'s by the double-double functions, rounded. Every lane type
+//!   takes them with its tangents or Taylor coefficients ([`dual::Lane::exp`], [`dual::Lane::ln`]).
 //! * [`precision`]: one trait, [`precision::Precision`], over double-double ([`precision::Double`]), quad-double
 //!   ([`precision::Quad`]) and octo-double ([`precision::Octo`]), naming each kind of type once and delegating to
 //!   each precision's own methods, so code written once gives bitwise the results of the code written for one

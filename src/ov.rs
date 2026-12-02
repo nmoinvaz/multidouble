@@ -683,6 +683,12 @@ impl<S: Simd> crate::dual::Lane for OV<S> {
     fn sqrt(self) -> Self {
         OV::sqrt(self)
     }
+    fn exp(self) -> Self {
+        OV::exp(self)
+    }
+    fn ln(self) -> Self {
+        OV::ln(self)
+    }
     const BLOCK_MIN: usize = 16;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_expansion(x, y, acc)
