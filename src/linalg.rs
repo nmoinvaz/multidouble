@@ -2679,9 +2679,12 @@ impl QDLu {
     /// quad-double err by about 32 2^-209 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij (rows or
     /// columns whose parts differ widely in scale, where the normwise bound would lose bits against getf2), the entry
     /// takes the panel's updates in quad-double in order instead, so every entry errs by at most about 2^-206 S_ij.
-    /// Every backend gives the same bits. Steps 2 and 3 run in parallel over chunks of 8 columns when par. Updates
-    /// that cannot change a value are skipped, as in `factor`: zero multipliers, zero pivot-row entries, 8-row blocks
-    /// of L21 and columns of U12 that are exactly zero.
+    /// So does an entry that the product, or its subtraction, cancels to exactly zero with S_ij > 0. The product still
+    /// drops terms below 2^-218 of a row's scale, so a matrix singular to quad-double precision can give a zero pivot
+    /// where getf2's order gives a tiny one (`factor_unblocked` keeps getf2's). Every backend gives the same bits.
+    /// Steps 2 and 3 run in parallel over chunks of 8 columns when par. Updates that cannot change a value are
+    /// skipped, as in `factor`: zero multipliers, zero pivot-row entries, 8-row blocks of L21 and columns of U12 that
+    /// are exactly zero.
     pub fn factor_blocked(n: usize, ld: usize, c: [Vec<f64>; 4], par: bool) -> Result<QDLu, String> {
         let ctl = QdLuControl::None;
         simd::dispatch(FactorQdBlocked { n, ld, c, par, ctl })
@@ -2848,6 +2851,8 @@ impl QDLu {
                                     if ctl == QdLuControl::UpdateDd {
                                         r = QV::from_dv(r.to_dv());
                                     }
+                                    // a nonzero product that cancels the entry to exactly zero
+                                    let flag = flag.or(r.c[0].eq(V8::zero()).and(p.c[0].ne(V8::zero())));
                                     if flag.bits() != 0 && ctl != QdLuControl::NoFallback {
                                         let mut v = a;
                                         for h in 0..jb {
@@ -3330,10 +3335,12 @@ impl ODLu {
     /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's 32 updates in
     /// octo-double err by about 32 2^-418 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij, or either
     /// overflows, the entry takes the panel's updates in octo-double in order instead, so every entry errs by at most
-    /// about 2^-423.7 S_ij, most of it the rounding to octo-double. Every backend gives the same bits. Steps 2 and 3
-    /// run in parallel over chunks of 8 columns when par. Updates that cannot change a value are skipped, as in
-    /// `factor_unblocked`: zero multipliers, zero pivot-row entries, 8-row blocks of L21 and columns of U12 that are
-    /// exactly zero.
+    /// about 2^-423.7 S_ij, most of it the rounding to octo-double. So does an entry that the product, or its
+    /// subtraction, cancels to exactly zero with S_ij > 0. The product still drops terms below 2^-439 of a row's scale,
+    /// so a matrix singular to octo-double precision can give a zero pivot where getf2's order gives a tiny one
+    /// (`factor_unblocked` keeps getf2's). Every backend gives the same bits. Steps 2 and 3 run in parallel over chunks
+    /// of 8 columns when par. Updates that cannot change a value are skipped, as in `factor_unblocked`: zero
+    /// multipliers, zero pivot-row entries, 8-row blocks of L21 and columns of U12 that are exactly zero.
     pub fn factor_blocked(n: usize, ld: usize, c: [Vec<f64>; 8], par: bool) -> Result<ODLu, String> {
         let ctl = OdLuControl::None;
         simd::dispatch(FactorOdBlocked { n, ld, c, par, ctl })
@@ -3485,6 +3492,8 @@ impl ODLu {
                                     if ctl == OdLuControl::UpdateQd {
                                         r = OV::from_qv(r.to_qv());
                                     }
+                                    // a nonzero product that cancels the entry to exactly zero
+                                    let flag = flag.or(r.c[0].eq(V8::zero()).and(pr.c[0].ne(V8::zero())));
                                     if flag.bits() != 0 && ctl != OdLuControl::NoFallback {
                                         let mut v = x;
                                         for h in 0..jb {
