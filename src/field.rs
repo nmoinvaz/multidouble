@@ -161,6 +161,14 @@ impl<T: Lane, const B: usize> Fl<T, B> {
         }
         Fl(r)
     }
+    /// x^(p/q) of every value, q >= 1, with its tangents or series coefficients (`Lane::powr`)
+    pub fn powr(self, p: i32, q: u32) -> Self {
+        let mut r = self.0;
+        for b in 0..B {
+            r[b] = self.0[b].powr(p, q);
+        }
+        Fl(r)
+    }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn adds(self, s: DD) -> Self {
@@ -646,6 +654,17 @@ pub fn cs_w<T: Lane, const B: usize>(
         out[b] = T::fin(a);
     }
     Fl(out)
+}
+
+/// Coefficient k of the series g = f^(p/q), q >= 1, from g's coefficients 0..k - 1: `f[0].powr(p, q)` at k = 0, and
+/// `sum_{j=1..=k} (p j - q (k - j)) f[j] g[k-j] / (q k f[0])` after, from q f g' = p f' g, its weights the exact
+/// integers of `cs_w`. Every lane of `f[0]` must be positive.
+pub fn cs_powr<T: Lane, const B: usize>(g: &[Fl<T, B>], f: &[Fl<T, B>], p: i32, q: u32, k: usize) -> Fl<T, B> {
+    if k == 0 {
+        return f[0].powr(p, q);
+    }
+    let (pf, qf) = (p as f64, q as f64);
+    cs_w(f, g, k, 1, k, |j| pf * j as f64 - qf * (k - j) as f64) / f[0].mulf(qf * k as f64)
 }
 
 /// sum_{j=lo..=hi} (w(j) x[j]) y[k-j] (weights only if weighted) with the B lane vectors' accumulations interleaved,

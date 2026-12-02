@@ -330,6 +330,32 @@ impl<S: Simd, const N: usize> Lane for Jet<S, N> {
         let kf = k as f64;
         into.c[k] = (x.c[k].mul_f(kf) - a.finish()) / x.c[0].mul_f(kf);
     }
+    /// y = x^(p/q) by y_0 = x_0^(p/q) and y_k = sum_(0<j<=k) (p j - q (k - j)) x_j y_(k-j) / (q k x_0), each
+    /// coefficient by `powr_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::powr_at(&self, p, q, k, &mut y);
+        }
+        y
+    }
+    /// `powr`'s coefficient k, from the power's lower coefficients in `into`; the weights p j - q (k - j) are exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr_at(x: &Self, p: i32, q: u32, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].powr(p, q);
+            return;
+        }
+        let mut a = DDotAcc::zero();
+        for j in 1..=k {
+            let w = (p as i64 * j as i64 - q as i64 * (k - j) as i64) as f64;
+            a = a.add_prod(x.c[j].mul_f(w), into.c[k - j]);
+        }
+        into.c[k] = a.finish() / x.c[0].mul_f((q as u64 * k as u64) as f64);
+    }
     type S = S;
     type Acc = [DDotAcc<S>; N];
     type P = Series<N>;
@@ -894,6 +920,32 @@ impl<S: Simd, const N: usize> Lane for QJet<S, N> {
         }
         let kf = k as f64;
         into.c[k] = (x.c[k].mul_f(kf) - a.finish()) / x.c[0].mul_f(kf);
+    }
+    /// y = x^(p/q) by y_0 = x_0^(p/q) and y_k = sum_(0<j<=k) (p j - q (k - j)) x_j y_(k-j) / (q k x_0), each
+    /// coefficient by `powr_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::powr_at(&self, p, q, k, &mut y);
+        }
+        y
+    }
+    /// `powr`'s coefficient k, from the power's lower coefficients in `into`; the weights p j - q (k - j) are exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr_at(x: &Self, p: i32, q: u32, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].powr(p, q);
+            return;
+        }
+        let mut a = QDotAcc::zero();
+        for j in 1..=k {
+            let w = (p as i64 * j as i64 - q as i64 * (k - j) as i64) as f64;
+            a = a.add_prod(x.c[j].mul_f(w), into.c[k - j]);
+        }
+        into.c[k] = a.finish() / x.c[0].mul_f((q as u64 * k as u64) as f64);
     }
     type S = S;
     type Acc = [QDotAcc<S>; N];
@@ -1501,6 +1553,32 @@ impl<S: Simd, const N: usize> Lane for OJet<S, N> {
         }
         let kf = k as f64;
         into.c[k] = (x.c[k].mul_f(kf) - a.finish()) / x.c[0].mul_f(kf);
+    }
+    /// y = x^(p/q) by y_0 = x_0^(p/q) and y_k = sum_(0<j<=k) (p j - q (k - j)) x_j y_(k-j) / (q k x_0), each
+    /// coefficient by `powr_at`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr(self, p: i32, q: u32) -> Self {
+        let mut y = self;
+        for k in 0..N {
+            Self::powr_at(&self, p, q, k, &mut y);
+        }
+        y
+    }
+    /// `powr`'s coefficient k, from the power's lower coefficients in `into`; the weights p j - q (k - j) are exact
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn powr_at(x: &Self, p: i32, q: u32, k: usize, into: &mut Self) {
+        if k == 0 {
+            into.c[0] = x.c[0].powr(p, q);
+            return;
+        }
+        let mut a = ODotAcc::zero();
+        for j in 1..=k {
+            let w = (p as i64 * j as i64 - q as i64 * (k - j) as i64) as f64;
+            a.add_prod_mut(&x.c[j].mul_f(w), &into.c[k - j]);
+        }
+        into.c[k] = a.finish() / x.c[0].mul_f((q as u64 * k as u64) as f64);
     }
     type S = S;
     type Acc = [ODotAcc<S>; N];

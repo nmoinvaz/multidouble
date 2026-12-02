@@ -1009,6 +1009,9 @@ impl<S: Simd> crate::dual::Lane for QV<S> {
     fn ln(self) -> Self {
         QV::ln(self)
     }
+    fn powr(self, p: i32, q: u32) -> Self {
+        QV::powr(self, p, q)
+    }
     const BLOCK_MIN: usize = 64;
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_expansion(x, y, acc)
