@@ -946,3 +946,302 @@ fn control_the_plain_conversions_fail_the_edges() {
     let naive = |s: &str| QD::parse(s).map(QD::to_dd);
     assert!(!edges_ok::<DD>(&<DD as Real>::from_dd, &naive));
 }
+
+// ---- hypot and atan2 ----
+
+/// a random f64 of either sign whose exponent field lies in lo..=hi (0 gives a subnormal or a zero)
+fn field_f64(r: &mut Rng, lo: u64, hi: u64) -> f64 {
+    let f = lo + r.next_u64() % (hi - lo + 1);
+    f64::from_bits((r.next_u64() & 1) << 63 | f << 52 | r.next_u64() >> 12)
+}
+
+/// v = m 2^e, m in [1, 2), for a finite v != 0, from its bits (exact, subnormals included)
+fn split(v: f64) -> (f64, i64) {
+    let b = v.abs().to_bits();
+    let frac = (1u64 << 52) - 1;
+    match (b >> 52) as i64 {
+        0 => {
+            let l = 63 - b.leading_zeros() as i64;
+            (f64::from_bits(1023 << 52 | (b << (52 - l)) & frac), l - 1074)
+        }
+        f => (f64::from_bits(1023 << 52 | b & frac), f - 1023),
+    }
+}
+
+/// the gap from |h| to the next f64 up (2^971 at f64::MAX, the gap to 2^1024)
+fn ulp_up(h: f64) -> f64 {
+    let a = h.abs();
+    if a == f64::MAX {
+        2f64.powi(971)
+    } else {
+        f64::from_bits(a.to_bits() + 1) - a
+    }
+}
+
+/// the inputs of the hypot checks: 15000 pairs within 2^60 of each other anywhere in the range, 6000 of subnormal or
+/// tiny values, 20000 of two subnormals, 5000 near overflow, 6000 of independent exponents, and the edges
+fn hypot_inputs() -> Vec<(f64, f64)> {
+    let mut r = Rng(17);
+    let mut v = vec![];
+    for _ in 0..15000 {
+        let x = field_f64(&mut r, 0, 2046);
+        let f = ((x.to_bits() >> 52) & 0x7ff).clamp(60, 1986);
+        v.push((x, field_f64(&mut r, f - 60, f + 60)));
+    }
+    v.extend((0..6000).map(|_| (field_f64(&mut r, 0, 40), field_f64(&mut r, 0, 40))));
+    v.extend((0..20000).map(|_| (field_f64(&mut r, 0, 0), field_f64(&mut r, 0, 0))));
+    v.extend((0..5000).map(|_| (field_f64(&mut r, 1990, 2046), field_f64(&mut r, 1990, 2046))));
+    v.extend((0..6000).map(|_| (field_f64(&mut r, 0, 2046), field_f64(&mut r, 0, 2046))));
+    let t = f64::from_bits(1);
+    v.extend([
+        (3.0, 4.0),
+        (3.0 * t, 4.0 * t),
+        (t, t),
+        (t, 0.0),
+        (f64::MIN_POSITIVE, f64::MIN_POSITIVE),
+        (f64::MAX, 1.0),
+        (f64::MAX, f64::MAX),
+        (f64::MAX / 2.0, f64::MAX / 2.0),
+        (1.0, 1e-30),
+    ]);
+    v
+}
+
+/// whether h is RN(sqrt(x^2 + y^2)), decided exactly: the sum of the squares S against the squares of the midpoints
+/// next to h (ties to even), and an infinite h against the overflow threshold 2^1024 - 2^970; and |h - sqrt S| in
+/// ulps of h, from (h^2 - S) / 2h
+fn hypot_check(x: f64, y: f64, h: f64) -> (bool, f64) {
+    let (dx, dy) = (Dy::from_f64(x), Dy::from_f64(y));
+    let s = dx.mul(&dx).add(&dy.mul(&dy));
+    let top = Dy::sum(&[f64::MAX, 2f64.powi(970)]);
+    if h.is_nan() {
+        return (false, 0.0);
+    }
+    if h.is_infinite() {
+        return (h > 0.0 && s.cmp_abs(&top.mul(&top)).is_ge(), 0.0);
+    }
+    if h == 0.0 {
+        return (s.is_zero() && h.to_bits() == 0, 0.0);
+    }
+    let even = h.to_bits() & 1 == 0;
+    let hi_mid = if h == f64::MAX {
+        top
+    } else {
+        Dy::sum(&[h, f64::from_bits(h.to_bits() + 1)]).ldexp(-1)
+    };
+    let lo_mid = Dy::sum(&[h, f64::from_bits(h.to_bits() - 1)]).ldexp(-1);
+    let (a, b) = (lo_mid.mul(&lo_mid), hi_mid.mul(&hi_mid));
+    let above = match s.cmp_abs(&a) {
+        std::cmp::Ordering::Greater => true,
+        std::cmp::Ordering::Equal => even,
+        std::cmp::Ordering::Less => false,
+    };
+    let below = match s.cmp_abs(&b) {
+        std::cmp::Ordering::Less => true,
+        std::cmp::Ordering::Equal => even,
+        std::cmp::Ordering::Greater => false,
+    };
+    let dh = Dy::from_f64(h);
+    let err = dh
+        .mul(&dh)
+        .sub(&s)
+        .ratio(&Dy::from_f64(h).mul(&Dy::from_f64(ulp_up(h))).ldexp(1));
+    (above && below && h > 0.0, err)
+}
+
+/// the inputs where `f` is not RN(sqrt(x^2 + y^2)), and the largest |f - sqrt(x^2 + y^2)| in ulps
+fn hypot_misses(f: impl Fn(f64, f64) -> f64) -> (Vec<String>, f64) {
+    let (mut bad, mut worst) = (vec![], 0.0f64);
+    for (x, y) in hypot_inputs() {
+        let (ok, err) = hypot_check(x, y, f(x, y));
+        worst = worst.max(err);
+        if !ok {
+            bad.push(format!("hypot({x:e}, {y:e}) = {:e}", f(x, y)));
+        }
+    }
+    (bad, worst)
+}
+
+/// `real::hypot` is the correctly rounded sqrt(x^2 + y^2) at 52009 inputs over the whole range, subnormal results and
+/// overflow included, decided in exact arithmetic, so within 1/2 ulp; its special cases are C's. libm's `hypot`
+/// is compared for information only. Control: the result one ulp up misses at every input but the zeros.
+#[test]
+fn hypot_is_correctly_rounded() {
+    use multidouble::real::hypot;
+    let (bad, worst) = hypot_misses(hypot);
+    let libm = hypot_inputs()
+        .iter()
+        .filter(|&&(x, y)| x.hypot(y).to_bits() != hypot(x, y).to_bits())
+        .count();
+    println!("hypot: largest error {worst:.6} ulp; libm's hypot differs at {libm} inputs (information only)");
+    assert!(bad.is_empty(), "{} misses: {:?}", bad.len(), &bad[..bad.len().min(5)]);
+    assert!(worst <= 0.5, "{worst}");
+    let nan = f64::NAN;
+    let inf = f64::INFINITY;
+    for (x, y, want) in [
+        (3.0, -4.0, 5.0),
+        (0.0, -2.5, 2.5),
+        (-0.0, 0.0, 0.0),
+        (-0.0, -0.0, 0.0),
+        (inf, nan, inf),
+        (nan, -inf, inf),
+        (-inf, 1.0, inf),
+        (f64::MAX, f64::MAX, inf),
+        (f64::MAX, 1.0, f64::MAX),
+        (f64::from_bits(3), f64::from_bits(4), f64::from_bits(5)),
+    ] {
+        assert_eq!(hypot(x, y).to_bits(), want.to_bits(), "hypot({x:e}, {y:e})");
+    }
+    assert!(hypot(nan, 1.0).is_nan() && hypot(0.0, nan).is_nan());
+    let up = |x: f64, y: f64| f64::from_bits(hypot(x, y).to_bits() + 1);
+    let n = hypot_inputs().iter().filter(|&&(x, y)| hypot(x, y) != 0.0).count();
+    assert_eq!(hypot_misses(up).0.len(), n, "control");
+}
+
+/// atan2(y, x) in quad-double, without libm: Newton's step t + tan(theta - t), whose error goes as -d^3 / 3, six
+/// times from the nearest of 0, +-pi/2 and +-pi (|d| <= pi/4). For x, y with the larger in [1, 2) and the smaller
+/// above 2^-110.
+fn atan2_qd(y: f64, x: f64) -> QD {
+    let (qx, qy) = (QD::from_f64(x), QD::from_f64(y));
+    let h = QD::PI * QD::from_f64(0.5);
+    let mut t = match (x.abs() >= y.abs(), x < 0.0, y.is_sign_negative()) {
+        (true, false, _) => QD::ZERO,
+        (true, true, false) => QD::PI,
+        (true, true, true) => -QD::PI,
+        (false, _, false) => h,
+        (false, _, true) => -h,
+    };
+    for _ in 0..6 {
+        let (s, c) = t.sin_cos();
+        t = t + (qy * c - qx * s) / (qx * c + qy * s);
+    }
+    t
+}
+
+/// RN(atan2(y, x)) for finite nonzero x and y, certified: the quad-double angle 2^-180 relative away from any
+/// rounding boundary, or None. Below 2^-100 the angle is u = |y / x| (its next term, u^3 / 3, is under 2^-200 u),
+/// taken from the quotient of the significands and the difference of the exponents, so that a subnormal angle is
+/// rounded once; above, the Newton steps on x and y scaled by one power of two
+fn atan2_rn(y: f64, x: f64) -> Option<(f64, Dy)> {
+    let ((my, ey), (mx, ex)) = (split(y), split(x));
+    let d = if ey - ex < -100 {
+        let u = QD::from_f64(my) / QD::from_f64(mx);
+        let t = if x > 0.0 {
+            u.exact().ldexp(ey - ex)
+        } else {
+            QD::PI.exact().sub(&u.exact().ldexp(ey - ex))
+        };
+        if y < 0.0 {
+            t.neg()
+        } else {
+            t
+        }
+    } else {
+        let e = ey.max(ex);
+        let sc = |m: f64, k: i64| m * 2f64.powi((k - e) as i32);
+        atan2_qd(sc(my, ey).copysign(y), sc(mx, ex).copysign(x)).exact()
+    };
+    let m = d.ldexp(-180);
+    let (a, b) = (d.add(&m).to_f64(), d.sub(&m).to_f64());
+    (a.to_bits() == b.to_bits()).then_some((a, d))
+}
+
+/// the inputs of the atan2 checks: 12000 pairs within 2^60 of each other, 6000 with y far below x (angles near 0
+/// and pi, subnormal ones among them), 3000 with x far below y (near pi/2), 6000 of independent exponents, all signs
+fn atan2_inputs() -> Vec<(f64, f64)> {
+    let mut r = Rng(18);
+    let mut v = vec![];
+    for _ in 0..12000 {
+        let x = field_f64(&mut r, 1, 2046);
+        let f = ((x.to_bits() >> 52) & 0x7ff).clamp(61, 1986);
+        v.push((field_f64(&mut r, f - 60, f + 60), x));
+    }
+    v.extend((0..6000).map(|_| (field_f64(&mut r, 0, 900), field_f64(&mut r, 1000, 2046))));
+    v.extend((0..3000).map(|_| (field_f64(&mut r, 1000, 2046), field_f64(&mut r, 1, 900))));
+    v.extend((0..6000).map(|_| (field_f64(&mut r, 1, 2046), field_f64(&mut r, 1, 2046))));
+    v.retain(|&(y, x)| y != 0.0 && x != 0.0);
+    v
+}
+
+/// the inputs where `f` is not the certified RN(atan2(y, x)), the count uncertified, and the largest |f - atan2| in
+/// ulps
+fn atan2_misses(f: impl Fn(f64, f64) -> f64) -> (Vec<String>, usize, f64) {
+    let (mut bad, mut open, mut worst) = (vec![], 0, 0.0f64);
+    for (y, x) in atan2_inputs() {
+        let got = f(y, x);
+        match atan2_rn(y, x) {
+            Some((want, exact)) => {
+                if got != 0.0 {
+                    worst = worst.max(Dy::from_f64(got).sub(&exact).ratio(&Dy::from_f64(ulp_up(got))));
+                }
+                if got.to_bits() != want.to_bits() {
+                    bad.push(format!("atan2({y:e}, {x:e}) = {got:e}, RN {want:e}"));
+                }
+            }
+            None => open += 1,
+        }
+    }
+    (bad, open, worst)
+}
+
+/// `real::atan2` is the correctly rounded angle at 27000 inputs (certified from quad-double), angles from the
+/// subnormals to pi included, so within 1/2 ulp; and C's values at the zeros and infinities. libm's `atan2` is
+/// compared for information only. Control: the result one ulp up misses at every input.
+#[test]
+fn atan2_is_correctly_rounded() {
+    use multidouble::real::atan2;
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    let (bad, open, worst) = atan2_misses(atan2);
+    let libm = atan2_inputs()
+        .iter()
+        .filter(|&&(y, x)| y.atan2(x).to_bits() != atan2(y, x).to_bits())
+        .count();
+    println!("atan2: largest error {worst:.6} ulp; {open} uncertified; libm's atan2 differs at {libm} inputs (information only)");
+    assert!(
+        bad.is_empty() && open == 0,
+        "{} misses, {open} uncertified: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(5)]
+    );
+    assert!(worst <= 0.5, "{worst}");
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    let tq = 2.356194490192345;
+    for (y, x, want) in [
+        (0.0, 1.0, 0.0),
+        (-0.0, 1.0, -0.0),
+        (0.0, -1.0, PI),
+        (-0.0, -1.0, -PI),
+        (0.0, 0.0, 0.0),
+        (-0.0, 0.0, -0.0),
+        (0.0, -0.0, PI),
+        (-0.0, -0.0, -PI),
+        (1.0, 0.0, FRAC_PI_2),
+        (-1.0, 0.0, -FRAC_PI_2),
+        (1.0, -0.0, FRAC_PI_2),
+        (-1.0, -0.0, -FRAC_PI_2),
+        (1e300, 1e-300, FRAC_PI_2),
+        (-1e-300, 1e300, -0.0),
+        (1.0, inf, 0.0),
+        (-1.0, inf, -0.0),
+        (1.0, -inf, PI),
+        (-1.0, -inf, -PI),
+        (0.0, -inf, PI),
+        (inf, inf, FRAC_PI_4),
+        (-inf, inf, -FRAC_PI_4),
+        (inf, -inf, tq),
+        (-inf, -inf, -tq),
+        (inf, 1.0, FRAC_PI_2),
+        (-inf, -5.0, -FRAC_PI_2),
+        (1.0, 1.0, FRAC_PI_4),
+        (f64::from_bits(1), f64::from_bits(1), FRAC_PI_4),
+        // u = 3 2^-1075, a midpoint of the subnormal grid: atan u < u rounds down, where y / x ties to even, up
+        (f64::from_bits(3), 2.0, f64::from_bits(1)),
+    ] {
+        assert_eq!(atan2(y, x).to_bits(), want.to_bits(), "atan2({y:e}, {x:e})");
+    }
+    assert!(atan2(nan, 1.0).is_nan() && atan2(1.0, nan).is_nan() && atan2(nan, inf).is_nan());
+    assert_eq!((f64::from_bits(3) / 2.0).to_bits(), 2, "the midpoint case is one");
+    let up = |y: f64, x: f64| f64::from_bits(atan2(y, x).to_bits() + 1);
+    let (bad, _, _) = atan2_misses(up);
+    assert_eq!(bad.len(), atan2_inputs().len(), "control");
+}

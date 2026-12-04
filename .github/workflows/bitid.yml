@@ -75,7 +75,8 @@ jobs:
       # the controls: dd.arith perturbed on one job (windows_x64_generic), which the comparison between jobs must
       # catch, or on every job, which only the baseline can; likewise one twiddle of the f64 FFT planted one ulp off,
       # every pivot's ln|u| of the complex log-determinant planted one ulp up, and the first value of each item of the
-      # paths that took libm before (real.f64_exp_ln, dd.pow2_near, dd.powi, powr.f64_dd_qd_od, dd.sqrt_tiny) one ulp up
+      # libm-free paths (real.f64_exp_ln, dd.pow2_near, dd.powi, powr.f64_dd_qd_od, dd.sqrt_tiny, real.hypot,
+      # real.atan2) one ulp up
       PERTURB: >-
         ${{ (inputs.control == 'everywhere' || (inputs.control == 'one_platform' && matrix.name == 'windows_x64_generic'))
         && 'dd.arith' || '' }}
