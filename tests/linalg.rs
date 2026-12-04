@@ -1879,3 +1879,46 @@ fn dd_lu_pinned_bits() {
     ];
     common::assert_pinned(&names, &dd_lu_outputs(false), &dd_lu_outputs(true), &want);
 }
+
+/// Whether `got` is the ln|x| that `logdet` must give for a pivot x: the double-double logarithm rounded once to f64,
+/// bit for bit (the platform's libm `ln` is not specified to the last bit), and within an ulp of libm's
+fn ln_pivot_ok(x: f64, got: f64) -> bool {
+    let libm = x.abs().ln();
+    got.to_bits() == DD::from_f64(x.abs()).ln().hi.to_bits() && (got - libm).abs() <= libm.abs() * f64::EPSILON
+}
+
+/// ln|det| of a 1 x 1 matrix is `ln_pivot_ok` of its pivot in the double-double and the quad-double LU, and the sign is
+/// the pivot's. The pivots: every power of two, the subnormal ones among them, the values next to 1, f64's extremes and
+/// 4000 random bit patterns, each also negated. Control: the check rejects the logarithm one ulp up, for every pivot.
+#[test]
+fn ln_det_is_the_double_double_logarithm() {
+    let mut r = Rng(0x1d);
+    let mut xs: Vec<f64> = (1..=2046u64).map(|e| f64::from_bits(e << 52)).collect();
+    xs.extend((0..52).map(|b| f64::from_bits(1u64 << b)));
+    xs.extend((-64i32..=64).map(|k| 1.0 + k as f64 * f64::EPSILON));
+    xs.extend([f64::MAX, f64::MIN_POSITIVE, 5e-324]);
+    xs.extend(
+        (0..4000)
+            .map(|_| f64::from_bits(r.next_u64() & 0x7fff_ffff_ffff_ffff))
+            .filter(|x| x.is_finite() && *x != 0.0),
+    );
+    let ld = ld_for(1);
+    let col = |v: f64| {
+        let mut c = vec![0.0; ld];
+        c[0] = v;
+        c
+    };
+    for x in xs.iter().flat_map(|&x| [x, -x]) {
+        let sign = if x < 0.0 { -1.0 } else { 1.0 };
+        for (name, got) in logdets(1, ld, &col(x), &col(0.0), DdLuControl::None, QdLuControl::None)
+            .iter()
+            .zip(["DDLu", "QDLu"])
+            .map(|(g, n)| (n, g.expect("factor")))
+        {
+            assert_eq!(got.0, sign, "{name} sign of {x:e}");
+            assert!(ln_pivot_ok(x, got.1), "{name} ln|{x:e}| = {:e}", got.1);
+            let up = f64::from_bits(got.1.to_bits() + 1);
+            assert!(!ln_pivot_ok(x, up), "{name} control, {x:e}");
+        }
+    }
+}

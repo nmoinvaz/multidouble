@@ -238,7 +238,7 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>) {
         lu.solve(&mut x);
         lu.solve_t(&mut y);
         x.iter().chain(&y).for_each(|&v| w.dd(v));
-        // the sign and the pivots' range, not ln|det|, which libm's ln forms
+        // the sign and the pivots' range; ln|det| is hashed by "linalg.logdet"
         let (sign, _) = lu.logdet();
         let (pmin, pmax) = lu.pivot_range();
         [sign, pmin, pmax].iter().for_each(|&v| w.f(v));
@@ -260,7 +260,7 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>) {
         let mut x: Vec<QD> = (0..n).map(|_| r.qd()).collect();
         lu.solve(&mut x);
         x.iter().for_each(|&v| w.qd(v));
-        // the sign and the pivots' range, not ln|det|, which libm's ln forms
+        // the sign and the pivots' range; ln|det| is hashed by "linalg.logdet"
         let (sign, _) = lu.logdet();
         let (pmin, pmax) = lu.pivot_range();
         [sign, pmin, pmax].iter().for_each(|&v| w.f(v));
