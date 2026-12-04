@@ -1616,3 +1616,38 @@ fn fft_twiddles_are_pinned() {
         &[0x76ef_d2b1_e51f_fd71],
     );
 }
+
+/// A table one ulp off in one entry (`MUT_FFT_TWIDDLE`) leaves the products bit for bit as they are, because each
+/// transform value is rounded to an integer, and moves the largest distance of a value from an integer. The second
+/// is the control: the planted table reaches the transforms.
+#[test]
+fn fft_products_do_not_see_a_twiddle_ulp() {
+    let mut r = Rng(5);
+    let lg = |_: usize, _: usize, r: &mut Rng| 2.0 * (r.unit() - 0.5);
+    let a: Vec<DV> = series(&mut r, 1500, lg, |_, _| false);
+    let b: Vec<DV> = series(&mut r, 1500, lg, |_, _| false);
+    let run = |mutate: u8| {
+        fast(
+            &a,
+            &b,
+            1500,
+            &Cfg {
+                mutate,
+                ..Cfg::default()
+            },
+        )
+    };
+    let ((x, st), (y, planted)) = (run(0), run(MUT_FFT_TWIDDLE));
+    for s in [&st, &planted] {
+        assert!(
+            s.pairs > 0 && s.direct == 0 && s.tiles == 0 && s.ntt == 0 && s.fallback == 0,
+            "{s:?}"
+        );
+    }
+    assert!(words(&x) == words(&y), "the planted twiddle changed a product's bits");
+    assert!(
+        st.max_frac != planted.max_frac,
+        "max_frac {:e} with the planted twiddle, the same without",
+        planted.max_frac
+    );
+}
