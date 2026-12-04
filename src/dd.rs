@@ -27,6 +27,17 @@ pub fn two_prod(a: f64, b: f64) -> (f64, f64) {
     (p, a.mul_add(b, -p))
 }
 
+/// 2^e as an f64 from its bits, exact for -1074 <= e <= 1023 and +inf for e = 1024: the powers of two of the crate,
+/// whose value `f64::powi` leaves to the optimizer (a constant folded by the compiling host's `pow`, 2^-1074 as 0 at
+/// run time)
+pub(crate) const fn pow2i(e: i32) -> f64 {
+    if e >= -1022 {
+        f64::from_bits(((e + 1023) as u64) << 52)
+    } else {
+        f64::from_bits(1u64 << (e + 1074))
+    }
+}
+
 /// The power of two nearest to x in the logarithm (within a factor of sqrt 2; x > 0, finite, and inside the range
 /// whose nearest power of two is a normal f64, about 2^-1022 to 2^1023, which debug builds check): the scale for
 /// computing in a variable rescaled by a power of two (`DD::mul_pwr2`, `crate::dual::Lane::mul_pwr2`), e.g. a
@@ -163,7 +174,7 @@ impl DD {
         }
         // 2^(2k) with k = -484, the least even power of two the theorem allows in binary64
         if self.hi < f64::from_bits((1023 - 968) << 52) {
-            return self.mul_pwr2(2f64.powi(972)).sqrt().mul_pwr2(2f64.powi(-486));
+            return self.mul_pwr2(pow2i(972)).sqrt().mul_pwr2(pow2i(-486));
         }
         let sh = self.hi.sqrt();
         // exact: the remainder of a correctly rounded square root, by one fused multiply-add

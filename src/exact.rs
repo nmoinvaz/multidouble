@@ -3,6 +3,7 @@
 //! Used by `qd` and `od` for decimal parsing (the exact decimal value, then the components by greedy round-to-nearest)
 //! and printing (the exact decimal expansion of the components' sum, correctly rounded to the digits asked for), and
 //! by the tests as their error-free reference. Nothing here is on a hot path; clarity over speed.
+use crate::dd::pow2i;
 use std::cmp::Ordering;
 
 /// Unsigned big integer, little-endian 64-bit limbs, no high zero limbs.
@@ -471,7 +472,7 @@ impl Dy {
         } else {
             self.m.0[0] << (64 - l)
         };
-        Some((t as f64 / 2f64.powi(63), self.e + l - 1))
+        Some((t as f64 / pow2i(63), self.e + l - 1))
     }
     /// |self| / |o| as f64 (0 if self is zero, inf if o is zero); about 1e-16 relative
     pub fn ratio(&self, o: &Dy) -> f64 {
@@ -485,7 +486,7 @@ impl Dy {
                 } else if k < -1000 {
                     0.0
                 } else {
-                    fa / fb * 2f64.powi(k as i32)
+                    fa / fb * pow2i(k as i32)
                 }
             }
         }

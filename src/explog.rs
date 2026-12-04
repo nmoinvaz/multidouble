@@ -698,7 +698,7 @@ fn bound_expos<T: Prec>(v: T) -> [i32; 8] {
     let s = v.abs_sums();
     let mut e = [0; 8];
     for j in 0..T::L {
-        e[j] = expo(s[j] * (1.0 + 2f64.powi(-48)));
+        e[j] = expo(s[j] * (1.0 + pow2(-48)));
     }
     e
 }
@@ -1063,7 +1063,7 @@ fn ln_f64_sum<L: Limb>(m: L, e: L) -> L {
     }
     let y = e.fma(L::splat(std::f64::consts::LN_2), s.add(s).mul(v));
     if mutate::on(mutate::LN_START) {
-        y.mul(L::splat(1.0 + 2f64.powi(-20)))
+        y.mul(L::splat(1.0 + pow2(-20)))
     } else {
         y
     }

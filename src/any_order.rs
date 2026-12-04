@@ -29,7 +29,7 @@
 //!
 //! With the cargo feature `mutate`, `mutate::set(id)` breaks the constructors on purpose in the current thread, for
 //! the controls of `tests/any_order.rs`; without it the hooks are compile-time `false`.
-use crate::dd::two_sum;
+use crate::dd::{pow2i, two_sum};
 use std::cmp::Ordering;
 
 /// Deliberate breakage of the constructors `DD::new`, `QD::new`, `OD::new` and `OV::new` for the controls (feature
@@ -113,7 +113,7 @@ pub(crate) fn ulp(a: f64) -> f64 {
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub(crate) fn on_ladder<const N: usize>(x: &[f64; N]) -> bool {
-    let quick = (0..N - 1).fold(true, |m, k| m & (x[k + 1].abs() * 2f64.powi(53) <= x[k].abs()));
+    let quick = (0..N - 1).fold(true, |m, k| m & (x[k + 1].abs() * pow2i(53) <= x[k].abs()));
     quick || (0..N - 1).all(|k| x[k + 1] == 0.0 || (x[k] != 0.0 && x[k + 1].abs() <= ulp(x[k])))
 }
 

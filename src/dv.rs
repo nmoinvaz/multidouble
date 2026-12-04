@@ -5,7 +5,7 @@
 //! `DDotAcc` accumulates a sum of double-double products as (s, e): each product is formed exactly to ~2^-104,
 //! its leading part is added to s with an error-free two-sum and all error terms go into e (Ogita-Rump-Oishi
 //! Sum2 style). The result carries ~2^-104 relative to the sum of |terms|, at half the cost of chained DD adds.
-use crate::dd::DD;
+use crate::dd::{pow2i, DD};
 use crate::simd::Simd;
 use crate::v8::{Divisor, V8};
 use std::ops::{Add, Div, Mul, Neg, Sub};
@@ -156,8 +156,8 @@ impl<S: Simd> DV<S> {
                 let regular = self.hi.gt(zero).and(self.hi.ne(V8::splat(f64::INFINITY)));
                 // DD::sqrt's bound of the theorem's condition, 2^-968, and its exact scalings
                 let small = V8::splat(f64::from_bits((1023 - 968) << 52)).gt(self.hi);
-                let up = small.sel(V8::splat(2f64.powi(972)), one);
-                let down = small.sel(V8::splat(2f64.powi(-486)), one);
+                let up = small.sel(V8::splat(pow2i(972)), one);
+                let down = small.sel(V8::splat(pow2i(-486)), one);
                 let (hi, lo) = (self.hi.mul(up), self.lo.mul(up));
                 let sh = hi.sqrt();
                 // exact: the remainder of a correctly rounded square root, by one fused multiply-add
