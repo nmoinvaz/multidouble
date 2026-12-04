@@ -110,6 +110,7 @@ differences at their best step lose about a third of the digits:
 | `linalg::clu_logdet`, `linalg::clu_pivots` | ln\|det\|, arg det and the pivots of a complex double-double matrix |
 | `linalg::QDLu`, `linalg::ODLu` | dense LU in quad-double and octo-double on 8-row lanes, for systems too ill-conditioned for the precision below (an `ODLu` solve errs by about cond(A) 2⁻⁴¹⁸); `QDLu` is blocked from n = 64 and `ODLu` from n = 40, with their trailing products formed exactly in `f64` by Ozaki scheme II, and `QDLu` also gives the sign and ln\|det\| |
 | `linalg::lu_rect_f64`, `linalg::StaircaseLu` | the `f64` LU of a block of columns, and of a staircase system with one global parameter, as multiple shooting gives |
+| `dense::inv`, `dense::lstsq`, `dense::eigh` | the inverse, least squares with (AᵀA)⁻¹ by Householder QR, and the eigensystem of a symmetric matrix by cyclic Jacobi, in double-double corrected by quad-double residuals, serial in one order, so the same bits on every machine |
 
 On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves keep a correct digit up to n = 12 in
 `f64`, 22 in double-double, 44 in quad-double and 87 in octo-double:
@@ -138,6 +139,22 @@ the ordered sums' time on an Apple M5 and 62% on the i7-7700, and one octo-doubl
 ![Time to apply the spectral derivative matrix to a quad-double field by the ordered sums and by residues against M, on ARM64 and x86-64](docs/qd-dmat.svg)
 
 ![Time to apply the spectral derivative matrix to an octo-double field by the ordered sums and by residues against M, on ARM64 and x86-64](docs/od-dmat.svg)
+
+`dense` is for matrices too ill-conditioned for a double-double method alone, which errs by about cond(A) 2⁻¹⁰⁴, 14
+digits at cond(A) = 10¹⁷:
+
+- `inv` factors A by `DDLu` and refines the inverse with I − AX formed in quad-double [[12]](#ref-mol67).
+- `lstsq` factors A by Householder QR in double-double [[13]](#ref-gol65). It refines x and the residual on the
+  augmented system [I A; Aᵀ 0], its residuals in quad-double [[14]](#ref-bjo67), and gives (AᵀA)⁻¹ by column from the
+  same refined solve.
+- `eigh` runs cyclic Jacobi [[15]](#ref-jac1846) with Rutishauser's rotations [[16]](#ref-rut66) and Demmel and
+  Veselić's threshold [[17]](#ref-dv92). Each eigenvalue is then the Rayleigh quotient of its eigenvector in
+  quad-double, so the small eigenvalues keep their relative accuracy.
+
+A refinement step multiplies the error by about cond(A) 2⁻¹⁰⁴. Against mpmath at 100 digits, on Hilbert, Vandermonde and
+planted matrices of condition 5·10¹⁴ to 2·10¹⁸, the inverse, x, the residual, (AᵀA)⁻¹ and the eigenvalues hold 32
+digits, R at least 27, and the eigenvectors 17 to 21, as their gaps allow. Their sums run in one fixed order on no threads,
+on lanes whose bits are the scalar operations', so every machine and backend gives the same bits.
 
 ### Series products
 
@@ -280,7 +297,8 @@ rounded.
 [`python/`](python/README.md) is a Python package of the same arithmetic on numpy arrays: elementwise double-double add,
 subtract, multiply and divide on (hi, lo) array pairs on the best backend the CPU has, double-double, quad-double and
 octo-double LU solves (`od_solve` takes eight part arrays), the sign and ln|det| of a real matrix in double-double and
-quad-double (`dd_logdet`, `qd_logdet`), quad-double and octo-double arrays plus a double-double one or a multiple of
+quad-double (`dd_logdet`, `qd_logdet`), the inverse, least squares and symmetric eigensystem of `dense` (`dd_inv`,
+`dd_lstsq`, `dd_eigh`), quad-double and octo-double arrays plus a double-double one or a multiple of
 another (`qd_add_dd`, `qd_axpy`, `od_add_dd`, `od_axpy`), and numpy versions of the error-free transformations (`pip
 install ./python`, which builds it with maturin).
 
@@ -468,6 +486,19 @@ Jacobian at the speed of SIMD f64 code, and at large D, where rounding is amplif
     floating-point matrix multiplication using an integer modular technique", Int. J. High Perform. Comput. Appl., 2026,
     [doi:10.1177/10943420261467787](https://doi.org/10.1177/10943420261467787),
     [arXiv:2504.08009](https://arxiv.org/abs/2504.08009).
+12. <a id="ref-mol67"></a>C. B. Moler, "Iterative refinement in floating point", J. ACM 14(2), 316–321, 1967,
+    [doi:10.1145/321386.321394](https://doi.org/10.1145/321386.321394).
+13. <a id="ref-gol65"></a>G. Golub, "Numerical methods for solving linear least squares problems", Numer. Math. 7,
+    206–216, 1965, [doi:10.1007/BF01436075](https://doi.org/10.1007/BF01436075).
+14. <a id="ref-bjo67"></a>Å. Björck, "Iterative refinement of linear least squares solutions I", BIT 7, 257–278, 1967,
+    [doi:10.1007/BF01939321](https://doi.org/10.1007/BF01939321).
+15. <a id="ref-jac1846"></a>C. G. J. Jacobi, "Über ein leichtes Verfahren die in der Theorie der Säcularstörungen
+    vorkommenden Gleichungen numerisch aufzulösen", J. Reine Angew. Math. 30, 51–94, 1846,
+    [doi:10.1515/crll.1846.30.51](https://doi.org/10.1515/crll.1846.30.51).
+16. <a id="ref-rut66"></a>H. Rutishauser, "The Jacobi method for real symmetric matrices", Numer. Math. 9, 1–10, 1966,
+    [doi:10.1007/BF02165223](https://doi.org/10.1007/BF02165223).
+17. <a id="ref-dv92"></a>J. Demmel, K. Veselić, "Jacobi's method is more accurate than QR", SIAM J. Matrix Anal. Appl.
+    13(4), 1204–1245, 1992, [doi:10.1137/0613074](https://doi.org/10.1137/0613074).
 
 ## Related crates
 
