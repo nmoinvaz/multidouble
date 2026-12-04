@@ -76,7 +76,15 @@ fn sel_dv<S: Simd>(m: M8<S>, u: DV<S>, a: DV<S>) -> DV<S> {
 /// b[i] = dd_axpy(b[i], l[i], nt) for i in lo..hi, on the 8-row blocks that meet lo..hi; rows outside keep their value
 /// (bitwise the scalar loop). l's low parts are ll, or zero when None. Every slice holds hi rounded up to 8 rows.
 #[inline(always)]
-fn axpy_rows<S: Simd>(bh: &mut [f64], bl: &mut [f64], lh: &[f64], ll: Option<&[f64]>, lo: usize, hi: usize, nt: DD) {
+pub(crate) fn axpy_rows<S: Simd>(
+    bh: &mut [f64],
+    bl: &mut [f64],
+    lh: &[f64],
+    ll: Option<&[f64]>,
+    lo: usize,
+    hi: usize,
+    nt: DD,
+) {
     let t = DV::<S>::splat(nt);
     let mut i = 8 * (lo / 8);
     while i < hi {
@@ -507,7 +515,7 @@ impl DDLu {
         })
     }
 
-    fn factor_unblocked_on<S: Simd>(
+    pub(crate) fn factor_unblocked_on<S: Simd>(
         n: usize,
         ld: usize,
         mut hi: Vec<f64>,
@@ -621,7 +629,7 @@ impl DDLu {
         })
     }
 
-    fn factor_blocked_on<S: Simd>(
+    pub(crate) fn factor_blocked_on<S: Simd>(
         n: usize,
         ld: usize,
         mut hi: Vec<f64>,
@@ -966,7 +974,7 @@ impl DDLu {
         simd::dispatch(Solve { lu: self, b })
     }
 
-    fn solve_on<S: Simd>(&self, b: &mut [DD]) {
+    pub(crate) fn solve_on<S: Simd>(&self, b: &mut [DD]) {
         S::vectorize(
             #[inline(always)]
             move || {
