@@ -7,7 +7,7 @@
 //! (`lu_rect_f64`) and of a staircase system (`StaircaseLu`), the sign and log-determinant of a real matrix in
 //! double-double and quad-double (`DDLu::logdet`, `QDLu::logdet`), and the log-determinant and pivots of a complex
 //! double-double matrix (`clu_logdet`, `clu_pivots`).
-use crate::dd::{pow2_near, two_prod, two_sum, DD};
+use crate::dd::{pow2_near, pow2i, two_prod, two_sum, DD};
 use crate::dv::{self, DDotAcc, DV};
 use crate::od::OD;
 use crate::ov::OV;
@@ -177,15 +177,6 @@ fn choose_pivot<S: Simd>(col: &[f64], k: usize, n: usize, no_pivot: bool) -> (us
 /// platform's libm `ln` does not give. NaN for a negative x, -inf for zero.
 fn ln_f64(x: f64) -> f64 {
     DD::from_f64(x).ln().hi
-}
-
-/// 2^e as an f64, for -1074 <= e <= 1023
-fn pow2i(e: i32) -> f64 {
-    if e >= -1022 {
-        f64::from_bits(((e + 1023) as u64) << 52)
-    } else {
-        f64::from_bits(1u64 << (e + 1074))
-    }
 }
 
 /// the binary exponent of a finite x != 0, from its bits and at most 1022 so that 2^-e is a normal f64: the scaling by
@@ -4266,7 +4257,7 @@ fn clu_blocked_on<S: Simd>(
                     // pivot, and a_ik,s / u_s is a_ik / u, which can only overflow when the multiplier itself does (a
                     // subnormal pivot under an ordinary entry). The quotients' significands are those of the
                     // unscaled formula, so the factors are bitwise the same wherever that one stays in range.
-                    let isc = 1.0 / pow2_near(mag.clamp(f64::MIN_POSITIVE, 2f64.powi(1022)));
+                    let isc = 1.0 / pow2_near(mag.clamp(f64::MIN_POSITIVE, pow2i(1022)));
                     let (us_r, us_i) = (ur.mul_pwr2(isc), ui.mul_pwr2(isc));
                     let den = us_r * us_r + us_i * us_i;
                     let vr = us_r / den;
@@ -4491,7 +4482,7 @@ fn clu_dense_on<S: Simd>(
                 // and a_ik,s / u_s is a_ik / u, which can only overflow when the multiplier itself does (a
                 // subnormal pivot under an ordinary entry). The quotients' significands are those of the unscaled
                 // formula, so the factors are bitwise the same wherever that one stays in range.
-                let isc = 1.0 / pow2_near(mag.clamp(f64::MIN_POSITIVE, 2f64.powi(1022)));
+                let isc = 1.0 / pow2_near(mag.clamp(f64::MIN_POSITIVE, pow2i(1022)));
                 let (us_r, us_i) = (ur.mul_pwr2(isc), ui.mul_pwr2(isc));
                 let den = us_r * us_r + us_i * us_i;
                 let vr = us_r / den;
