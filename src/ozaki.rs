@@ -28,6 +28,7 @@
 //! 2^-424 S_ij in octo-double (tested, not proved): in all about 2^-205.8 S_ij and 2^-423.7 S_ij, within the error
 //! of the format's own updates. That check uses products and sums in a fixed order, so it too is the same on every
 //! backend.
+use crate::exact::BigU;
 use crate::od::Limb;
 use crate::qv::renorm5;
 use crate::simd::Simd;
@@ -201,6 +202,11 @@ pub(crate) fn pow2(e: i32) -> f64 {
     }
 }
 
+/// M = prod m_i >= 2^j, from M's bit length in big-integer arithmetic: M >= 2^j exactly when M has more than j bits
+fn crt_covers(m: &[u64], j: i32) -> bool {
+    m.iter().fold(BigU::from_u64(1), |p, &v| p.mul_small(v)).bits() as i64 > j as i64
+}
+
 /// The scaling of a row or column whose largest magnitude is 2^e times [1, 2): factors f1 f2 = 2^(B - 1 - e), each a
 /// normal f64, and 2^e, which scales the product back.
 #[derive(Clone, Copy, Debug)]
@@ -226,10 +232,10 @@ where
             *v = x;
             x -= 2;
         }
-        let bits: f64 = m.iter().map(|&v| (v as f64).log2()).sum();
-        let lk = (KLONG as f64).log2();
+        const { assert!(KLONG.is_power_of_two()) };
+        let lk = KLONG.trailing_zeros() as i32;
         // |X| <= K (2^B + P)^2, and X / M below 2^-4 leaves the quotient estimate of `join` exact
-        assert!(bits >= (2 * b) as f64 + lk + 4.0, "{bits}");
+        assert!(crt_covers(&m, 2 * b + lk + 4), "M below 2^(2B + log2 K + 4)");
         // a residue's sum of ND digit products: digits at most P 2^(WI - 1), weights below 2^24
         assert!((ND * P) as f64 * pow2(wi - 1 + 24) < pow2(53) - pow2(25));
         // the top digit of a scaled entry, below 2^(B - WI (ND - 1)), is at most 2^(WI - 1)
@@ -238,7 +244,7 @@ where
         assert!(Q as f64 * pow2(24 + wo) < pow2(52) * 1.2);
         // the kept digits start at 2^(B - 2) and reach above |X|
         assert!(wo * j0 == b - 2 && Self::J0 + 2 * NC <= NS);
-        assert!(((2 * b) as f64 + lk + 0.01) < (wo * (j0 + 2 * NC as i32) - 1) as f64);
+        assert!(2 * b + lk < wo * (j0 + 2 * NC as i32) - 1);
         // the slots left out sum to at most 2^(B - 18), with |slot| < 2^52.2
         assert!(52.2 + (wo * (Self::S0 as i32 - 1)) as f64 + 0.01 < (b - 18) as f64);
         let pow = crate::lane32::pow_mod;
@@ -579,6 +585,37 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// the Q largest primes at most 2^25 - 17, as `new_crt` takes them
+    fn moduli(q: usize) -> Vec<u64> {
+        let mut x = (1u64 << 25) - 17;
+        (0..q)
+            .map(|_| {
+                while !is_prime(x) {
+                    x -= 2;
+                }
+                x -= 2;
+                x + 2
+            })
+            .collect()
+    }
+
+    /// `crt_covers` is M >= 2^j by an exact comparison, for both formats' moduli at their bound (2B + 9 + 4) and at
+    /// every j around M's size; Control: one modulus fewer misses quad-double's bound, which has under one bit to
+    /// spare
+    #[test]
+    fn crt_covers_is_the_exact_comparison() {
+        for (q, b) in [(18, 218), (36, 439)] {
+            let m = moduli(q);
+            let prod = m.iter().fold(BigU::from_u64(1), |p, &v| p.mul_small(v));
+            assert!(crt_covers(&m, 2 * b + 13));
+            for j in 0..(25 * q as i32 + 8) {
+                let want = prod.cmp(&BigU::from_u64(1).shl(j as u64)) != std::cmp::Ordering::Less;
+                assert_eq!(crt_covers(&m, j), want, "q {q} j {j}");
+            }
+        }
+        assert!(!crt_covers(&moduli(17), 2 * 218 + 13));
+    }
     use crate::od::{OdAcc, OD};
     use crate::qd::{QdAcc, QD};
     use crate::simd::Kernel;
