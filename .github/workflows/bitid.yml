@@ -12,7 +12,7 @@ on:
       control:
         description: Control to run
         type: choice
-        options: [none, one_platform, everywhere, twiddle_one_platform, twiddle_everywhere, clu_one_platform, clu_everywhere]
+        options: [none, one_platform, everywhere, twiddle_one_platform, twiddle_everywhere, clu_one_platform, clu_everywhere, libm_one_platform, libm_everywhere]
         default: none
 
 permissions:
@@ -73,15 +73,17 @@ jobs:
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
       # the controls: dd.arith perturbed on one job (windows_x64_generic), which the comparison between jobs must
-      # catch, or on every job, which only the baseline can; likewise one twiddle of the f64 FFT planted one ulp off, and
-      # every pivot's ln|u| of the complex log-determinant planted one ulp up
+      # catch, or on every job, which only the baseline can; likewise one twiddle of the f64 FFT planted one ulp off,
+      # every pivot's ln|u| of the complex log-determinant planted one ulp up, and the first value of each item of the
+      # paths that took libm before (real.f64_exp_ln, dd.pow2_near, dd.powi, powr.f64_dd_qd_od, dd.sqrt_tiny) one ulp up
       PERTURB: >-
         ${{ (inputs.control == 'everywhere' || (inputs.control == 'one_platform' && matrix.name == 'windows_x64_generic'))
         && 'dd.arith' || '' }}
       PLANT: >-
         ${{ (inputs.control == 'twiddle_everywhere' || (inputs.control == 'twiddle_one_platform' && matrix.name == 'windows_x64_generic'))
         && 'twiddle' || (inputs.control == 'clu_everywhere' || (inputs.control == 'clu_one_platform' && matrix.name == 'windows_x64_generic'))
-        && 'clu' || '' }}
+        && 'clu' || (inputs.control == 'libm_everywhere' || (inputs.control == 'libm_one_platform' && matrix.name == 'windows_x64_generic'))
+        && 'libm' || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
