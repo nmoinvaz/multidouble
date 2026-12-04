@@ -66,6 +66,28 @@ pub fn pow2_near(x: f64) -> f64 {
     p
 }
 
+/// `DD::powi`'s test that |h|^k overflows, RN(RN(log2 |h|) k) > 1023: decided by h's exponent e where (e + 1) k <=
+/// 1023 or e k > 1023 settles it, and otherwise from `log2_f64`, the crate's own log2, so that no platform's libm
+/// can move the branch
+fn powi_overflows(h: f64, k: u32) -> bool {
+    let e = ((h.to_bits() >> 52) & 0x7ff) as i64 - 1023;
+    // a NaN takes the direct branch, as log2's NaN did
+    if h.is_nan() || (e + 1) * k as i64 <= 1023 {
+        false
+    } else if e * k as i64 > 1023 {
+        true
+    } else {
+        powi_overflows_near(h, k)
+    }
+}
+
+/// the band between: e k <= 1023 < (e + 1) k, rare, so kept out of `DD::powi`'s inlined body
+#[cold]
+#[inline(never)]
+fn powi_overflows_near(h: f64, k: u32) -> bool {
+    crate::explog::log2_f64(h.abs()) * k as f64 > 1023.0
+}
+
 /// b is a normal power of two (positive or negative): the scales `mul_pwr2` accepts
 #[inline(always)]
 pub fn is_pwr2(b: f64) -> bool {
@@ -199,7 +221,7 @@ impl DD {
             return DD::ONE;
         }
         let k = n.unsigned_abs();
-        if n < 0 && self.hi.abs().log2() * k as f64 > 1023.0 {
+        if n < 0 && powi_overflows(self.hi, k) {
             // self^k overflows while self^n may be representable, below 2^-1022 and so with fewer bits: power the
             // reciprocal instead
             return self.recip().powu(k);
@@ -376,5 +398,58 @@ impl DdAcc {
     pub fn finish(self) -> DD {
         let (hi, lo) = two_sum(self.s, self.e);
         DD { hi, lo }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::powi_overflows;
+    use crate::exact::Dy;
+    use crate::od::OD;
+
+    /// RN(RN(log2 |h|) k) > 1023, `DD::powi`'s test before, with log2 correctly rounded from octo-double (certified
+    /// 2^-400 relative away from a rounding boundary)
+    fn reference(h: f64, k: u32) -> bool {
+        let l = OD::from_f64(h.abs()).ln() / OD::from_f64(2.0).ln();
+        let d = Dy::sum(&l.x);
+        let m = d.ldexp(-400);
+        let (a, b) = (d.add(&m).to_f64(), d.sub(&m).to_f64());
+        assert_eq!(a, b, "log2 {h:e} uncertified");
+        a * k as f64 > 1023.0
+    }
+
+    /// h = 2^(1023/k) and 40 ulps either side, for k = 1..=3000 and a few larger, where the test changes answer, and
+    /// 20000 values from 2^-63 to 2^65 of either sign with k up to 2^20
+    fn cases() -> Vec<(f64, u32)> {
+        let mut v = vec![];
+        for k in (1..=3000u32).chain([4096, 10000, 65536, 1 << 20]) {
+            let c = super::DD::from_f64(1023.0 * std::f64::consts::LN_2 / k as f64).exp().hi;
+            v.extend((-40i64..=40).map(|j| (f64::from_bits((c.to_bits() as i64 + j) as u64), k)));
+        }
+        let mut s = 7u64;
+        for _ in 0..20000 {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let h = f64::from_bits(0x3c00_0000_0000_0000 + (s >> 12) % (0x0800_0000_0000_0000));
+            v.push((if s & 1 == 0 { h } else { -h }, 1 + (s >> 44) as u32 % (1 << 20)));
+        }
+        v
+    }
+
+    fn misses(f: impl Fn(f64, u32) -> bool) -> usize {
+        cases().iter().filter(|&&(h, k)| f(h, k) != reference(h, k)).count()
+    }
+
+    /// the exponent bands and the crate's log2 give the correctly rounded rule on 263000 cases
+    #[test]
+    fn powi_overflows_is_the_rounded_rule() {
+        assert_eq!(misses(powi_overflows), 0);
+        assert!(!powi_overflows(f64::NAN, 3) && !powi_overflows(0.0, 3) && powi_overflows(f64::INFINITY, 3));
+    }
+
+    /// Control: the bands alone, deciding the band between them by e + 1, miss
+    #[test]
+    fn control_bands_alone_miss() {
+        let bands = |h: f64, k: u32| (((h.to_bits() >> 52) & 0x7ff) as i64 - 1022) * k as i64 > 1023;
+        assert!(misses(bands) > 1000);
     }
 }
