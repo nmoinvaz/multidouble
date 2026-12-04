@@ -173,9 +173,15 @@ fn choose_pivot<S: Simd>(col: &[f64], k: usize, n: usize, no_pivot: bool) -> (us
     }
 }
 
+/// ln x of an f64 as the double-double logarithm rounded once to f64: the same bits on every platform, which the
+/// platform's libm `ln` does not give. NaN for a negative x, -inf for zero.
+fn ln_f64(x: f64) -> f64 {
+    DD::from_f64(x).ln().hi
+}
+
 /// (sign, ln|det|) of P A = L U from its pivots u_kk rounded to f64 (`u(k)`) and its row interchanges: the sign of
-/// their product, flipped once per interchange, and the f64 sum of ln|u_kk| for k = 0, 1, ..., n - 1 in turn. The
-/// rule of `DDLu::logdet` and `QDLu::logdet`.
+/// their product, flipped once per interchange, and the f64 sum of ln|u_kk| for k = 0, 1, ..., n - 1 in turn, each
+/// from `ln_f64`. The rule of `DDLu::logdet` and `QDLu::logdet`.
 fn sign_ln_det(perm: &[usize], u: impl Fn(usize) -> f64) -> (f64, f64) {
     let mut sign = 1.0f64;
     let mut la = 0.0f64;
@@ -184,7 +190,7 @@ fn sign_ln_det(perm: &[usize], u: impl Fn(usize) -> f64) -> (f64, f64) {
         if v < 0.0 {
             sign = -sign;
         }
-        la += v.abs().ln();
+        la += ln_f64(v.abs());
         if p != k {
             sign = -sign;
         }
@@ -1122,7 +1128,8 @@ impl DDLu {
     }
 
     /// (sign, ln|det|) of the factored matrix: product of the pivots u_kk, sign flipped per row interchange. Each
-    /// pivot is rounded to f64 (hi + lo), and ln|det| is the f64 sum of their ln|u_kk|.
+    /// pivot is rounded to f64 (hi + lo), and ln|det| is the f64 sum of their ln|u_kk|, each the double-double
+    /// logarithm rounded once (the same bits on every platform).
     pub fn logdet(&self) -> (f64, f64) {
         sign_ln_det(&self.perm, |k| {
             let u = self.at(k, k);
@@ -3035,7 +3042,8 @@ impl QDLu {
     }
 
     /// (sign, ln|det|) of the factored matrix by the rule of `DDLu::logdet`: product of the pivots u_kk, sign flipped
-    /// per row interchange, each pivot rounded to f64 (`QD::to_f64`) and ln|det| the f64 sum of their ln|u_kk|.
+    /// per row interchange, each pivot rounded to f64 (`QD::to_f64`) and ln|det| the f64 sum of their ln|u_kk|, each
+    /// the double-double logarithm rounded once.
     pub fn logdet(&self) -> (f64, f64) {
         sign_ln_det(&self.perm, |k| self.at(k, k).to_f64())
     }
