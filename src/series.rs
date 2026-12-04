@@ -693,7 +693,7 @@ fn direct<S: Simd, E: Expansion<S>>(x: &[E], y: &[E], o: usize, nout: usize, cfg
     }
     let (xs, ys) = if plain {
         // the control: 2^e2 as one f64 on the first factor, by a plain multiply (infinite for a large e2)
-        let f = V8::splat(2f64.powi(e2));
+        let f = V8::splat(scalbn(1.0, e2));
         let pl = |v: &E| -> E {
             let p: Vec<V8<S>> = (0..E::NP).map(|i| v.part(i).mul(f)).collect();
             E::from_parts(&p)
@@ -918,6 +918,11 @@ struct Plan {
     nq: usize,
 }
 
+/// ceil(log2 v) for v >= 1 in integers, so that no rounding of a logarithm can move a plan's digits
+fn ceil_log2(v: usize) -> i32 {
+    (usize::BITS - v.saturating_sub(1).leading_zeros()) as i32
+}
+
 fn plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<Plan> {
     let t = ((cfg.prec + ha.max(hb) + 7 + DB - 1) / DB) as usize;
     let t = t + t % 2;
@@ -925,7 +930,7 @@ fn plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<Plan> {
         return None;
     }
     let w = DB * t as i32 - 2;
-    let lg = ((t * la.min(lb)) as f64).log2().ceil() as i32;
+    let lg = ceil_log2(t * la.min(lb));
     let q0 = (((2 * w - ha - hb - 2 - cfg.prec - 14 - lg) / DB).max(0) as usize).min(2 * t - 2);
     let nq = (2 * t - 1 - q0).div_ceil(2) * 2;
     Some(Plan { t, w, q0, nq })
@@ -956,7 +961,7 @@ fn ntt_plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<NttPlan
             return None;
         }
         let w = b * t as i32 - 2;
-        let lg = ((t * n) as f64).log2().ceil() as i32;
+        let lg = ceil_log2(t * n);
         let q0 = (((2 * w - ha - hb - 2 - cfg.prec - (b - 2) - lg) / b).max(0) as usize).min(2 * t - 2);
         Some(NttPlan { t, w, b, q0 })
     })
@@ -1007,7 +1012,7 @@ fn pair_cost<S: Simd, E: Expansion<S>>(cfg: &Cfg, ha: i32, hb: i32, la: usize, l
     let prods: usize = (pl.q0..=2 * pl.t - 2)
         .map(|q| q.min(pl.t - 1) - q.saturating_sub(pl.t - 1) + 1)
         .sum();
-    let bfly = (l / 2) as f64 * (l as f64).log2().max(1.0);
+    let bfly = (l / 2) as f64 * (l.ilog2() as f64).max(1.0);
     0.76e-6 * np * (la + lb) as f64
         + 6.5e-9 * (pl.t + pl.nq / 2) as f64 * bfly
         + 6.2e-9 * (l / 2 + 1) as f64 * prods as f64
@@ -1025,7 +1030,7 @@ fn ntt_cost<S: Simd, E: Expansion<S>>(np: &NttPlan, la: usize, lb: usize, nout: 
     let prods: usize = (np.q0..=2 * t - 2)
         .map(|q| q.min(t - 1) - q.saturating_sub(t - 1) + 1)
         .sum();
-    let bfly = (l / 2) as f64 * (l as f64).log2().max(1.0);
+    let bfly = (l / 2) as f64 * (l.ilog2() as f64).max(1.0);
     0.76e-6 * npf * (la + lb) as f64
         + NTT_BFLY_S * (2 * t + nq) as f64 * bfly
         + NTT_PROD_S * l as f64 * prods as f64
@@ -2310,6 +2315,18 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
 #[cfg(test)]
 mod tile_tests {
     use super::*;
+
+    /// `ceil_log2` is the least j with 2^j >= v, for v = 1..=2^16 and next to each power of two to the width of usize;
+    /// Control: the bit length, one too many at the powers of two, misses
+    #[test]
+    fn ceil_log2_is_the_least_power() {
+        let least = |v: usize| (0..64).find(|&j| (1u128 << j) >= v as u128).unwrap();
+        let vs: Vec<usize> = (1..=1 << 16)
+            .chain((17..usize::BITS - 1).flat_map(|j| [(1 << j) - 1, 1 << j, (1 << j) + 1]))
+            .collect();
+        assert!(vs.iter().all(|&v| ceil_log2(v) == least(v)));
+        assert!(vs.iter().any(|&v| (usize::BITS - v.leading_zeros()) as i32 != least(v)));
+    }
     use crate::native::OV;
     use crate::simd::Native;
 
