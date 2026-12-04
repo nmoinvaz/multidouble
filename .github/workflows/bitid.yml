@@ -130,5 +130,11 @@ jobs:
       - name: Check the comparison
         run: python3 scripts/bitid_compare.py --selftest
 
+      # the baseline's real.f64_exp_ln and dd.pow2_near against mpmath: every value correctly rounded or exact
+      - name: Check the libm-free items against mpmath
+        run: |
+          python3 -m pip install --quiet mpmath
+          python3 scripts/libm_free_items.py --selftest
+
       - name: Compare
         run: python3 scripts/bitid_compare.py --expect 11 --baseline tests/data/bitid_baseline.json fingerprints/*.json
