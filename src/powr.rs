@@ -16,8 +16,8 @@
 //! gives +0 for p > 0 and +inf for p < 0; x = +inf gives +inf for p > 0 and +0 for p < 0.
 //!
 //! The vectors form each lane by the scalar, so that every lane's bits are the scalar's on every backend.
-//! `V8::powr` rounds the double-double power of each f64 lane to f64, so that it does not depend on the platform's
-//! libm.
+//! `V8::powr` rounds the double-double power of each f64 lane to f64, and `powr::<f64>` rounds that of its argument
+//! (apart from x^(1/2), which is f64's sqrt), so that neither depends on the platform's libm.
 use crate::dd::DD;
 use crate::dv::DV;
 use crate::od::OD;
@@ -125,6 +125,14 @@ fn root<R: Real>(y: R, t: i64, q: u32) -> R {
 /// x^(p/q) in the arithmetic of R, q >= 1 (the module's documentation). Panics on q = 0.
 pub fn powr<R: Real>(x: R, p: i32, q: u32) -> R {
     assert!(q >= 1, "powr: q = 0");
+    // f64, the one-part type: the double-double power rounded once, as `V8::powr` forms each lane, and not the f64
+    // Newton step from a start in `Real::exp` and `Real::ln`, which lands within about an ulp; x^(1/2) stays f64's
+    // sqrt, correctly rounded, which the double-double root rounded once is not where sqrt x lies within its error of
+    // a midpoint
+    let g = gcd(p.unsigned_abs(), q);
+    if R::PARTS == 1 && !(p > 0 && p.unsigned_abs() == g && q == 2 * g) {
+        return R::from_f64(powr(DD::from_f64(x.to_f64()), p, q).hi);
+    }
     if p == 0 {
         return R::ONE;
     }
@@ -139,7 +147,6 @@ pub fn powr<R: Real>(x: R, p: i32, q: u32) -> R {
     if h == f64::INFINITY {
         return R::from_f64(if up { f64::INFINITY } else { 0.0 });
     }
-    let g = gcd(p.unsigned_abs(), q);
     let (a, q) = (p.unsigned_abs() / g, q / g);
     // x^a = y 2^e, e = n q + t: x^(a/q) = (y 2^t)^(1/q) 2^n
     let xa = pow_u(scaled(x, 0), a);

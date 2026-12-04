@@ -139,6 +139,63 @@ fn scalar_powers_meet_the_planted_and_the_reference() {
     assert!(naive > 2f64.powi(-100), "control did not fire");
 }
 
+/// the f64 inputs of `powr::<f64>`'s check: the leading parts of `random_inputs()` and values a few ulps below powers
+/// of two, where the scaling's rounded log2 changes
+fn f64_inputs() -> Vec<f64> {
+    let mut v: Vec<f64> = random_inputs().iter().map(|x| x.hi).collect();
+    v.extend((0..800u64).map(|i| f64::from_bits(2f64.to_bits() - 1 - i % 8) * 2f64.powi((i / 8) as i32 * 9 - 450)));
+    v
+}
+
+/// the inputs where `f` differs from the correctly rounded x^(p/q), certified from `reference` (the octo-double
+/// value 2^-400 relative away from a rounding boundary), over `f64_inputs()` and `PQ` with normal results, and the
+/// count of those checked
+fn f64_misses(f: impl Fn(f64, i32, u32) -> f64) -> (Vec<String>, usize) {
+    let (mut bad, mut n) = (vec![], 0);
+    for &x in &f64_inputs() {
+        for &(p, q) in &PQ {
+            let want = reference(OD::from_f64(x), p, q);
+            let w = want.to_f64().abs();
+            if !(w > 1e-290 && w < 1e290) {
+                continue;
+            }
+            let d = want.exact();
+            let m = d.ldexp(-400);
+            let (a, b) = (d.add(&m).to_f64(), d.sub(&m).to_f64());
+            assert_eq!(a, b, "{x:e}^({p}/{q}) uncertified");
+            n += 1;
+            if f(x, p, q).to_bits() != a.to_bits() {
+                bad.push(format!("{x:e}^({p}/{q})"));
+            }
+        }
+    }
+    (bad, n)
+}
+
+/// Pass, written before the first run: `powr::<f64>` is the correctly rounded power on 2800 inputs (normal results) for
+/// every exponent of `PQ`, `V8::powr`'s lane there, and f64's sqrt for x^(1/2). Control: the results one ulp up miss on
+/// every input.
+#[test]
+fn f64_power_is_correctly_rounded() {
+    use multidouble::powr::powr;
+    let (bad, n) = f64_misses(powr::<f64>);
+    assert!(
+        bad.is_empty(),
+        "{} misses of {n}: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(5)]
+    );
+    for &x in &f64_inputs() {
+        assert_eq!(powr::<f64>(x, 1, 2).to_bits(), x.sqrt().to_bits(), "sqrt {x:e}");
+        for &(p, q) in &PQ {
+            let lane = V8::<Native>::splat(x).powr(p, q).to_array()[0];
+            assert_eq!(lane.to_bits(), powr::<f64>(x, p, q).to_bits(), "{x:e}^({p}/{q})");
+        }
+    }
+    let (up, n) = f64_misses(|x, p, q| f64::from_bits(powr::<f64>(x, p, q).to_bits() + 1));
+    assert_eq!(up.len(), n, "control");
+}
+
 /// whether two double-doubles are the same bits, NaNs as NaNs
 fn same(a: DD, b: DD) -> bool {
     (a.hi.to_bits() == b.hi.to_bits() && a.lo.to_bits() == b.lo.to_bits()) || (a.hi.is_nan() && b.hi.is_nan())
