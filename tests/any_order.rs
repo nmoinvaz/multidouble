@@ -336,9 +336,9 @@ fn reported_cases() {
     assert_eq!(o.x, [1.0, p(-213), p(-270), 0.0, 0.0, 0.0, 0.0, 0.0]);
     let inv = OD::ONE / o;
     assert!(inv.x.iter().all(|x| x.is_finite()) && inv.to_f64() == 1.0, "{inv:?}");
-    // cos 1 = 0.5403023058681398 to f64; the tiny-argument shortcut would give 1
+    // cos 1 = 0.540302305868139717... (mpmath), 0.5403023058681398 to f64; the tiny-argument shortcut would give 1
     let c = o.cos().to_f64();
-    assert!((c - 1f64.cos()).abs() < 1e-15, "{c}");
+    assert!((c - 0.5403023058681398).abs() < 1e-15, "{c}");
     // Greptile's case on this PR: sorted, (-h, -h, p, p) sums p + p first, which overflows, where the sum is -p
     let h = 1.5 * p(1023);
     assert_eq!(QD::new(-h, p(1023), -h, p(1023)).x, [-p(1023), 0.0, 0.0, 0.0]);

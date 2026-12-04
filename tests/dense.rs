@@ -438,7 +438,9 @@ fn ranges_near_overflow_and_underflow() {
     let u = f64::from_bits(1);
     let e = DdMat::from_fn(2, 2, |i, j| DD::from_f64(if i + j == 0 { -u } else { u }));
     let r = dense::eigh(&e, dense::MAX_SWEEPS).unwrap();
-    let c = std::f64::consts::FRAC_PI_8.cos();
+    // cos(pi/8) = sqrt(2 + sqrt 2) / 2, in quad-double
+    let two = QD::from_f64(2.0);
+    let c = ((two + two.sqrt()).sqrt() * QD::from_f64(0.5)).to_f64();
     assert!(
         r.converged && (r.v.at(1, 1).hi - c).abs() <= 1e-15 && (r.v.at(0, 0).hi - c).abs() <= 1e-15,
         "{r:?}"

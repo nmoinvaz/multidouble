@@ -5520,12 +5520,20 @@ mod clu_pivot_tests {
         r * QD::from_f64(pow2i(e))
     }
 
-    /// the angle of (x, y) to quad-double accuracy: two Newton steps of the same form as `atan2_dd`'s, in quad-double,
-    /// from libm's value, so that nothing of `atan2_dd` is in it
+    /// the angle of (x, y) to quad-double accuracy, without libm and nothing of `atan2_dd`: Newton's step
+    /// t + tan(theta - t) in quad-double, whose error goes as -d^3 / 3, six times from the nearest of 0, +-pi/2 and
+    /// +-pi (|d| <= pi/4): 0.21, 3.4e-3, 1.3e-8, 7e-25, 1e-73 and below. A zero y takes its sign to +-pi.
     fn atan2_qd(y: f64, x: f64) -> QD {
         let (qx, qy) = (QD::from_f64(x), QD::from_f64(y));
-        let mut t = QD::from_f64(y.atan2(x));
-        for _ in 0..2 {
+        let h = QD::PI * QD::from_f64(0.5);
+        let mut t = match (x.abs() >= y.abs(), x < 0.0, y.is_sign_negative()) {
+            (true, false, _) => QD::ZERO,
+            (true, true, false) => QD::PI,
+            (true, true, true) => -QD::PI,
+            (false, _, false) => h,
+            (false, _, true) => -h,
+        };
+        for _ in 0..6 {
             let (s, c) = t.sin_cos();
             t = t + (qy * c - qx * s) / (qx * c + qy * s);
         }
