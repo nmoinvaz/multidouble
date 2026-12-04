@@ -120,7 +120,8 @@ def main(argv=None):
         d = json.loads(Path(f).read_text())
         runs[name] = d["items"]
         print(f"{name}: isa {d['isa']}, backends {d['backends']}, target {d['target']}"
-              + (f", perturbed {d['perturbed']}" if d.get("perturbed") else ""))
+              + (f", perturbed {d['perturbed']}" if d.get("perturbed") else "")
+              + (f", planted {d['planted']}" if d.get("planted") else ""))
     baseline = json.loads(Path(a.baseline).read_text())["items"] if a.baseline else None
     bad = compare(runs, baseline, a.expect)
     for m in bad:

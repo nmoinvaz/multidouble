@@ -12,7 +12,7 @@ on:
       control:
         description: Control to run
         type: choice
-        options: [none, one_platform, everywhere]
+        options: [none, one_platform, everywhere, twiddle_one_platform, twiddle_everywhere]
         default: none
 
 permissions:
@@ -73,10 +73,13 @@ jobs:
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
       # the controls: dd.arith perturbed on one job (windows_x64_generic), which the comparison between jobs must
-      # catch, or on every job, which only the baseline can
+      # catch, or on every job, which only the baseline can; likewise one twiddle of the f64 FFT planted one ulp off
       PERTURB: >-
         ${{ (inputs.control == 'everywhere' || (inputs.control == 'one_platform' && matrix.name == 'windows_x64_generic'))
         && 'dd.arith' || '' }}
+      PLANT: >-
+        ${{ (inputs.control == 'twiddle_everywhere' || (inputs.control == 'twiddle_one_platform' && matrix.name == 'windows_x64_generic'))
+        && 'twiddle' || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -87,7 +90,10 @@ jobs:
         run: |
           args=()
           if [ -n "$PERTURB" ]; then
-            args=(--perturb "$PERTURB")
+            args+=(--perturb "$PERTURB")
+          fi
+          if [ -n "$PLANT" ]; then
+            args+=(--plant "$PLANT")
           fi
           cargo run --release ${{ matrix.cargo-args }} --example fingerprint -- "${args[@]}" "fingerprint-${{ matrix.name }}.json"
           cat "fingerprint-${{ matrix.name }}.json"
