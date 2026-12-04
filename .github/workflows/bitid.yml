@@ -12,7 +12,7 @@ on:
       control:
         description: Control to run
         type: choice
-        options: [none, one_platform, everywhere, twiddle_one_platform, twiddle_everywhere]
+        options: [none, one_platform, everywhere, twiddle_one_platform, twiddle_everywhere, clu_one_platform, clu_everywhere]
         default: none
 
 permissions:
@@ -73,13 +73,15 @@ jobs:
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
       # the controls: dd.arith perturbed on one job (windows_x64_generic), which the comparison between jobs must
-      # catch, or on every job, which only the baseline can; likewise one twiddle of the f64 FFT planted one ulp off
+      # catch, or on every job, which only the baseline can; likewise one twiddle of the f64 FFT planted one ulp off, and
+      # every pivot's ln|u| of the complex log-determinant planted one ulp up
       PERTURB: >-
         ${{ (inputs.control == 'everywhere' || (inputs.control == 'one_platform' && matrix.name == 'windows_x64_generic'))
         && 'dd.arith' || '' }}
       PLANT: >-
         ${{ (inputs.control == 'twiddle_everywhere' || (inputs.control == 'twiddle_one_platform' && matrix.name == 'windows_x64_generic'))
-        && 'twiddle' || '' }}
+        && 'twiddle' || (inputs.control == 'clu_everywhere' || (inputs.control == 'clu_one_platform' && matrix.name == 'windows_x64_generic'))
+        && 'clu' || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

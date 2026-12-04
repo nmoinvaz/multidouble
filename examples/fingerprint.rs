@@ -5,19 +5,19 @@
 //! crate forms in its own arithmetic: a value from the platform's libm, whose last bit Rust leaves to the platform,
 //! would make the hashes differ. The f64 FFT's products are rounded to integers and do not show a twiddle that is one
 //! ulp off, so its twiddle tables and the transform's largest distance from an integer are hashed themselves, apart
-//! from the products' bits, with the log-determinant's ln.
+//! from the products' bits, with the log-determinants' ln and the complex log-determinant's pivots.
 //!
-//! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle] [OUT]` writes the JSON to OUT, or
-//! prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, and `--plant twiddle`
-//! puts one twiddle of the f64 FFT one ulp off in the library: the controls of the workflow's comparison, never set
-//! otherwise.
+//! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle|clu] [OUT]` writes the JSON to OUT,
+//! or prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, `--plant twiddle`
+//! puts one twiddle of the f64 FFT one ulp off in the library and `--plant clu` every pivot's ln|u| of the complex
+//! log-determinant: the controls of the workflow's comparison, never set otherwise.
 #![allow(clippy::needless_range_loop)]
 use multidouble::dd::DD;
 use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
 use multidouble::dv::DV;
 use multidouble::field::Fl;
 use multidouble::jet::{Jet, OJet, QJet};
-use multidouble::linalg::{clu_pivots, ld_for, DDLu, ODLu, QDLu};
+use multidouble::linalg::{clu_pivots_control, ld_for, CluControl, DDLu, ODLu, QDLu};
 use multidouble::od::OD;
 use multidouble::ov::OV;
 use multidouble::qd::QD;
@@ -221,7 +221,7 @@ fn scalar_items(out: &mut BTreeMap<String, Vec<u64>>) {
 
 /// the LU solves (A x = b and A^T x = b), the determinant's sign and the pivot range of random matrices, below and above
 /// the blocked LU's order, in double-, quad- and octo-double, each through `simd::dispatch`'s backend
-fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>) {
+fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>, clu: CluControl) {
     let mut r = Rng(2);
     let mut w = Words::default();
     for n in [37, 120] {
@@ -286,8 +286,8 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>) {
     }
     out.insert("linalg.od_lu".into(), w.0);
     logdet_items(out);
-    clu_one_pivot_item(out);
-    clu_items(out);
+    clu_one_pivot_item(out, clu);
+    clu_items(out, clu);
 }
 
 /// ln|det| of 1 x 1 matrices in double- and quad-double, which is one pivot's f64 ln, over values of every size and
@@ -329,7 +329,7 @@ fn logdet_items(out: &mut BTreeMap<String, Vec<u64>>) {
 /// phase also as it stands before it is reduced to (-pi, pi]: the values of every size and phase, with the zeros of
 /// either part signed, and the modulus next to 1. The phase of a value with a zero imaginary part is read from the sum
 /// of its two parts, so the third number is the imaginary lo part
-fn clu_one_pivot_item(out: &mut BTreeMap<String, Vec<u64>>) {
+fn clu_one_pivot_item(out: &mut BTreeMap<String, Vec<u64>>, control: CluControl) {
     let mut r = Rng(11);
     let mut zs: Vec<(f64, f64, f64)> = vec![
         (1.0, 0.0, 0.0),
@@ -367,8 +367,11 @@ fn clu_one_pivot_item(out: &mut BTreeMap<String, Vec<u64>>) {
             c[0] = v;
             c
         };
-        let ((la, arg, pmin, pmax), p) = clu_pivots(1, ld, col(x), col(0.0), col(y), col(yl), false).unwrap();
-        [la, arg, pmin, pmax, p.ln_abs[0], p.arg[0]].iter().for_each(|&v| w.f(v));
+        let ((la, arg, pmin, pmax), p) =
+            clu_pivots_control(1, ld, col(x), col(0.0), col(y), col(yl), false, control).unwrap();
+        [la, arg, pmin, pmax, p.ln_abs[0], p.arg[0]]
+            .iter()
+            .for_each(|&v| w.f(v));
     }
     out.insert("linalg.clu_one_pivot".into(), w.0);
 }
@@ -376,7 +379,7 @@ fn clu_one_pivot_item(out: &mut BTreeMap<String, Vec<u64>>) {
 /// `clu_pivots` of complex matrices: ln|det|, arg det and the pivot range, and every pivot's ln|u|, phase and row, of
 /// random matrices and of matrices whose columns hold a value and its conjugate (equal moduli, which tie in the pivot
 /// search), below and above the blocked elimination's order
-fn clu_items(out: &mut BTreeMap<String, Vec<u64>>) {
+fn clu_items(out: &mut BTreeMap<String, Vec<u64>>, control: CluControl) {
     let mut r = Rng(12);
     let mut w = Words::default();
     for (n, tied) in [(2, false), (5, true), (37, false), (37, true), (120, false)] {
@@ -395,7 +398,7 @@ fn clu_items(out: &mut BTreeMap<String, Vec<u64>>) {
             }
         }
         let [rh, rl, ih, il] = c;
-        let ((la, arg, pmin, pmax), p) = clu_pivots(n, ld, rh, rl, ih, il, false).unwrap();
+        let ((la, arg, pmin, pmax), p) = clu_pivots_control(n, ld, rh, rl, ih, il, false, control).unwrap();
         [la, arg, pmin, pmax].iter().for_each(|&v| w.f(v));
         p.ln_abs.iter().chain(&p.arg).for_each(|&v| w.f(v));
         p.rows.iter().for_each(|&v| w.0.push(v as u64));
@@ -709,17 +712,23 @@ fn main() {
     );
 
     // the library-level control: one twiddle of the f64 FFT one ulp off, which no product's bits show
+    let mut clu = CluControl::None;
     let cfg = match plant.as_deref() {
         None => Cfg::default(),
         Some("twiddle") => Cfg {
             mutate: MUT_FFT_TWIDDLE,
             ..Cfg::default()
         },
+        // every pivot's ln|u| of the complex log-determinant one ulp up
+        Some("clu") => {
+            clu = CluControl::LnUlp;
+            Cfg::default()
+        }
         Some(p) => panic!("--plant: no control {p}"),
     };
     let mut items: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     scalar_items(&mut items);
-    linalg_items(&mut items);
+    linalg_items(&mut items, clu);
     fft_twiddle_item(&mut items, &cfg);
     items.insert("lanes.arith_elementary".into(), every_backend("lanes", Lanes));
     items.insert("dense.inv_lstsq_eigh".into(), every_backend("dense", Dense));
