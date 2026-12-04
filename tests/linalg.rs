@@ -1804,6 +1804,75 @@ fn complex_pivots_planted_and_control() {
     assert_eq!(p.rows, (0..n).collect::<Vec<_>>());
 }
 
+/// The pivot of a 1 x 1 matrix at values whose moduli are exact and whose phases are known: the modulus is rounded
+/// once, its logarithm and the phase are the correctly rounded ones, the zeros of either part give the phase of C's
+/// `atan2` (0, +-pi/2, +-pi by the sign of the sum of the imaginary parts), and the reported phase is the record's
+/// reduced to (-pi, pi] in f64 (so -pi is reported as pi, and a negative angle can differ from the record by an ulp).
+/// Control: `LnUlp` moves every logarithm and nothing else.
+#[test]
+fn clu_pivot_of_one_entry() {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let (n, ld) = (1, ld_for(1));
+    let col = |v: f64| {
+        let mut c = vec![0.0; ld];
+        c[0] = v;
+        c
+    };
+    let run = |z: (f64, f64, f64), control: CluControl| {
+        clu_pivots_control(n, ld, col(z.0), col(0.0), col(z.1), col(z.2), false, control).unwrap()
+    };
+    let ln = |m: f64| QD::from_f64(m).ln().to_f64();
+    // two Newton steps in quad-double from the platform's angle: the angle rounded once, for the platform-free check
+    let atan = |y: f64, x: f64| {
+        let (qx, qy) = (QD::from_f64(x), QD::from_f64(y));
+        let mut t = QD::from_f64(y.atan2(x));
+        for _ in 0..2 {
+            let (s, c) = t.sin_cos();
+            t = t + (qy * c - qx * s) / (qx * c + qy * s);
+        }
+        t.to_f64()
+    };
+    let reduced = |a: f64| {
+        let b = a.rem_euclid(2.0 * PI);
+        if b > PI {
+            b - 2.0 * PI
+        } else {
+            b
+        }
+    };
+    // (re, im hi, im lo), the modulus, the record's phase
+    let cases: [((f64, f64, f64), f64, f64); 11] = [
+        ((1.0, 0.0, 0.0), 1.0, 0.0),
+        ((-1.0, 0.0, 0.0), 1.0, PI),
+        ((-1.0, -0.0, -0.0), 1.0, -PI),
+        ((-1.0, 0.0, -0.0), 1.0, PI),
+        ((-1.0, -0.0, 0.0), 1.0, PI),
+        ((0.0, 1.0, 0.0), 1.0, FRAC_PI_2),
+        ((-0.0, -1.0, 0.0), 1.0, -FRAC_PI_2),
+        ((3.0, 4.0, 0.0), 5.0, atan(4.0, 3.0)),
+        ((-8.0, 15.0, 0.0), 17.0, atan(15.0, -8.0)),
+        ((7.0, -24.0, 0.0), 25.0, atan(-24.0, 7.0)),
+        ((5.0, 12.0, 1e-20), 13.0, atan(12.0, 5.0)),
+    ];
+    let mut moved = 0;
+    for &(z, m, rec) in &cases {
+        let ((la, arg, pmin, pmax), p) = run(z, CluControl::None);
+        assert_eq!((pmin, pmax), (m, m), "{z:?}");
+        assert_eq!(la.to_bits(), (0.0 + ln(m)).to_bits(), "ln {z:?}");
+        assert_eq!(p.ln_abs[0].to_bits(), ln(m).to_bits(), "{z:?}");
+        assert_eq!(p.arg[0].to_bits(), rec.to_bits(), "record {z:?}");
+        assert_eq!(arg.to_bits(), reduced(rec).to_bits(), "phase {z:?}");
+        let ((lb, argb, ..), q) = run(z, CluControl::LnUlp);
+        assert_eq!(
+            (argb.to_bits(), q.arg[0].to_bits()),
+            (arg.to_bits(), rec.to_bits()),
+            "control phase {z:?}"
+        );
+        moved += (lb.to_bits() != la.to_bits() && q.ln_abs[0].to_bits() != p.ln_abs[0].to_bits()) as usize;
+    }
+    assert_eq!(moved, cases.len(), "control: every logarithm");
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // pinned outputs of the double-double LUs
 // ---------------------------------------------------------------------------------------------------------------
