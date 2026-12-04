@@ -5,14 +5,17 @@
 //! crate forms in its own arithmetic: a value from the platform's libm, whose last bit Rust leaves to the platform,
 //! would make the hashes differ. The f64 FFT's products are rounded to integers and do not show a twiddle that is one
 //! ulp off, so its twiddle tables and the transform's largest distance from an integer are hashed themselves, apart
-//! from the products' bits, with the log-determinants' ln and the complex log-determinant's pivots.
+//! from the products' bits, with the log-determinants' ln and the complex log-determinant's pivots. The paths that took
+//! libm before have items of their own: exp and ln of f64, `pow2_near`, `DD::powi`'s overflow test, `powr`'s scaling
+//! and the tiny square roots (scripts/libm_free_items.py forms the first two from mpmath).
 //!
-//! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle|clu] [OUT]` writes the JSON to OUT,
-//! or prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, `--plant twiddle`
-//! puts one twiddle of the f64 FFT one ulp off in the library and `--plant clu` every pivot's ln|u| of the complex
-//! log-determinant: the controls of the workflow's comparison, never set otherwise.
+//! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle|clu|libm] [OUT]` writes the JSON to
+//! OUT, or prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, `--plant
+//! twiddle` puts one twiddle of the f64 FFT one ulp off in the library, `--plant clu` every pivot's ln|u| of the complex
+//! log-determinant and `--plant libm` the first value of each of the libm-free paths' items: the controls of the
+//! workflow's comparison, never set otherwise.
 #![allow(clippy::needless_range_loop)]
-use multidouble::dd::DD;
+use multidouble::dd::{pow2_near, DD};
 use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
 use multidouble::dv::DV;
 use multidouble::field::Fl;
@@ -20,8 +23,10 @@ use multidouble::jet::{Jet, OJet, QJet};
 use multidouble::linalg::{clu_pivots_control, ld_for, CluControl, DDLu, ODLu, QDLu};
 use multidouble::od::OD;
 use multidouble::ov::OV;
+use multidouble::powr::powr;
 use multidouble::qd::QD;
 use multidouble::qv::QV;
+use multidouble::real::Real;
 use multidouble::series::{self, Cfg, Expansion, Relaxed, MUT_FFT_TWIDDLE};
 use multidouble::simd::{self, Kernel, Simd};
 use multidouble::v8::V8;
@@ -88,6 +93,11 @@ fn sha256(bytes: &[u8]) -> String {
 // inputs
 // ------------------------------------------------------------------------------------------------------------------
 
+/// 2^e for -1022 <= e <= 1023, from its bits: f64::powi's value is left to the optimizer
+fn pow2(e: i32) -> f64 {
+    f64::from_bits(((e + 1023) as u64) << 52)
+}
+
 /// splitmix64: the same numbers on every machine
 struct Rng(u64);
 
@@ -101,22 +111,22 @@ impl Rng {
     }
     /// uniform in [-1, 1), a multiple of 2^-52
     fn sym(&mut self) -> f64 {
-        ((self.next_u64() >> 11) as f64) * 2f64.powi(-52) - 1.0
+        ((self.next_u64() >> 11) as f64) * pow2(-52) - 1.0
     }
     fn dd(&mut self) -> DD {
-        DD::new(self.sym(), self.sym() * 2f64.powi(-55))
+        DD::new(self.sym(), self.sym() * pow2(-55))
     }
     fn qd(&mut self) -> QD {
         let x0 = self.sym();
         QD::new(
             x0,
-            self.sym() * 2f64.powi(-55),
-            self.sym() * 2f64.powi(-110),
-            self.sym() * 2f64.powi(-165),
+            self.sym() * pow2(-55),
+            self.sym() * pow2(-110),
+            self.sym() * pow2(-165),
         )
     }
     fn od(&mut self) -> OD {
-        let p: [f64; 8] = std::array::from_fn(|k| self.sym() * 2f64.powi(-55 * k as i32));
+        let p: [f64; 8] = std::array::from_fn(|k| self.sym() * pow2(-55 * k as i32));
         OD::new(p)
     }
 }
@@ -300,13 +310,13 @@ fn logdet_items(out: &mut BTreeMap<String, Vec<u64>>) {
         0.5,
         10.0,
         std::f64::consts::E,
-        2f64.powi(-1022),
-        2f64.powi(1023),
+        pow2(-1022),
+        pow2(1023),
         f64::MAX,
     ];
-    xs.extend((0..600).map(|_| (1.0 + r.sym().abs()) * 2f64.powi((r.next_u64() % 121) as i32 - 60)));
-    xs.extend((0..300).map(|_| 1.0 + ((r.next_u64() >> 40) as f64 - 2f64.powi(23)) * 2f64.powi(-52)));
-    xs.extend((0..100).map(|_| (1.0 + r.sym().abs()) * 2f64.powi((r.next_u64() % 2000) as i32 - 1000)));
+    xs.extend((0..600).map(|_| (1.0 + r.sym().abs()) * pow2((r.next_u64() % 121) as i32 - 60)));
+    xs.extend((0..300).map(|_| 1.0 + ((r.next_u64() >> 40) as f64 - pow2(23)) * pow2(-52)));
+    xs.extend((0..100).map(|_| (1.0 + r.sym().abs()) * pow2((r.next_u64() % 2000) as i32 - 1000)));
     let mut w = Words::default();
     for x in xs {
         let ld = ld_for(1);
@@ -344,17 +354,17 @@ fn clu_one_pivot_item(out: &mut BTreeMap<String, Vec<u64>>, control: CluControl)
         (-8.0, 15.0, 0.0),
         (7.0, -24.0, 0.0),
         (f64::MAX / 2.0, f64::MAX / 4.0, 0.0),
-        (2f64.powi(-1022), 0.0, 0.0),
+        (pow2(-1022), 0.0, 0.0),
     ];
     zs.extend((0..1500).map(|_| {
         let (e, f) = ((r.next_u64() % 121) as i32 - 60, (r.next_u64() % 121) as i32 - 60);
-        let a = (1.0 + r.sym().abs()) * 2f64.powi(e) * r.sym().signum();
-        let b = (1.0 + r.sym().abs()) * 2f64.powi(f) * r.sym().signum();
+        let a = (1.0 + r.sym().abs()) * pow2(e) * r.sym().signum();
+        let b = (1.0 + r.sym().abs()) * pow2(f) * r.sym().signum();
         (a, b, 0.0)
     }));
     // the modulus within 2^-29 of 1, where ln is small and the rounding of the modulus shows
     zs.extend((0..300).map(|_| {
-        let m = 1.0 + ((r.next_u64() >> 40) as f64 - 2f64.powi(23)) * 2f64.powi(-52);
+        let m = 1.0 + ((r.next_u64() >> 40) as f64 - pow2(23)) * pow2(-52);
         let t = r.sym();
         let d = 1.0 + t * t;
         ((1.0 - t * t) / d * m, 2.0 * t / d * m, 0.0)
@@ -404,6 +414,150 @@ fn clu_items(out: &mut BTreeMap<String, Vec<u64>>, control: CluControl) {
         p.rows.iter().for_each(|&v| w.0.push(v as u64));
     }
     out.insert("linalg.clu_pivots".into(), w.0);
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// the paths that took the platform's libm before: exp and ln of f64, the nearest power of two, DD::powi's overflow
+// test, powr's scaling, and DD's and DV's square roots of tiny values; `--plant libm` moves each item's first value one
+// ulp, as a platform's libm would
+// ------------------------------------------------------------------------------------------------------------------
+
+/// x one ulp up in magnitude
+fn ulp_up(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() + 1)
+}
+
+/// a positive finite f64 of any exponent, a subnormal's included, from the generator's bits
+fn any_positive(r: &mut Rng) -> f64 {
+    loop {
+        let b = r.next_u64() >> 1;
+        if b != 0 && b >> 52 != 0x7ff {
+            return f64::from_bits(b);
+        }
+    }
+}
+
+/// the inputs of `real.f64_exp_ln`, which scripts/libm_free_items.py forms the same way: exp's over [-709, 709),
+/// within 2^-60 of 0 and over [-745, -708], where the results are subnormal, ln's over the whole positive range and
+/// within 2^-29 of 1
+fn real_f64_inputs() -> (Vec<f64>, Vec<f64>) {
+    let mut r = Rng(9);
+    let mut xs = vec![0.0, -0.0, 1.0, -1.0, 0.5, 709.78, -708.0, -745.0, 1e-300, -1e-300];
+    xs.extend((0..1500).map(|_| r.sym() * 709.0));
+    xs.extend((0..300).map(|_| r.sym() * pow2(-((r.next_u64() % 61) as i32))));
+    xs.extend((0..300).map(|_| -708.0 - 37.0 * (r.sym() + 1.0) / 2.0));
+    let mut ys = vec![
+        1.0,
+        2.0,
+        0.5,
+        10.0,
+        std::f64::consts::E,
+        f64::MIN_POSITIVE,
+        f64::MAX,
+        f64::from_bits(1),
+    ];
+    ys.extend((0..1500).map(|_| any_positive(&mut r)));
+    ys.extend((0..300).map(|_| 1.0 + ((r.next_u64() >> 40) as f64 - pow2(23)) * pow2(-52)));
+    (xs, ys)
+}
+
+/// `Real::exp` and `Real::ln` of f64: `DD::exp` and `DD::ln` rounded once, which `V8::exp` and `V8::ln` must give on
+/// each lane
+fn real_f64_item(out: &mut BTreeMap<String, Vec<u64>>, plant: bool) {
+    let (xs, ys) = real_f64_inputs();
+    let mut w = Words::default();
+    xs.iter().for_each(|&x| w.f(<f64 as Real>::exp(x)));
+    ys.iter().for_each(|&y| w.f(<f64 as Real>::ln(y)));
+    let lanes = |v: &[f64], g: fn(V8<simd::Native>) -> V8<simd::Native>| -> Vec<u64> {
+        v.chunks(8)
+            .flat_map(|c| {
+                let a: [f64; 8] = std::array::from_fn(|j| c.get(j).copied().unwrap_or(1.0));
+                g(V8::from_array(a)).to_array()[..c.len()].to_vec()
+            })
+            .map(f64::to_bits)
+            .collect()
+    };
+    let mut v = lanes(&xs, V8::exp);
+    v.extend(lanes(&ys, V8::ln));
+    assert!(v == w.0, "real.f64_exp_ln: V8::exp or V8::ln differs from Real's");
+    if plant {
+        w.0[0] = ulp_up(f64::from_bits(w.0[0])).to_bits();
+    }
+    out.insert("real.f64_exp_ln".into(), w.0);
+}
+
+/// the inputs of `dd.pow2_near`, which scripts/libm_free_items.py forms the same way: significands within 4 ulps of
+/// sqrt 2, where the nearest power changes, at exponents -1000..=1000 in steps of 50, and values of every normal size
+fn pow2_near_inputs() -> Vec<f64> {
+    let mut r = Rng(10);
+    let s2 = std::f64::consts::SQRT_2.to_bits();
+    let mut xs: Vec<f64> = (-20..=20)
+        .flat_map(|e| (s2 - 4..=s2 + 4).map(move |b| f64::from_bits(b) * pow2(50 * e)))
+        .collect();
+    xs.extend((0..1000).map(|_| (1.0 + r.sym().abs()) * pow2((r.next_u64() % 2001) as i32 - 1000)));
+    xs
+}
+
+/// `pow2_near` of `pow2_near_inputs`
+fn pow2_near_item(out: &mut BTreeMap<String, Vec<u64>>, plant: bool) {
+    let mut w = Words::default();
+    pow2_near_inputs().iter().for_each(|&x| w.f(pow2_near(x)));
+    if plant {
+        w.0[0] = ulp_up(f64::from_bits(w.0[0])).to_bits();
+    }
+    out.insert("dd.pow2_near".into(), w.0);
+}
+
+/// `DD::powi` of negative n at x = 2^(1023/k) and 3 ulps either side, where its test of self^k's overflow changes
+/// branch, and of random x and n
+fn dd_powi_item(out: &mut BTreeMap<String, Vec<u64>>, plant: bool) {
+    let mut r = Rng(11);
+    let mut w = Words::default();
+    for k in [2, 3, 5, 7, 11, 64, 100, 1000, 1023, 1024, 1500, 5000, 100000] {
+        let c = DD::from_f64(1023.0 * std::f64::consts::LN_2 / k as f64).exp().hi;
+        for j in -3i64..=3 {
+            let x = DD::new(f64::from_bits((c.to_bits() as i64 + j) as u64), r.sym() * pow2(-60));
+            w.dd(x.powi(-k));
+        }
+    }
+    // x in [0.75, 1.25] and n in -1000..=0, whose powers stay in range
+    for _ in 0..200 {
+        let x = r.dd().mul_f(0.25) + DD::ONE;
+        w.dd(x.powi(-((r.next_u64() % 1001) as i32)));
+    }
+    if plant {
+        w.0[0] = ulp_up(f64::from_bits(w.0[0])).to_bits();
+    }
+    out.insert("dd.powi".into(), w.0);
+}
+
+/// `powr` in f64, double-, quad- and octo-double, of x just below a power of two (where the scaling's log2 rounded up)
+/// and of random x, for several p/q
+fn powr_item(out: &mut BTreeMap<String, Vec<u64>>, plant: bool) {
+    let mut r = Rng(12);
+    let mut xs: Vec<DD> = (0..40)
+        .map(|i| DD::from_f64(f64::from_bits((2.0f64.to_bits()) - 1 - (i % 4)) * pow2(15 * (i as i32 - 20))))
+        .collect();
+    xs.extend(
+        (0..60).map(|_| {
+            DD::new(1.0 + r.sym().abs(), r.sym() * pow2(-55)).mul_pwr2(pow2((r.next_u64() % 401) as i32 - 200))
+        }),
+    );
+    let mut w = Words::default();
+    for &(p, q) in &[(1, 3), (-2, 3), (5, 7), (1, 2), (3, 1), (-1, 5), (7, 4)] {
+        for &x in &xs {
+            w.f(powr::<f64>(x.hi, p, q));
+            w.dd(x.powr(p, q));
+            w.qd(QD::from_dd(x).powr(p, q));
+        }
+        for &x in xs.iter().step_by(4) {
+            w.od(OD::from_dd(x).powr(p, q));
+        }
+    }
+    if plant {
+        w.0[0] = ulp_up(f64::from_bits(w.0[0])).to_bits();
+    }
+    out.insert("powr.f64_dd_qd_od".into(), w.0);
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -488,6 +642,36 @@ impl Item for Lanes {
     }
 }
 
+/// `DD::sqrt` and `DV::sqrt` of values below 2^-968, which both scale by 2^972 before the root and 2^-486 after
+#[derive(Clone)]
+struct SqrtTiny(bool);
+
+impl Item for SqrtTiny {
+    fn words<S: Simd>(&self) -> Vec<u64> {
+        let mut r = Rng(13);
+        let mut w = Words::default();
+        for _ in 0..32 {
+            let hi: [f64; 8] = std::array::from_fn(|_| {
+                let e = (r.next_u64() % 106) as i32 + 968;
+                (1.0 + r.sym().abs()) * pow2(-e / 2) * pow2(-e + e / 2)
+            });
+            let lo: [f64; 8] = std::array::from_fn(|j| {
+                if hi[j] >= pow2(-1000) {
+                    hi[j] * r.sym() * pow2(-60)
+                } else {
+                    0.0
+                }
+            });
+            w.dv(DV::<S>::load(&hi, &lo).sqrt());
+            (0..8).for_each(|j| w.dd(DD::new(hi[j], lo[j]).sqrt()));
+        }
+        if self.0 {
+            w.0[0] = ulp_up(f64::from_bits(w.0[0])).to_bits();
+        }
+        w.0
+    }
+}
+
 /// `dense::inv`, `dense::lstsq` (with (A^T A)^-1) and `dense::eigh` on random matrices and a Hilbert matrix
 #[derive(Clone)]
 struct Dense;
@@ -521,7 +705,7 @@ impl Item for Dense {
 /// a lane vector of 8 random values of the expansion E, from its parts
 fn random_exp<S: Simd, E: Expansion<S>>(r: &mut Rng, parts: usize, scale: f64) -> E {
     let p: Vec<V8<S>> = (0..parts)
-        .map(|k| V8::from_array(std::array::from_fn(|_| r.sym() * scale * 2f64.powi(-55 * k as i32))))
+        .map(|k| V8::from_array(std::array::from_fn(|_| r.sym() * scale * pow2(-55 * k as i32))))
         .collect();
     E::from_parts(&p)
 }
@@ -533,12 +717,8 @@ struct Mullow;
 
 impl Mullow {
     fn one<S: Simd, E: Expansion<S>>(r: &mut Rng, parts: usize, n: usize, w: &mut Words, put: impl Fn(&mut Words, &E)) {
-        let a: Vec<E> = (0..n)
-            .map(|k| random_exp(r, parts, 0.5f64.powi(k as i32 % 60)))
-            .collect();
-        let b: Vec<E> = (0..n)
-            .map(|k| random_exp(r, parts, 0.5f64.powi(k as i32 % 60)))
-            .collect();
+        let a: Vec<E> = (0..n).map(|k| random_exp(r, parts, pow2(-(k as i32 % 60)))).collect();
+        let b: Vec<E> = (0..n).map(|k| random_exp(r, parts, pow2(-(k as i32 % 60)))).collect();
         let mut acc = vec![E::acc_zero(); n];
         let _ = series::mullow(&a, &b, n, &Cfg::default(), &mut acc);
         acc.iter().for_each(|c| put(w, &E::acc_fin(c)));
@@ -565,7 +745,7 @@ impl RelaxedItem {
         let field = |r: &mut Rng, k: usize| {
             let v: Fl<T, 2> = Fl(std::array::from_fn(|_| {
                 T::cst(DV::load(
-                    &std::array::from_fn::<f64, 8, _>(|_| r.sym() * 0.5f64.powi(k as i32 % 40)),
+                    &std::array::from_fn::<f64, 8, _>(|_| r.sym() * pow2(-(k as i32 % 40))),
                     &[0.0; 8],
                 ))
             }));
@@ -724,6 +904,8 @@ fn main() {
             clu = CluControl::LnUlp;
             Cfg::default()
         }
+        // the libm-free items' first values one ulp up (`real_f64_item`, ...)
+        Some("libm") => Cfg::default(),
         Some(p) => panic!("--plant: no control {p}"),
     };
     let mut items: BTreeMap<String, Vec<u64>> = BTreeMap::new();
@@ -743,10 +925,18 @@ fn main() {
         every_backend("fft margin", FftProducts(cfg, Part::Margin)),
     );
     items.insert("jet.dd_qd_od".into(), every_backend("jets", Jets));
+    let libm = plant.as_deref() == Some("libm");
+    real_f64_item(&mut items, libm);
+    pow2_near_item(&mut items, libm);
+    dd_powi_item(&mut items, libm);
+    powr_item(&mut items, libm);
+    items.insert("dd.sqrt_tiny".into(), every_backend("sqrt tiny", SqrtTiny(libm)));
 
     // x86 and ARM give NaNs different bits, so no output may be one
     for (k, w) in &items {
-        assert!(w.iter().all(|&x| !f64::from_bits(x).is_nan()), "{k}: a NaN output");
+        if let Some(i) = w.iter().position(|&x| f64::from_bits(x).is_nan()) {
+            panic!("{k}: a NaN output at word {i}");
+        }
     }
     if let Some(p) = &perturb {
         let w = items.get_mut(p).unwrap_or_else(|| panic!("--perturb: no item {p}"));
