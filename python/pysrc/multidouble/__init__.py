@@ -26,7 +26,11 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``od_solve``: x with A x = b by LU with partial pivoting in octo-double, A and b as eight float64 part arrays each,
   to about cond(A) 2^-418; ``ODLu`` factors A once for several solves (and solves with A^T);
 - ``od_add_dd``: an octo-double array (eight float64 arrays) plus a double-double one, elementwise in octo-double;
-- ``od_axpy``: y + a x for octo-double arrays x, y and a float a, elementwise in octo-double.
+- ``od_axpy``: y + a x for octo-double arrays x, y and a float a, elementwise in octo-double;
+- ``dd_inv``, ``dd_lstsq``, ``dd_eigh``: the inverse, least squares with (A^T A)^-1 by Householder QR, and the
+  eigensystem of a symmetric matrix by cyclic Jacobi, in double-double corrected with quad-double residuals, serial in
+  one fixed order, so that they keep double-double accuracy while cond(A) 2^-104 is well below one (tested to cond(A)
+  = 2e18) and give the same bits on every machine; A as a  float64 array or a (hi, lo) tuple.
 
 Their array arguments may be any arrays or sequences of real numbers, strided, in Fortran order or of another numeric
 dtype. Each is converted to a C-contiguous float64 array, and one that is already so is passed on without a copy.
@@ -44,6 +48,7 @@ inputs give the same bits on every machine with IEEE float64 arithmetic):
   double-double and a preconditioner, typically an f64 LU of A: the refinement of a mixed-precision solve.
 """
 import time
+from collections import namedtuple
 
 import numpy as np
 
@@ -425,6 +430,94 @@ def od_axpy(a, x0, x1, x2, x3, x4, x5, x6, x7, y0, y1, y2, y3, y4, y5, y6, y7):
 
 
 __all__ += ["od_solve", "ODLu", "od_add_dd", "od_axpy"]
+
+
+def _dd_pair(v, name, ndim):
+    """v as the (hi, lo) float64 arrays of a double-double array of ndim dimensions: a tuple (hi, lo) of two arrays as
+    they are, or any other array of real numbers as float64 values with lo = 0. Raises ValueError for another number of
+    dimensions, which the Rust functions' argument conversion would raise as TypeError."""
+    if isinstance(v, tuple):
+        if len(v) != 2:
+            raise ValueError(f"{name} must be a float64 array or a (hi, lo) tuple of two arrays")
+        h, l = _f64(v[0], f"{name}[0]"), _f64(v[1], f"{name}[1]")
+    else:
+        h = _f64(v, name)
+        l = np.zeros_like(h)
+    if h.ndim != ndim or l.ndim != ndim:
+        raise ValueError(f"{name} must be {ndim}-dimensional, not {h.ndim}-dimensional")
+    return h, l
+
+
+InvResult = namedtuple("InvResult", ["x", "steps", "converged", "correction"])
+InvResult.__doc__ = """dd_inv's result: x, the (hi, lo) arrays of A^-1; the refinement steps taken; whether the last correction
+was at most 2^-104 of x; and that correction, the largest over the columns of max |dx_ij| / max |x_ij|"""
+
+LstsqResult = namedtuple("LstsqResult", ["x", "resid", "r", "cov", "steps", "converged", "correction"])
+LstsqResult.__doc__ = """dd_lstsq's result, each array a (hi, lo) pair: x; the residual b - A x; R of A = Q [R; 0] (upper
+triangular, its diagonal of either sign); (A^T A)^-1, or None; the most refinement steps of any solve; whether every
+solve converged; and the largest last correction"""
+
+EighResult = namedtuple("EighResult", ["w", "v", "sweeps", "converged"])
+EighResult.__doc__ = """dd_eigh's result: w, the (hi, lo) arrays of the eigenvalues, ascending; v, those of the eigenvectors as
+columns; the Jacobi sweeps taken; and whether the last sweep rotated nothing"""
+
+
+def dd_inv(a, max_steps=10, control="none"):
+    """A^-1 of a square matrix in double-double, the same bits on every machine. A is a float64 array of shape (n, n)
+    or a (hi, lo) tuple of two, each entry the exact sum of its parts. The double-double LU with partial pivoting of
+    dd_solve (serial) gives a first X, and each refinement step forms I - A X in quad-double, solves for the correction
+    with the LU and adds it to X, kept in quad-double (Moler's iterative refinement). A step multiplies the error by
+    about cond(A) 2^-104, where the LU alone errs by about cond(A) 2^-104: X is A^-1 rounded to double-double after
+    two or three steps at cond(A) = 10^17, and after about ln 2^-104 / ln(cond(A) 2^-104) steps in general, nine at
+    10^28. Refinement stops when a correction is at most 2^-104 of X (converged), when it is more than half the one
+    before or not finite, which is then left out, or after max_steps steps (0 for the LU's inverse), converged false
+    in the last two cases. The sums run in one fixed order, 8 rows at a time on the best SIMD backend with each lane's bits
+    the same on every backend, and on no threads. control: "none", or "resid_dd" (each residual in double-double, a
+    breakage for tests' controls). Returns an InvResult (x, steps, converged, correction). Raises ValueError if A is
+    not square, is singular (an exactly zero pivot), has an entry that is not finite or has an inverse that overflows.
+    A tuple is always a (hi, lo) pair: pass a matrix as a list or an array, not as a tuple of rows."""
+    ah, al = _dd_pair(a, "a", 2)
+    x, steps, conv, corr = _md.dd_inv(ah, al, int(max_steps), str(control))
+    return InvResult(x, steps, conv, corr)
+
+
+def dd_lstsq(a, b, cov=True, max_steps=10, control="none"):
+    """The x minimizing |b - A x|_2 in double-double, for an (m, n) matrix A of rank n (m >= n), the same bits on every
+    machine. A and b are float64 arrays or (hi, lo) tuples of two, b of length m. Householder QR in double-double
+    (LAPACK's reflectors, serial) gives a first solution, which errs by about cond(A) 2^-104 + cond(A)^2 2^-104 |r| /
+    (|A| |x|), and Björck's refinement of the augmented system [I A; A^T 0] [r; x] = [b; 0], its residuals in
+    quad-double, multiplies that error by about cond(A) 2^-104 per step, so x and r reach double-double in the steps
+    dd_inv takes at the same cond(A). With cov, also (A^T A)^-1, the matrix a standard error needs (s^2 (A^T A)^-1 with s^2 = |r|^2 / (m
+    - n)): its column j is the x of the augmented system with b = 0 and A^T r = -e_j, refined the same way. R is
+    returned as factored: the R of a matrix within about m n 2^-104 |a_j| of each column a_j of A. The stopping rules and max_steps are those of
+    dd_inv. control: "none", or "tau_sign" (every reflector with the wrong sign, a breakage for tests' controls).
+    Returns a LstsqResult (x, resid, r, cov, steps, converged, correction). Raises ValueError if A has more columns
+    than rows or dependent columns (an exactly zero diagonal entry of R), if b's length is not A's rows, for an
+    entry that is not finite or for a result that overflows. A tuple is always a (hi, lo) pair, as for dd_inv."""
+    ah, al = _dd_pair(a, "a", 2)
+    bh, bl = _dd_pair(b, "b", 1)
+    out = _md.dd_lstsq(ah, al, bh, bl, bool(cov), int(max_steps), str(control))
+    return LstsqResult(*out)
+
+
+def dd_eigh(a, max_sweeps=60, control="none"):
+    """The eigenvalues and eigenvectors of a symmetric matrix in double-double, the same bits on every machine. A is a
+    float64 array of shape (n, n) or a (hi, lo) tuple of two; its lower triangle is read, as numpy's eigh reads it.
+    Cyclic Jacobi in double-double (row by row over the pairs p < q, Rutishauser's rotations, Demmel and Veselić's
+    threshold |a_pq| <= 2^-104 sqrt(|a_pp a_qq|)) gives the eigenvectors, to about n 2^-104 |A| / gap, and each
+    eigenvalue is then the quad-double Rayleigh quotient of its eigenvector, to about |A| (n 2^-104 |A| / gap)^2, so
+    that small eigenvalues of an ill-conditioned matrix keep their relative accuracy. The eigenvalues are sorted
+    ascending (a stable sort), and each eigenvector's entry of largest magnitude is positive. The sweeps stop at the
+    first that rotates nothing (converged) or after max_sweeps. control: "none", or "skip_pair" (the last pair never
+    rotated, a breakage for tests' controls). Returns an EighResult (w, v, sweeps, converged); a singular A has its
+    eigensystem like any other. Raises ValueError if A is not square, has an entry that is not finite or has a result
+    that overflows. A tuple is always a (hi, lo) pair, as for dd_inv."""
+    ah, al = _dd_pair(a, "a", 2)
+    w, v, sweeps, conv = _md.dd_eigh(ah, al, int(max_sweeps), str(control))
+    return EighResult(w, v, sweeps, conv)
+
+
+__all__ += ["dd_inv", "dd_lstsq", "dd_eigh", "InvResult", "LstsqResult", "EighResult"]
 
 
 def two_sum(a, b):
