@@ -407,6 +407,103 @@ where
         Self::finish(kk, &ar[Q * kk * 8..], br, y, drop_last)
     }
 
+    /// The products of the live 8-row blocks rb (data `residues_l` in ar, kq apart) and up to 8 columns j of cols
+    /// (data `residues_u` in br, qk apart), each with its flags given to apply(j, rb, product, flag): by `products`,
+    /// or, when sme and on NEON with SME (`crate::sme`), from its outer products of each block against all the
+    /// columns, the same bits.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
+    pub(crate) fn trailing<S: Simd>(
+        sme: bool,
+        kk: usize,
+        ar: &[f64],
+        kq: usize,
+        live: &[usize],
+        br: &[f64],
+        qk: usize,
+        cols: &[usize],
+        drop_last: bool,
+        mut apply: impl FnMut(usize, usize, [V8<S>; P], M8<S>),
+    ) {
+        let col = |j: usize| &br[j * qk..(j + 1) * qk];
+        if sme && S::NAME == "neon" && crate::sme::available() {
+            let us: Vec<&[f64]> = cols.iter().map(|&j| col(j)).collect();
+            let mut bt = vec![0.0f64; crate::sme::len::<Q>(kk)];
+            Self::transpose_u(kk, &us, &mut bt);
+            let mut sums = vec![0.0f64; Q * 64];
+            for &rb in live {
+                let arb = &ar[rb * kq..(rb + 1) * kq];
+                crate::sme::sums::<Q>(kk, arb, &bt, &mut sums);
+                let (groups, rest) = us.as_chunks::<4>();
+                for (g, bs) in groups.iter().enumerate() {
+                    let t = std::array::from_fn(|w| 4 * g + w);
+                    let (p, f) = Self::products_from::<S, 4>(kk, arb, *bs, &sums, t, drop_last);
+                    for w in 0..4 {
+                        apply(cols[4 * g + w], rb, p[w], f[w]);
+                    }
+                }
+                for (w, &b) in rest.iter().enumerate() {
+                    let t = 4 * groups.len() + w;
+                    let ([p], [f]) = Self::products_from::<S, 1>(kk, arb, [b], &sums, [t], drop_last);
+                    apply(cols[t], rb, p, f);
+                }
+            }
+            return;
+        }
+        for &rb in live {
+            let arb = &ar[rb * kq..(rb + 1) * kq];
+            let (groups, rest) = cols.as_chunks::<4>();
+            for js in groups {
+                let (p, f) = Self::products::<S, 4>(kk, arb, std::array::from_fn(|t| col(js[t])), drop_last);
+                for (t, &j) in js.iter().enumerate() {
+                    apply(j, rb, p[t], f[t]);
+                }
+            }
+            for &j in rest {
+                let ([p], [f]) = Self::products::<S, 1>(kk, arb, [col(j)], drop_last);
+                apply(j, rb, p, f);
+            }
+        }
+    }
+
+    /// The residues of up to 8 columns' data br[t] (`residues_u`) in the layout of `crate::sme::sums`, [k][h][t],
+    /// zero past the last column.
+    fn transpose_u(kk: usize, br: &[&[f64]], out: &mut [f64]) {
+        debug_assert!(br.len() <= 8 && out.len() >= Q * kk * 8);
+        for k in 0..Q {
+            for h in 0..kk {
+                let o = (k * kk + h) * 8;
+                for t in 0..8 {
+                    out[o + t] = br.get(t).map_or(0.0, |b| b[k * kk + h]);
+                }
+            }
+        }
+    }
+
+    /// `products` from its residue products' sums formed by `crate::sme::sums`, of the block ar against the columns
+    /// in the layout of `transpose_u`, for the columns br[w] at places t[w] there: the same results, as the sums are
+    /// the same integers.
+    #[inline(always)]
+    fn products_from<S: Simd, const W: usize>(
+        kk: usize,
+        ar: &[f64],
+        br: [&[f64]; W],
+        sums: &[f64],
+        t: [usize; W],
+        drop_last: bool,
+    ) -> ([[V8<S>; P]; W], [M8<S>; W]) {
+        debug_assert!(kk <= KMAX && sums.len() >= Q * 64);
+        let c = Self::crt();
+        let mut y = [[V8::<S>::zero(); Q]; W];
+        for k in 0..Q {
+            for w in 0..W {
+                let o = (k * 8 + t[w]) * 8;
+                y[w][k] = reduce(V8::load(&sums[o..o + 8]), c.m[k], c.minv[k]);
+            }
+        }
+        Self::finish(kk, &ar[Q * kk * 8..], br, y, drop_last)
+    }
+
     /// `products` for an inner dimension kk <= KLONG: each residue's sum is reduced modulo m_k after every KMAX terms
     /// (a reduced sum, below 2^24, and KMAX products below (2^24 - 6)^2 stay below 2^53 - 2^25), so that kk <= KMAX
     /// gives `products`' bits. The block's residues ar come in f32 (below 2^24 in magnitude, so exact), at half the

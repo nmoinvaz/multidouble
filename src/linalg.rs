@@ -2578,6 +2578,11 @@ fn join(x: &mut [DD], h: &[f64], l: &[f64]) {
 /// Quad-double LU: matrices at least this large take `QDLu::factor_blocked`.
 pub const QD_BLOCKED_MIN: usize = 64;
 
+/// The blocked quad- and octo-double LUs of at least this order form their trailing sums by SME's outer products
+/// where the CPU has them (`crate::sme`). On Apple M5 smaller orders gain at most 5%, and those below 128 lose
+/// about 1%.
+pub(crate) const SME_MIN_N: usize = 256;
+
 /// Deliberate breakage of `QDLu::factor_control`, for the controls of its accuracy tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QdLuControl {
@@ -2999,28 +3004,11 @@ impl QDLu {
                                         &mut a3[o..o + 8],
                                     );
                                 };
-                                for &rb in live {
+                                let sme = n >= SME_MIN_N;
+                                Qd::trailing::<S>(sme, jb, ar, kq, live, &br, qk, &cols, drop, |j, rb, p, f| {
                                     let i0 = je + 8 * rb;
-                                    let mask = rows_in::<S>(i0, je, n);
-                                    let arb = &ar[rb * kq..(rb + 1) * kq];
-                                    let (groups, rest) = cols.as_chunks::<4>();
-                                    for js in groups {
-                                        let (p, f) = Qd::products::<S, 4>(
-                                            jb,
-                                            arb,
-                                            std::array::from_fn(|t| &br[js[t] * qk..(js[t] + 1) * qk]),
-                                            drop,
-                                        );
-                                        for (t, &j) in js.iter().enumerate() {
-                                            apply(j, i0, QV { c: p[t] }, f[t], mask);
-                                        }
-                                    }
-                                    for &j in rest {
-                                        let ([p], [f]) =
-                                            Qd::products::<S, 1>(jb, arb, [&br[j * qk..(j + 1) * qk]], drop);
-                                        apply(j, i0, QV { c: p }, f, mask);
-                                    }
-                                }
+                                    apply(j, i0, QV { c: p }, f, rows_in::<S>(i0, je, n));
+                                });
                             },
                         )
                     };
@@ -3630,28 +3618,11 @@ impl ODLu {
                                     }
                                     sel_ov(mask, r, x).store(a.each_mut().map(|p| &mut p[o..o + 8]));
                                 };
-                                for &rb in live {
+                                let sme = n >= SME_MIN_N;
+                                Od::trailing::<S>(sme, jb, ar, kq, live, &br, qk, &cols, drop, |j, rb, p, f| {
                                     let i0 = je + 8 * rb;
-                                    let mask = rows_in::<S>(i0, je, n);
-                                    let arb = &ar[rb * kq..(rb + 1) * kq];
-                                    let (groups, rest) = cols.as_chunks::<4>();
-                                    for js in groups {
-                                        let (p, f) = Od::products::<S, 4>(
-                                            jb,
-                                            arb,
-                                            std::array::from_fn(|t| &br[js[t] * qk..(js[t] + 1) * qk]),
-                                            drop,
-                                        );
-                                        for (t, &j) in js.iter().enumerate() {
-                                            apply(j, i0, OV { c: p[t] }, f[t], mask);
-                                        }
-                                    }
-                                    for &j in rest {
-                                        let ([p], [f]) =
-                                            Od::products::<S, 1>(jb, arb, [&br[j * qk..(j + 1) * qk]], drop);
-                                        apply(j, i0, OV { c: p }, f, mask);
-                                    }
-                                }
+                                    apply(j, i0, OV { c: p }, f, rows_in::<S>(i0, je, n));
+                                });
                             },
                         )
                     };
@@ -3870,14 +3841,9 @@ mod od_lu_tests {
         }
     }
 
-    /// The octo-double LU's factors (with the parallel trailing update), pivots and solutions of A x = b and A^T x = b
-    /// are bitwise the same on every backend this CPU runs, in getf2's order and the blocked one, on a block-sparse
-    /// matrix (skipped zero updates) with all eight parts in use and a b with zeros and negative zeros, and in the
-    /// blocked order also with rows and columns scaled by 2^+-40 (entries that take the octo-double updates). Control:
-    /// one flipped low bit is caught by the same comparison.
-    #[test]
-    fn od_lu_every_backend_gives_the_same_bits() {
-        let n = 61;
+    /// An octo-double matrix of order n with all eight parts in use, zero outside the 8 x 8 blocks at most band blocks
+    /// from the diagonal; its leading dimension, and a b with zeros and negative zeros
+    fn od_case(n: usize, band: usize) -> (usize, [Vec<f64>; 8], Vec<OD>) {
         let ld = ld_for(n);
         let mut s = 0x9e37_79b9_7f4a_7c15u64;
         let mut next = move || {
@@ -3889,7 +3855,7 @@ mod od_lu_tests {
         let mut c: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0; ld * n]);
         for j in 0..n {
             for i in 0..n {
-                if (i / 8).abs_diff(j / 8) > 1 {
+                if (i / 8).abs_diff(j / 8) > band {
                     continue;
                 }
                 let mut x = [0.0; 8];
@@ -3910,6 +3876,19 @@ mod od_lu_tests {
                 _ => OD::new(std::array::from_fn(|q| next() * 2f64.powi(-53 * q as i32))),
             })
             .collect();
+        (ld, c, b)
+    }
+
+    /// The octo-double LU's factors (with the parallel trailing update), pivots and solutions of A x = b and A^T x = b
+    /// are bitwise the same on every backend this CPU runs, in getf2's order and the blocked one, on a block-sparse
+    /// matrix (skipped zero updates) with all eight parts in use and a b with zeros and negative zeros, and in the
+    /// blocked order also with rows and columns scaled by 2^+-40 (entries that take the octo-double updates) and, on
+    /// NEON with SME, on a dense matrix of order `SME_MIN_N` or more, whose trailing sums are SME's outer products.
+    /// Control: one flipped low bit is caught by the same comparison.
+    #[test]
+    fn od_lu_every_backend_gives_the_same_bits() {
+        let n = 61;
+        let (ld, c, b) = od_case(n, 1);
         let mut scaled = c.clone();
         for j in 0..n {
             for i in 0..n {
@@ -3919,15 +3898,23 @@ mod od_lu_tests {
                 }
             }
         }
-        let runs = [(c.clone(), false), (c, true), (scaled, true)];
+        let mut runs = vec![
+            (n, ld, c.clone(), b.clone(), false),
+            (n, ld, c, b.clone(), true),
+            (n, ld, scaled, b, true),
+        ];
+        if crate::sme::available() {
+            let n = SME_MIN_N + 5;
+            let (ld, c, b) = od_case(n, usize::MAX);
+            runs.push((n, ld, c, b, true));
+        }
         let mut ran = Vec::new();
-        for (c, blocked) in runs {
-            let b = b.clone();
+        for (n, ld, c, b, blocked) in runs {
             ran = simd::for_each_available(OdOnBackend { n, ld, c, b, blocked });
             let (first, want) = (ran[0].0, &ran[0].1);
             for (name, got) in &ran[1..] {
                 let differ = want.iter().zip(got).filter(|(a, b)| a != b).count();
-                assert_eq!(differ, 0, "{name} against {first}, blocked {blocked}");
+                assert_eq!(differ, 0, "{name} against {first}, n {n}, blocked {blocked}");
             }
         }
         let want = &ran[0].1;
@@ -4955,21 +4942,27 @@ mod tests {
         }
     }
 
-    /// QDLu on one backend: the factors (with the parallel trailing update) and pivots, and the solutions of A x = b
-    /// and A^T x = b
+    /// QDLu on one backend, in getf2's order or the blocked one: the factors (with the parallel trailing update) and
+    /// pivots, and the solutions of A x = b and A^T x = b
     #[derive(Clone)]
     struct QdOnBackend {
         n: usize,
         ld: usize,
         c: [Vec<f64>; 4],
         b: Vec<QD>,
+        blocked: bool,
     }
 
     impl Kernel for QdOnBackend {
         type Output = Vec<f64>;
         #[inline(always)]
         fn run<S: Simd>(self) -> Vec<f64> {
-            let lu = QDLu::factor_on::<S>(self.n, self.ld, self.c, true, QdLuControl::None).unwrap();
+            let lu = if self.blocked {
+                QDLu::factor_blocked_on::<S>(self.n, self.ld, self.c, true, QdLuControl::None)
+            } else {
+                QDLu::factor_on::<S>(self.n, self.ld, self.c, true, QdLuControl::None)
+            }
+            .unwrap();
             let (mut x, mut y) = (self.b.clone(), self.b);
             lu.solve_on::<S>(&mut x);
             lu.solve_t(&mut y);
@@ -5393,13 +5386,10 @@ mod tests {
         );
     }
 
-    /// The quad-double LU's factors (with the parallel trailing update), pivots and solutions of A x = b and A^T x = b
-    /// are bitwise the same on every backend this CPU runs, on the block-sparse matrix (skipped zero updates) with two
-    /// more parts and a b with zeros and negative zeros. Control: one flipped low bit is caught by the same comparison.
-    #[test]
-    fn qd_lu_every_backend_gives_the_same_bits() {
-        let n = 157;
-        let (ld, h, l) = sparse(n, 20, 5);
+    /// QdOnBackend's results on every backend this CPU runs, compared bit for bit with the first's, for the matrix of
+    /// parts h and l with two more parts and a b with zeros and negative zeros; the backends' names. Control: one
+    /// flipped low bit is caught by the same comparison.
+    fn qd_every_backend(n: usize, ld: usize, h: &[f64], l: &[f64], blocked: bool) -> Vec<&'static str> {
         let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
         for k in 0..ld * n {
             let v = QD::new(h[k], l[k], l[k] * 3.1e-17, h[k] * 7.3e-49);
@@ -5414,19 +5404,45 @@ mod tests {
                 _ => QD::new(h[i * 3], l[i * 7], h[i] * 2.9e-42, 0.0),
             })
             .collect();
-        let ran = simd::for_each_available(QdOnBackend { n, ld, c, b });
+        let ran = simd::for_each_available(QdOnBackend { n, ld, c, b, blocked });
         let (first, want) = (ran[0].0, &ran[0].1);
         for (name, got) in &ran[1..] {
-            assert_eq!(bits_differ(want, got), 0, "{name} against {first}");
+            assert_eq!(bits_differ(want, got), 0, "{name} against {first}, n {n}");
         }
         let mut wrong = want.clone();
         let m = want.len() / 2;
         wrong[m] = f64::from_bits(wrong[m].to_bits() ^ 1);
         assert_eq!(bits_differ(want, &wrong), 1);
-        println!(
-            "QDLu bitwise the same on {:?}",
-            ran.iter().map(|r| r.0).collect::<Vec<_>>()
-        );
+        ran.iter().map(|r| r.0).collect()
+    }
+
+    /// The quad-double LU's factors (with the parallel trailing update), pivots and solutions of A x = b and A^T x = b
+    /// are bitwise the same on every backend this CPU runs, on the block-sparse matrix (skipped zero updates).
+    #[test]
+    fn qd_lu_every_backend_gives_the_same_bits() {
+        let n = 157;
+        let (ld, h, l) = sparse(n, 20, 5);
+        let ran = qd_every_backend(n, ld, &h, &l, false);
+        println!("QDLu bitwise the same on {ran:?}");
+    }
+
+    /// The same in the blocked order, whose trailing products are Ozaki scheme II's: on the block-sparse matrix, whose
+    /// column chunks have from one to eight nonzero columns of U12, and on a dense one; on NEON with SME also on a
+    /// block-sparse matrix of order `SME_MIN_N` or more, whose trailing sums are SME's outer products.
+    #[test]
+    fn qd_lu_blocked_every_backend_gives_the_same_bits() {
+        let n = 157;
+        let (ld, h, l) = sparse(n, 20, 5);
+        qd_every_backend(n, ld, &h, &l, true);
+        if crate::sme::available() {
+            let n = SME_MIN_N + 9;
+            let (ld, h, l) = sparse(n, 20, 5);
+            qd_every_backend(n, ld, &h, &l, true);
+        }
+        let n = 130;
+        let (ld, h, l) = mat(n, 9);
+        let ran = qd_every_backend(n, ld, &h, &l, true);
+        println!("QDLu blocked bitwise the same on {ran:?}");
     }
 }
 

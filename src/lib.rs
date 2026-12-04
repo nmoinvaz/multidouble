@@ -112,6 +112,7 @@ pub mod real;
 pub mod recip;
 pub mod series;
 pub mod simd;
+mod sme;
 pub mod trig;
 pub mod v8;
 
