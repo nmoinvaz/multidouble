@@ -332,15 +332,41 @@ fn controls_fire() {
     assert!(add_caught && mul_caught);
 }
 
+/// p is the power of two nearest to x in the logarithm: 1/2 < (x/p)^2 < 2 exactly (x/p is exact, its square in `Dy`)
+fn nearest_in_log(x: f64, p: f64) -> bool {
+    let d = Dy::from_f64(x / p);
+    let d2 = d.mul(&d);
+    is_pwr2(p) && d2.cmp_abs(&Dy::from_f64(2.0)).is_lt() && d2.cmp_abs(&Dy::from_f64(0.5)).is_gt()
+}
+
+/// the significands within 8 ulps of RN(sqrt 2), where the nearest power changes, at exponents -1000..=1000 in
+/// steps of 7: (x, the nearest power), 2^(e+1) from RN(sqrt 2) up, as RN(sqrt 2) > sqrt 2
+fn near_sqrt2() -> Vec<(f64, f64)> {
+    let s2 = std::f64::consts::SQRT_2.to_bits();
+    (-1000..=1000)
+        .step_by(7)
+        .flat_map(|e| {
+            (s2 - 8..=s2 + 8).map(move |b| {
+                let p = 2f64.powi(e) * if b >= s2 { 2.0 } else { 1.0 };
+                (f64::from_bits(b) * 2f64.powi(e), p)
+            })
+        })
+        .collect()
+}
+
 /// `pow2_near` returns a normal power of two within half an octave of x, x itself for a power of two, and the
-/// neighbour on the other side when x crosses the geometric midpoint (sqrt 2 times a power of two)
+/// neighbour on the other side when x crosses the geometric midpoint (sqrt 2 times a power of two), exactly at it
 #[test]
 fn pow2_near_is_the_nearest_power_of_two() {
     let mut r = Rng(91);
     for _ in 0..N {
         let x = r.dd(300).hi.abs();
         let p = pow2_near(x);
-        assert!(is_pwr2(p) && (x / p).log2().abs() <= 0.5, "{x} -> {p}");
+        assert!(nearest_in_log(x, p), "{x} -> {p}");
+    }
+    for (x, want) in near_sqrt2() {
+        assert_eq!(pow2_near(x), want, "{x:e}");
+        assert!(nearest_in_log(x, want), "{x:e}");
     }
     assert_eq!(pow2_near(0.25), 0.25);
     assert_eq!(pow2_near(1e-3), 2f64.powi(-10));
@@ -353,6 +379,24 @@ fn pow2_near_is_the_nearest_power_of_two() {
     assert_eq!(pow2_near(1.4 * f64::MIN_POSITIVE), f64::MIN_POSITIVE);
     assert_eq!(pow2_near(2f64.powi(1023)), 2f64.powi(1023));
     assert_eq!(pow2_near(1.4 * 2f64.powi(1023)), 2f64.powi(1023));
+}
+
+/// Control: the power chosen at a significand of 1.5 instead of sqrt 2, or the farther neighbour, fails the checks
+#[test]
+fn control_wrong_midpoint_fails_pow2_near() {
+    let wrong = |x: f64| {
+        let p = pow2_near(x);
+        if (x / p) * (x / p) > 1.0 && x / p < 1.5 {
+            p * 2.0
+        } else {
+            p
+        }
+    };
+    let pairs = near_sqrt2();
+    assert!(pairs
+        .iter()
+        .any(|&(x, want)| wrong(x) != want && !nearest_in_log(x, wrong(x))));
+    assert!(pairs.iter().all(|&(x, want)| !nearest_in_log(x, want * 2.0)));
 }
 
 /// in debug builds, an x whose nearest power of two is subnormal (or infinite) is refused

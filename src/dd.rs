@@ -43,13 +43,22 @@ pub(crate) const fn pow2i(e: i32) -> f64 {
 /// computing in a variable rescaled by a power of two (`DD::mul_pwr2`, `crate::dual::Lane::mul_pwr2`), e.g. a
 /// power series in x / pow2_near(x0), whose coefficients then stay near the scale of the evaluation radius instead
 /// of growing like r^-k. The scaling is exact, so the values agree bit for bit with the unscaled recursion wherever
-/// that neither overflows nor underflows.
+/// that neither overflows nor underflows. The power is decided from x's bits, x = 2^e m with m in [1, 2): 2^(e+1) for
+/// m >= RN(sqrt 2), else 2^e, exact because RN(sqrt 2) > sqrt 2 and no f64 lies between them.
 pub fn pow2_near(x: f64) -> f64 {
     debug_assert!(
         x > 0.0 && x.is_finite(),
         "pow2_near: {x} is not a positive finite number"
     );
-    let p = 2f64.powi(x.log2().round() as i32);
+    // a subnormal x to the normal range first, exactly
+    let (y, e0) = if x < f64::MIN_POSITIVE {
+        (x * pow2i(54), -54)
+    } else {
+        (x, 0)
+    };
+    let e = ((y.to_bits() >> 52) & 0x7ff) as i32 - 1023 + e0;
+    let m = f64::from_bits((y.to_bits() & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);
+    let p = pow2i(e + (m >= std::f64::consts::SQRT_2) as i32);
     debug_assert!(
         is_pwr2(p),
         "pow2_near: {x} rounds to a power of two outside the normal range ({p})"
