@@ -8,7 +8,11 @@
 //!   `PARTS` is that of `Precision`; `ZERO` and `ONE` read 0 and 1 in every part but the first;
 //! * delegation: on 400 random values per type, every method (`from_f64`, `from_dd`, `to_dd`, `to_f64`, `mul_f`,
 //!   `recip`, `sqrt`, `exp`, `ln`, `recip_int`, `from_ratio`, the four operators) gives the inherent method's parts bit
-//!   for bit; f64's `from_ratio` is the IEEE quotient for p and q below 2^53;
+//!   for bit (f64's `exp` and `ln` are `DD::exp` and `DD::ln` rounded once); f64's `from_ratio` is the IEEE quotient for
+//!   p and q below 2^53;
+//! * f64's `exp` and `ln`: the correctly rounded value, certified from octo-double (its value 2^-400 relative away from
+//!   any rounding boundary), on 8506 and 8005 inputs over the whole range, subnormal results of exp included, and the
+//!   bits of `V8::exp` and `V8::ln` on each lane;
 //! * the Cauchy sum: `cauchy` equals the lane accumulator's lane 0 (`Lane::acc` and `fin` of `DV`, `QV`, `OV`) bit for
 //!   bit on 300 random sums of 1 to 40 terms, on the default and the `portable` backends; f64's equals the plain sum
 //!   `a[0] b[k] + a[1] b[k-1] + ...` bit for bit, negative zeros included; its error against the exact sum is at most
@@ -21,6 +25,7 @@
 //! Controls, each of which must fail the check it names (those marked *mutate* need the feature `mutate`):
 //! * each pinned constant one ulp off fails the constants check;
 //! * *mutate* `from_f64` one unit up fails the delegation check;
+//! * f64's exp and ln one ulp up fail the rounding check on every input but a zero;
 //! * a start of +0 instead of -0 for f64's sum fails the check on negative zeros;
 //! * *mutate* the plain sum of products in place of the accumulator fails the lane equality of every multi-double,
 //!   and `DdAcc` without the products' error terms fails it for DD;
@@ -323,7 +328,8 @@ trait Shape: Bits {
     }
 }
 impl<T: Bits> Shape for T {}
-/// f64 has no inherent methods of these names: std's operations and `ratio_parts`' first part
+/// f64 has no inherent methods of these names: std's operations, `ratio_parts`' first part, and `DD::exp` and `DD::ln`
+/// rounded once
 fn delegation_f64() -> Option<String> {
     let inherent = |m: &str, c: &Case<f64>| -> Vec<u64> {
         let Case { x, y, f, k, p, q } = *c;
@@ -336,8 +342,9 @@ fn delegation_f64() -> Option<String> {
             "mul_f" => (x * f).bits(),
             "recip" => (1.0 / x).bits(),
             "sqrt" => x.abs_part().sqrt().bits(),
-            "exp" => x.small().exp().bits(),
-            "ln" => x.abs_part().ln().bits(),
+            // DD's rounded once, not the platform's libm (`f64_exp_and_ln_are_correctly_rounded`)
+            "exp" => DD::from_f64(x.small()).exp().hi.bits(),
+            "ln" => DD::from_f64(x.abs_part()).ln().hi.bits(),
             "recip_int" => multidouble::recip::recip_parts(k)[0].bits(),
             "from_ratio" => multidouble::recip::ratio_parts(p, q)[0].bits(),
             "add" => (x + y).bits(),
@@ -402,6 +409,106 @@ fn f64_ratio_is_the_ieee_quotient() {
             "1/{q}"
         );
     }
+}
+
+/// RN of an octo-double value times 2^s, certified: None where v (1 +- 2^-400) rounds two ways (`Dy::to_f64` rounds
+/// once, a subnormal to the grid of 2^-1074). OD's exp and ln are within 3.7 u^8 and 9.9 u^8 relative (u = 2^-53).
+fn certified_rn(v: OD, s: i64) -> Option<f64> {
+    let d = Dy::sum(&v.x).ldexp(s);
+    let m = d.ldexp(-400);
+    let (a, b) = (d.add(&m).to_f64(), d.sub(&m).to_f64());
+    (a.to_bits() == b.to_bits()).then_some(a)
+}
+
+/// RN(e^x) from octo-double: e^(x + 1074 ln 2) 2^-1074 for x < -600, where OD's parts reach below 2^-1074 and its
+/// absolute 8 2^-1074 would enter
+fn exp_rn(x: f64) -> Option<f64> {
+    if x < -600.0 {
+        let ln2 = OD::from_f64(2.0).ln();
+        certified_rn((OD::from_f64(x) + ln2 * OD::from_f64(1074.0)).exp(), -1074)
+    } else {
+        certified_rn(OD::from_f64(x).exp(), 0)
+    }
+}
+
+/// the inputs of the rounding check: exp's over [-745, 709.7], a sixth with subnormal results, and within 2^-60 of 0;
+/// ln's over every positive f64 (subnormals included) and within 2^-29 of 1
+fn exp_ln_inputs() -> (Vec<f64>, Vec<f64>) {
+    let mut rng = Rng(16);
+    let mut xs: Vec<f64> = (0..6000).map(|_| rng.sym() * 709.7).collect();
+    xs.extend((0..2000).map(|_| -708.0 - 37.0 * rng.unit()));
+    xs.extend((0..500).map(|_| rng.sym() * 2f64.powi(-((rng.next_u64() % 61) as i32))));
+    xs.extend([0.0, -0.0, 1.0, -708.0, -745.0, 709.78]);
+    let mut ys: Vec<f64> = (0..6000)
+        .map(|_| loop {
+            let b = rng.next_u64() >> 1;
+            if b != 0 && b >> 52 != 0x7ff {
+                break f64::from_bits(b);
+            }
+        })
+        .collect();
+    ys.extend((0..2000).map(|_| 1.0 + ((rng.next_u64() >> 40) as f64 - 2f64.powi(23)) * 2f64.powi(-52)));
+    ys.extend([1.0, 2.0, f64::MIN_POSITIVE, f64::MAX, f64::from_bits(1)]);
+    (xs, ys)
+}
+
+/// the inputs where exp or ln differs from the certified RN, and the count of those left uncertified
+fn rounding_misses(exp: impl Fn(f64) -> f64, ln: impl Fn(f64) -> f64) -> (Vec<String>, usize) {
+    let (xs, ys) = exp_ln_inputs();
+    let (mut bad, mut open) = (vec![], 0);
+    for (f, name, v, want) in xs.iter().map(|&x| (exp(x), "exp", x, exp_rn(x))).chain(
+        ys.iter()
+            .map(|&y| (ln(y), "ln", y, certified_rn(OD::from_f64(y).ln(), 0))),
+    ) {
+        match want {
+            Some(w) if w.to_bits() != f.to_bits() => bad.push(format!("{name}({v:e}) = {f:e}, RN {w:e}")),
+            Some(_) => {}
+            None => {
+                open += 1;
+                bad.push(format!("{name}({v:e}) uncertified"));
+            }
+        }
+    }
+    (bad, open)
+}
+
+/// f64's `Real::exp` and `Real::ln` are the correctly rounded values on 8506 and 8005 inputs, subnormal results
+/// included, and `V8::exp` and `V8::ln` give the same bits on each lane
+#[test]
+fn f64_exp_and_ln_are_correctly_rounded() {
+    let (bad, open) = rounding_misses(<f64 as Real>::exp, <f64 as Real>::ln);
+    assert!(
+        bad.is_empty() && open == 0,
+        "{} misses ({open} uncertified): {:?}",
+        bad.len(),
+        &bad[..bad.len().min(5)]
+    );
+    let (xs, ys) = exp_ln_inputs();
+    // eight inputs to a vector, each lane against Real's of its own input
+    for (v, f, g) in [
+        (
+            &xs,
+            multidouble::v8::V8::<Native>::exp as fn(_) -> _,
+            <f64 as Real>::exp as fn(f64) -> f64,
+        ),
+        (&ys, multidouble::v8::V8::<Native>::ln, <f64 as Real>::ln),
+    ] {
+        for c in v.chunks(8) {
+            let a: [f64; 8] = std::array::from_fn(|j| c[j % c.len()]);
+            let got = f(multidouble::v8::V8::from_array(a)).to_array();
+            for j in 0..8 {
+                assert_eq!(got[j].to_bits(), g(a[j]).to_bits(), "lane {j} of {a:?}");
+            }
+        }
+    }
+}
+
+/// Control: exp and ln one ulp up in magnitude miss the rounding check
+#[test]
+fn control_exp_and_ln_one_ulp_off_miss_rounding() {
+    let up = |v: f64| if v == 0.0 { v } else { f64::from_bits(v.to_bits() + 1) };
+    let (bad, _) = rounding_misses(|x| up(<f64 as Real>::exp(x)), |y| up(<f64 as Real>::ln(y)));
+    assert!(bad.len() > 16000, "{} misses", bad.len());
 }
 
 /// Control (feature `mutate`): `from_f64` one unit up is seen by the delegation check, in every type

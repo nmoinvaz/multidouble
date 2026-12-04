@@ -7,8 +7,9 @@
 //! type's accumulator, decimal parsing and printing, and the type's unit roundoff. It is a trait of its own, so that
 //! an implementation of `Precision` outside the crate needs nothing new.
 //!
-//! Every method delegates to the type's own method and returns its result bit for bit; `f64` uses std's (`exp` and
-//! `ln` are the platform's libm, as `f64::exp` and `f64::ln` are).
+//! Every method delegates to the type's own method and returns its result bit for bit; `f64` uses std's, apart from
+//! `exp` and `ln`, which are [`DD::exp`] and [`DD::ln`] rounded once to f64 (those of `V8::exp` and `V8::ln` on each
+//! lane), not the platform's libm, whose last bit differs between platforms.
 //!
 //! # Roundoff constants
 //!
@@ -251,11 +252,14 @@ impl Real for f64 {
     fn sqrt(self) -> f64 {
         f64::sqrt(self)
     }
+    /// `DD::exp` rounded once, a subnormal result included: within 1/2 ulp + 5.465 u^2 e^x (u = 2^-53), and 1/2 ulp +
+    /// 2^-42 ulp for a subnormal one (`crate::explog`'s `exp_f64`)
     fn exp(self) -> f64 {
-        f64::exp(self)
+        crate::explog::exp_f64(self)
     }
+    /// within 1/2 ulp + 15.351 u^2 |ln x| + 2^-1071 (`DD::ln`'s bound and the one rounding)
     fn ln(self) -> f64 {
-        f64::ln(self)
+        DD::from_f64(self).ln().hi
     }
     fn recip_int(k: u64) -> f64 {
         recip_parts(k)[0]
