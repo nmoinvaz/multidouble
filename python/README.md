@@ -71,6 +71,24 @@ print(md.isa())                           # the SIMD backend in use, detected at
   parts in any order) plus a double-double one, elementwise in octo-double; returns the eight parts of the sum.
 - `od_axpy(a, x0, ..., x7, y0, ..., y7)`: y + a x for octo-double arrays x and y (normalized parts) and a float a,
   elementwise in octo-double; returns the eight parts.
+- `dd_inv(a, max_steps=10)`: A^-1 by the LU of `dd_solve`, refined with I - A X in quad-double; a is a float64 array
+  or a `(hi, lo)` tuple. Each step multiplies the error by about cond(A) 2^-104, so the result is A^-1 rounded to
+  double-double after two or three steps at cond(A) = 10^17 and after about ln 2^-104 / ln(cond(A) 2^-104) steps in
+  general, nine at 10^28. Returns `InvResult(x, steps, converged, correction)`, x a `(hi, lo)` pair; `converged` is
+  false where `max_steps` ran out first.
+- `dd_lstsq(a, b, cov=True, max_steps=10)`: the least-squares solution by Householder QR in double-double, refined on
+  the augmented system with quad-double residuals (Björck), and with `cov` (A^T A)^-1 by column from the same refined
+  solve, the matrix a standard error needs. Returns `LstsqResult(x, resid, r, cov, steps, converged, correction)`, the
+  arrays as `(hi, lo)` pairs; R is as factored, its diagonal of either sign.
+- `dd_eigh(a, max_sweeps=60)`: the eigenvalues (ascending) and eigenvectors (columns, each with its largest entry
+  positive) of the symmetric matrix of a's lower triangle, by cyclic Jacobi in double-double, each eigenvalue the
+  quad-double Rayleigh quotient of its eigenvector, so that small eigenvalues keep their relative accuracy. Returns
+  `EighResult(w, v, sweeps, converged)`.
+- `dd_inv`, `dd_lstsq` and `dd_eigh` run serially in one fixed order, so they give the same bits on every machine and
+  backend. A tuple argument is always a `(hi, lo)` pair, so pass a matrix as a list or an array, not as a tuple of
+  rows. Each takes `control`, a deliberate breakage for tests' controls (`"resid_dd"`, `"tau_sign"`, `"skip_pair"`).
+  Each raises `ValueError` for a wrong shape, an entry that is not finite or a result that overflows; `dd_inv` also for
+  a singular A and `dd_lstsq` for dependent columns, while `dd_eigh` returns the eigensystem of a singular matrix.
 - The array arguments of the functions above may be any arrays or sequences of real numbers, strided, in Fortran order
   or of another numeric dtype. Each is converted to a C-contiguous float64 array (`np.ascontiguousarray`), and one that
   is already so is passed on without a copy. Complex, string, `None` and masked inputs raise `TypeError`.
