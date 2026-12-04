@@ -31,9 +31,9 @@ use multidouble::field::{cs_range, Fl};
 use multidouble::native::{Du, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::series::{
-    mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR, MUT_DROP_TILE,
-    MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_NO_NTT, MUT_NO_TILE, MUT_NTT_EDGE, MUT_NTT_GARNER,
-    MUT_NTT_TWIDDLE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE, RELAXED_MUT_DROP,
+    fft_twiddles, mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR,
+    MUT_DROP_TILE, MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_FFT_TWIDDLE, MUT_NO_NTT, MUT_NO_TILE,
+    MUT_NTT_EDGE, MUT_NTT_GARNER, MUT_NTT_TWIDDLE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE, RELAXED_MUT_DROP,
 };
 use multidouble::simd::Native;
 
@@ -1511,4 +1511,108 @@ fn mullow_ntt() {
     if !common::small_ntt() {
         ntt_controls::<OV>();
     }
+}
+
+/// The tables of the f64 FFT's twiddles, lengths 2^0 to 2^13, under the control `mutate` of `Cfg`
+fn twiddle_tables(mutate: u8) -> Vec<&'static [(f64, f64)]> {
+    let cfg = Cfg {
+        mutate,
+        ..Cfg::default()
+    };
+    (0..=13).map(|m| fft_twiddles(m, &cfg)).collect()
+}
+
+/// The structure of a table of length L = 2^m that holds whatever the platform's libm: the angles 0 and pi/2 are exact,
+/// and the circle's symmetries hold bit for bit (a quarter turn more multiplies by -i; the reflection about pi/4 swaps
+/// the cosine and the sine), the angle pi/4 having equal parts
+fn twiddles_have_structure(m: usize, tw: &[(f64, f64)]) -> bool {
+    let l = 1usize << m;
+    if tw.len() != l / 2 {
+        return false;
+    }
+    let mut ok = l < 2 || tw[0] == (1.0, 0.0);
+    ok &= l < 4 || tw[l / 4] == (0.0, -1.0);
+    ok &= l < 8 || tw[l / 8].0 == -tw[l / 8].1;
+    for k in 0..l / 4 {
+        let (x, y) = tw[k];
+        ok &= tw[k + l / 4] == (y, -x);
+        ok &= k == 0 || tw[l / 4 - k] == (-y, -x);
+    }
+    ok
+}
+
+/// Every entry of a table of length L = 2^m lies within 1e-15 of libm's cosine and sine of its angle (the angle's own
+/// rounding is 4e-16)
+fn twiddles_near_libm(m: usize, tw: &[(f64, f64)]) -> bool {
+    let l = (1usize << m) as f64;
+    tw.iter().enumerate().all(|(k, &(c, s))| {
+        let a = -2.0 * std::f64::consts::PI * k as f64 / l;
+        (c - a.cos()).abs() < 1e-15 && (s - a.sin()).abs() < 1e-15
+    })
+}
+
+/// The twiddles are the platform's own arithmetic and nothing of its libm: every table has its structure exactly and
+/// lies within 1e-15 of libm's. Controls: the table of `MUT_FFT_TWIDDLE`, one entry of which is one ulp off, loses its
+/// structure at the angle pi/4 in every table that has one; and a copy of each table with the last entry's cosine, or
+/// its sine, moved by 2e-15 or by 1e-12 is not within 1e-15 of libm's. The one ulp, 1.1e-16, is below that tolerance.
+#[test]
+fn fft_twiddles_have_their_structure() {
+    let (tables, planted) = (twiddle_tables(0), twiddle_tables(MUT_FFT_TWIDDLE));
+    for m in 0..=13 {
+        assert!(twiddles_have_structure(m, tables[m]), "m {m}");
+        assert!(twiddles_near_libm(m, tables[m]), "m {m}");
+        assert_eq!(twiddles_have_structure(m, planted[m]), m < 3, "control, m {m}");
+        if let Some(last) = tables[m].len().checked_sub(1) {
+            for off in [2e-15, 1e-12] {
+                for part in 0..2 {
+                    let mut moved = tables[m].to_vec();
+                    match part {
+                        0 => moved[last].0 += off,
+                        _ => moved[last].1 += off,
+                    }
+                    assert!(!twiddles_near_libm(m, &moved), "control, m {m} part {part} off {off:e}");
+                }
+            }
+        }
+    }
+}
+
+/// The control's table differs from the table in one entry of each table from length 8, the cosine at the angle pi/4,
+/// by one ulp up
+#[test]
+fn fft_twiddle_control_is_one_ulp() {
+    let (tables, planted) = (twiddle_tables(0), twiddle_tables(MUT_FFT_TWIDDLE));
+    for m in 0..=13 {
+        let diff: Vec<usize> = (0..tables[m].len())
+            .filter(|&k| tables[m][k] != planted[m][k])
+            .collect();
+        if m < 3 {
+            assert!(diff.is_empty(), "m {m}: {diff:?}");
+            continue;
+        }
+        let k = (1 << m) / 8;
+        assert_eq!(diff, [k], "m {m}");
+        assert_eq!(planted[m][k].0.to_bits(), tables[m][k].0.to_bits() + 1, "m {m}");
+        assert_eq!(planted[m][k].1, tables[m][k].1, "m {m}");
+    }
+}
+
+/// The twiddles pinned bit for bit, against the digest of the tables checked entry by entry (all 8191) against mpmath
+/// at 400 bits: each part is the real value rounded once to nearest. libm's `cos` and `sin` of the f64 angle are not
+/// those values everywhere, and not the same on every platform. Control (`assert_pinned`'s): the table of
+/// `MUT_FFT_TWIDDLE` hashes otherwise.
+#[test]
+fn fft_twiddles_are_pinned() {
+    let words = |mutate: u8| -> Vec<u64> {
+        twiddle_tables(mutate)
+            .iter()
+            .flat_map(|t| t.iter().flat_map(|&(c, s)| [c.to_bits(), s.to_bits()]))
+            .collect()
+    };
+    common::assert_pinned(
+        &["twiddles"],
+        &[words(0)],
+        &[words(MUT_FFT_TWIDDLE)],
+        &[0x76ef_d2b1_e51f_fd71],
+    );
 }

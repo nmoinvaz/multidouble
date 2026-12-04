@@ -72,6 +72,7 @@ use crate::dual::{Du, Lane, Ou, Qu};
 use crate::dv::{DDotAcc, DV};
 use crate::field::Fl;
 use crate::ov::{ODotAcc, OV};
+use crate::qd::QD;
 use crate::qv::{QDotAcc, QV};
 use crate::simd::Simd;
 use crate::v8::V8;
@@ -264,8 +265,8 @@ pub struct Cfg {
     /// quad-double outputs in chunks also at the top of f64's range, MUT_DROP_TILE leaves out the first tile pair,
     /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term, MUT_STALE_X takes the pair before's transform
     /// of x whenever it has the same digits and length, MUT_NO_NTT by the f64 FFT, MUT_NTT_TWIDDLE and MUT_NTT_GARNER
-    /// give the NTT a wrong twiddle and a wrong CRT step, MUT_NTT_EDGE moves quad-double's NTT edge; MUT_NO_NTT is a
-    /// flag, alone or with another code
+    /// give the NTT a wrong twiddle and a wrong CRT step, MUT_NTT_EDGE moves quad-double's NTT edge, MUT_FFT_TWIDDLE
+    /// puts one twiddle of the f64 FFT one ulp off; MUT_NO_NTT is a flag, alone or with another code
     pub mutate: u8,
 }
 
@@ -303,6 +304,9 @@ pub const MUT_NTT_GARNER: u8 = 13;
 /// `Cfg::mutate`: quad-double's entry of the NTT's edge table moved from 2^13 to 2^16 terms, so a pair of up to 2^16
 /// terms is formed by the f64 FFT's tiles (the other expansions keep 2^13)
 pub const MUT_NTT_EDGE: u8 = 14;
+/// `Cfg::mutate`: the f64 FFT's twiddle at the angle pi/4 one ulp up in its cosine, the error of a libm that rounds
+/// the other way there
+pub const MUT_FFT_TWIDDLE: u8 = 15;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -1239,18 +1243,52 @@ struct Tables {
     rev: Vec<usize>,
 }
 
-fn tables(m: usize) -> &'static Tables {
-    static T: OnceLock<Vec<Tables>> = OnceLock::new();
-    &T.get_or_init(|| {
+/// (cos a, sin a) of a = 2 pi r / n, each rounded once to f64 from the quad-double value, for 0 <= r <= n / 8
+fn octant(r: usize, n: usize) -> (f64, f64) {
+    let (s, c) = QD::TWO_PI.mul_f(r as f64).mul_pwr2(1.0 / n as f64).sin_cos();
+    (c.to_f64(), s.to_f64())
+}
+
+/// The twiddles exp(-2 pi i k / n), k < n / 2, n a power of two from 8: each part the real value rounded once, from the
+/// first octant's quad-double sines and cosines and the symmetries of the circle, so that no part comes from the
+/// platform's libm and every angle that is a multiple of pi/2 is exact.
+fn twiddles(n: usize) -> Vec<(f64, f64)> {
+    debug_assert!(n.is_power_of_two() && n >= 8);
+    let oct: Vec<(f64, f64)> = (0..=n / 8).map(|r| octant(r, n)).collect();
+    (0..n / 2)
+        .map(|k| {
+            let (quad, r) = (k / (n / 4), k % (n / 4));
+            // a = 2 pi r / n lies in [0, pi/2); past pi/4 its cosine is the sine of pi/2 - a and the reverse
+            let (c, s) = if r <= n / 8 {
+                oct[r]
+            } else {
+                let (c, s) = oct[n / 4 - r];
+                (s, c)
+            };
+            // pi/2 + a has cosine -sin a and sine cos a; 0 - s keeps the zero of a = 0 positive
+            if quad == 0 {
+                (c, -s)
+            } else {
+                (0.0 - s, -c)
+            }
+        })
+        .collect()
+}
+
+/// The tables of lengths 2^0 to 2^LMAX_LOG2, the shorter ones the longest's entries at a stride. `planted`: the control
+/// of `MUT_FFT_TWIDDLE`, the cosine of the angle pi/4 one ulp up.
+fn tables(m: usize, planted: bool) -> &'static Tables {
+    static T: [OnceLock<Vec<Tables>>; 2] = [OnceLock::new(), OnceLock::new()];
+    &T[planted as usize].get_or_init(|| {
+        let mut top = twiddles(1 << LMAX_LOG2);
+        if planted {
+            let k = 1 << (LMAX_LOG2 - 3);
+            top[k].0 = f64::from_bits(top[k].0.to_bits() + 1);
+        }
         (0..=LMAX_LOG2)
             .map(|m| {
                 let l = 1usize << m;
-                let tw = (0..l / 2)
-                    .map(|k| {
-                        let a = -2.0 * std::f64::consts::PI * k as f64 / l as f64;
-                        (a.cos(), a.sin())
-                    })
-                    .collect();
+                let tw = (0..l / 2).map(|k| top[k << (LMAX_LOG2 - m)]).collect();
                 let rev = (0..l)
                     .map(|i| {
                         if m == 0 {
@@ -1266,11 +1304,11 @@ fn tables(m: usize) -> &'static Tables {
     })[m]
 }
 
-/// The f64 FFT's twiddles exp(-2 pi i k / L), k < L / 2, of length L = 2^m <= 2^13 as (cos, sin) pairs. Public for the
-/// bit-identity fingerprint.
+/// The f64 FFT's twiddles exp(-2 pi i k / L), k < L / 2, of length L = 2^m <= 2^13 as (cos, sin) pairs, with the
+/// control of `cfg` (`MUT_FFT_TWIDDLE`). Public for the bit-identity fingerprint.
 #[doc(hidden)]
-pub fn fft_twiddles(m: usize) -> &'static [(f64, f64)] {
-    &tables(m).tw
+pub fn fft_twiddles(m: usize, cfg: &Cfg) -> &'static [(f64, f64)] {
+    &tables(m, cfg.code() == MUT_FFT_TWIDDLE).tw
 }
 
 /// a row of a slab: 8 lanes' real parts, then their imaginary parts
@@ -1526,7 +1564,7 @@ fn pair<S: Simd, E: Expansion<S>>(
     let m = (la + lb - 1).next_power_of_two().trailing_zeros() as usize;
     debug_assert!(m <= LMAX_LOG2, "series: block pair of {} terms", la + lb - 1);
     let l = 1usize << m;
-    let tb = tables(m);
+    let tb = tables(m, cfg.code() == MUT_FFT_TWIDDLE);
     let Plan { t, w, q0, nq } = plan(cfg, xa.spread, xb.spread, la, lb).expect("a pair within T_MAX digits");
     st.digits = st.digits.max(t);
     // x's transform from the pair before when its x was the same (consecutive pairs of a block, or tiles of a tile of
@@ -2301,7 +2339,7 @@ mod tile_tests {
     /// Whether the groups hold every row of a slab of l rows once, each with its conjugate partner (the row of -f
     /// where the row is f's)
     fn pairs_held(l: usize, groups: &[(usize, usize)]) -> bool {
-        let (bl, tb) = (BLK.min(l), tables(l.trailing_zeros() as usize));
+        let (bl, tb) = (BLK.min(l), tables(l.trailing_zeros() as usize, false));
         let mut seen = vec![0u8; l];
         groups.iter().all(|&(b0, b1)| {
             let rows: Vec<usize> = [b0, b1][..1 + (b1 != b0) as usize]

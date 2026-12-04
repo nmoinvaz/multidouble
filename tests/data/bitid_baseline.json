@@ -13,8 +13,8 @@
     "od.elementary": "a83ec39aa9a90d94bea48a7eeab33b2a8de6d6248acb3379bc56b901a49d0c9c",
     "qd.arith": "459cc41eca623a353f45f8f77e94db6686a63cb3b352f2cf271c42c1e2a16dea",
     "qd.elementary": "9442df2326e8de115d03746e7e17927aba7465e86ce9071e295692d03731e4e8",
-    "series.fft_products": "11fe84d060d2fd2a18acdf5cb35cc17b4dcc0c312b49d05e36a3602b0bccb7b7",
-    "series.fft_twiddles": "fa1f09c3ec8a4c2fc46db3137ebf44d3a8f236addbe65e4468b8b4cea7d15d6e",
+    "series.fft_products": "266397c9babfa2e54b2efbbfd0f1d198213d384f66f4e63d6d3e70762a8bbe83",
+    "series.fft_twiddles": "66ba0a517be98f83ae35045c5e6d97eaae57765c99ff51d8ff6dbab26d2b3809",
     "series.mullow": "3f42c6a05d83d65f65ad6425b882f05c8ab0bb137510cb3977344a6140a2922b",
     "series.relaxed": "3d63c78162b45412d569d60c23e60d489b208d07e6c534039de4e2f90c4c0eb6"
   }
