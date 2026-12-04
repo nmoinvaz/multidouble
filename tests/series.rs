@@ -1597,10 +1597,10 @@ fn fft_twiddle_control_is_one_ulp() {
     }
 }
 
-/// The twiddles pinned bit for bit, against the digest of the tables checked entry by entry (all 8191) against mpmath
-/// at 400 bits: each part is the real value rounded once to nearest. libm's `cos` and `sin` of the f64 angle are not
-/// those values everywhere, and not the same on every platform. Control (`assert_pinned`'s): the table of
-/// `MUT_FFT_TWIDDLE` hashes otherwise.
+/// The twiddles pinned bit for bit, against the digest of the tables formed from mpmath at 400 bits alone, each part
+/// the real value rounded once to nearest (`scripts/fft_twiddles.py` forms them and compares this digest and the
+/// baseline's). libm's `cos` and `sin` of the f64 angle are not those values everywhere, and not the same on every
+/// platform. Control (`assert_pinned`'s): the table of `MUT_FFT_TWIDDLE` hashes otherwise.
 #[test]
 fn fft_twiddles_are_pinned() {
     let words = |mutate: u8| -> Vec<u64> {
