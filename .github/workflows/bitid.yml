@@ -1,0 +1,124 @@
+name: Bit identity
+# Every machine and build must compute the same bits. Each job runs examples/fingerprint.rs, which hashes a fixed set
+# of results across the public API (its lane items on every backend the runner has, which must agree first), and the
+# last job compares the hashes of all jobs with each other and with tests/data/bitid_baseline.json. A deliberate change
+# of results updates the baseline in the same pull request (scripts/bitid_compare.py --write-baseline).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      control:
+        description: Control to run
+        type: choice
+        options: [none, one_platform, everywhere]
+        default: none
+
+permissions:
+  contents: read
+
+# A push to a pull request cancels the run of its previous commit
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.control || 'none' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fingerprint:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The lane code differs by target and by build: a generic build picks AVX-512, AVX2 or SSE2 at run time on
+        # x86-64 and NEON on ARM64, target-cpu=native and the AVX2 build change what is inlined and compiled in
+        # (#[inline] relaxed where the build has the lane features), and the feature portable forces the plain array.
+        include:
+          - name: linux_x64_generic
+            os: ubuntu-latest
+          - name: linux_x64_native
+            os: ubuntu-latest
+            rustflags: -C target-cpu=native
+          - name: linux_x64_avx2
+            os: ubuntu-latest
+            rustflags: -C target-feature=+avx2,+fma
+          - name: linux_x64_portable
+            os: ubuntu-latest
+            cargo-args: --features portable
+          - name: linux_arm64_generic
+            os: ubuntu-24.04-arm
+          - name: linux_arm64_native
+            os: ubuntu-24.04-arm
+            rustflags: -C target-cpu=native
+          - name: linux_arm64_portable
+            os: ubuntu-24.04-arm
+            cargo-args: --features portable
+          - name: macos_arm64_generic
+            os: macos-latest
+          - name: macos_arm64_native
+            os: macos-latest
+            rustflags: -C target-cpu=native
+          - name: windows_x64_generic
+            os: windows-latest
+          - name: windows_x64_native
+            os: windows-latest
+            rustflags: -C target-cpu=native
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+      # the controls: dd.arith perturbed on one job (windows_x64_generic), which the comparison between jobs must
+      # catch, or on every job, which only the baseline can
+      PERTURB: >-
+        ${{ (inputs.control == 'everywhere' || (inputs.control == 'one_platform' && matrix.name == 'windows_x64_generic'))
+        && 'dd.arith' || '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fingerprint
+        run: |
+          args=()
+          if [ -n "$PERTURB" ]; then
+            args=(--perturb "$PERTURB")
+          fi
+          cargo run --release ${{ matrix.cargo-args }} --example fingerprint -- "${args[@]}" "fingerprint-${{ matrix.name }}.json"
+          cat "fingerprint-${{ matrix.name }}.json"
+
+      - name: Upload fingerprint
+        uses: actions/upload-artifact@v7
+        with:
+          name: fingerprint-${{ matrix.name }}
+          path: fingerprint-${{ matrix.name }}.json
+
+  compare:
+    name: Compare
+    needs: fingerprint
+    # also when a fingerprint job failed, so that the comparison names what is missing
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download fingerprints
+        uses: actions/download-artifact@v7
+        with:
+          pattern: fingerprint-*
+          merge-multiple: true
+          path: fingerprints
+
+      - name: Check the comparison
+        run: python3 scripts/bitid_compare.py --selftest
+
+      - name: Compare
+        run: python3 scripts/bitid_compare.py --expect 11 --baseline tests/data/bitid_baseline.json fingerprints/*.json
