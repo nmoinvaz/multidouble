@@ -4,7 +4,8 @@
 //! taken. The inputs come from an integer generator (splitmix64), the same on every machine. The items hash what the
 //! crate forms in its own arithmetic: a value from the platform's libm, whose last bit Rust leaves to the platform,
 //! would make the hashes differ. The f64 FFT's products are rounded to integers and do not show a twiddle that is one
-//! ulp off, so its twiddle tables are hashed themselves, with the log-determinant's ln.
+//! ulp off, so its twiddle tables and the transform's largest distance from an integer are hashed themselves, apart
+//! from the products' bits, with the log-determinant's ln.
 //!
 //! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle] [OUT]` writes the JSON to OUT, or
 //! prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, and `--plant twiddle`
@@ -508,15 +509,23 @@ impl Item for RelaxedItem {
     }
 }
 
-/// the products of flat series of 200, 1500 and 4096 terms, whose block pairs take the f64 FFT, with each product's
-/// route and the largest distance of an inverse transform's value from an integer, which the twiddles enter (the
-/// products' bits do not: the transform's values are rounded to integers)
+/// what of the products of flat series of 200, 1500 and 4096 terms, whose block pairs take the f64 FFT, an item hashes
+#[derive(Clone, Copy)]
+enum Part {
+    /// the products' bits and each one's route, which the twiddles do not enter: the transform's values are rounded to
+    /// integers
+    Bits,
+    /// the largest distance of an inverse transform's value from an integer, which the twiddles enter
+    Margin,
+}
+
 #[derive(Clone)]
-struct FftProducts(Cfg);
+struct FftProducts(Cfg, Part);
 
 impl FftProducts {
     fn one<S: Simd, E: Expansion<S>>(
         cfg: &Cfg,
+        part: Part,
         r: &mut Rng,
         parts: usize,
         n: usize,
@@ -532,9 +541,13 @@ impl FftProducts {
             st.pairs > 0 && st.direct == 0 && st.tiles == 0 && st.ntt == 0 && st.fallback == 0,
             "fft products of {n} terms: {st:?}"
         );
-        acc.iter().for_each(|c| put(w, &E::acc_fin(c)));
-        [st.pairs, st.digits].iter().for_each(|&v| w.f(v as f64));
-        w.f(st.max_frac);
+        match part {
+            Part::Bits => {
+                acc.iter().for_each(|c| put(w, &E::acc_fin(c)));
+                [st.pairs, st.digits].iter().for_each(|&v| w.f(v as f64));
+            }
+            Part::Margin => w.f(st.max_frac),
+        }
     }
 }
 
@@ -543,9 +556,9 @@ impl Item for FftProducts {
         let mut r = Rng(8);
         let mut w = Words::default();
         for n in [200, 1500, 4096] {
-            Self::one::<S, DV<S>>(&self.0, &mut r, 2, n, &mut w, |w, v| w.dv(*v));
-            Self::one::<S, QV<S>>(&self.0, &mut r, 4, n, &mut w, |w, v| w.qv(*v));
-            Self::one::<S, OV<S>>(&self.0, &mut r, 8, n, &mut w, |w, v| w.ov(*v));
+            Self::one::<S, DV<S>>(&self.0, self.1, &mut r, 2, n, &mut w, |w, v| w.dv(*v));
+            Self::one::<S, QV<S>>(&self.0, self.1, &mut r, 4, n, &mut w, |w, v| w.qv(*v));
+            Self::one::<S, OV<S>>(&self.0, self.1, &mut r, 8, n, &mut w, |w, v| w.ov(*v));
         }
         w.0
     }
@@ -634,7 +647,11 @@ fn main() {
     items.insert("series.relaxed".into(), every_backend("relaxed", RelaxedItem));
     items.insert(
         "series.fft_products".into(),
-        every_backend("fft products", FftProducts(cfg)),
+        every_backend("fft products", FftProducts(cfg, Part::Bits)),
+    );
+    items.insert(
+        "series.fft_max_frac".into(),
+        every_backend("fft margin", FftProducts(cfg, Part::Margin)),
     );
     items.insert("jet.dd_qd_od".into(), every_backend("jets", Jets));
 
