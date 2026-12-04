@@ -1082,6 +1082,45 @@ fn ln_f64_lanes<S: Simd>(h: V8<S>) -> V8<S> {
     ln_f64_sum(V8::<S>::from_array(m), V8::from_array(e))
 }
 
+/// e^x of an f64 as `DD::exp` rounded once to f64, the same bits on every platform, which the platform's libm `exp`
+/// does not give. For x >= -708, where e^x >= 2^-1021.4 is normal, that is `DD::exp`'s high part, within 1/2 ulp +
+/// 5.465 u^2 e^x. Below, `DD::exp` scales its result by 2^k last and so rounds a subnormal high part apart from its low
+/// part (its bound's 2 2^-1074, up to 0.75 ulp), so e^x is instead e^(x + 256 ln 2) in double-double, above 2^-820
+/// with both parts normal, times 2^-256 with one rounding to the grid of 2^-1074: the result is correctly rounded
+/// unless e^x 2^1074 lies within 2^-42 of a half-integer, the error of the argument's double-double sum.
+pub(crate) fn exp_f64(x: f64) -> f64 {
+    // a NaN takes DD::exp too
+    if x >= -708.0 || x.is_nan() {
+        return DD::from_f64(x).exp().hi;
+    }
+    let y = (DD::from_f64(x)
+        + DD {
+            hi: LN2_DD[0],
+            lo: LN2_DD[1],
+        }
+        .mul_f(256.0))
+    .exp();
+    if y.hi >= pow2(-766) {
+        return y.hi * pow2(-256);
+    }
+    // z = e^x 2^1074 < 2^52 as zh + zl, both scalings exact: the result is z's nearest integer (ties to even) as the
+    // count of 2^-1074
+    let (zh, zl) = (y.hi * pow2(818), y.lo * pow2(818));
+    // zh's nearest integer, ties to even, by the addition's own rounding where the f64 spacing is 1
+    let n = (zh + pow2(52)) - pow2(52);
+    // exact apart from the low part's rounding: zh and n are within 1/2 and on the grid of zh's ulp
+    let r = (zh - n) + zl;
+    let odd = (n as u64) & 1 == 1;
+    let n = if r > 0.5 || (r == 0.5 && odd) {
+        n + 1.0
+    } else if r < -0.5 || (r == -0.5 && odd) {
+        n - 1.0
+    } else {
+        n
+    };
+    f64::from_bits(n as u64)
+}
+
 /// 1 / (2j + 1) for j = 0..=9, rounded to nearest
 const LN_SERIES: [f64; 10] = [
     1.0,
@@ -2006,9 +2045,10 @@ impl<S: Simd> OV<S> {
 }
 
 impl<S: Simd> V8<S> {
-    /// e^x on every lane: `DD::exp` of the lane rounded to f64, so that it does not depend on the platform's libm
+    /// e^x on every lane: `DD::exp` of the lane rounded once to f64 (`exp_f64`), so that it does not depend on the
+    /// platform's libm
     pub fn exp(self) -> Self {
-        V8::from_array(self.to_array().map(|x| DD::from_f64(x).exp().hi))
+        V8::from_array(self.to_array().map(exp_f64))
     }
     /// ln x on every lane: `DD::ln` of the lane rounded to f64, so that it does not depend on the platform's libm
     pub fn ln(self) -> Self {
