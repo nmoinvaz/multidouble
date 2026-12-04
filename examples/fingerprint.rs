@@ -1,14 +1,15 @@
 //! Fingerprints of results across the public API, for the bit-identity workflow (`.github/workflows/bitid.yml`). Each
 //! item is a fixed computation whose outputs' bits are hashed by SHA-256, so every machine and build must print the same
 //! hashes. Items on the lane types run on every backend this CPU has, which must give the same bits before the hash is
-//! taken. The inputs come from an integer generator (splitmix64), the same on every machine. The items hash only what
-//! the crate forms in its own arithmetic: a value from the platform's libm, whose last bit Rust leaves to the platform,
-//! is left out, so every item must agree. The f64 FFT's twiddles and the f64 `ln` of the log-determinant are hashed
-//! to show whether the crate takes them from libm.
+//! taken. The inputs come from an integer generator (splitmix64), the same on every machine. The items hash what the
+//! crate forms in its own arithmetic: a value from the platform's libm, whose last bit Rust leaves to the platform,
+//! would make the hashes differ. The f64 FFT's products are rounded to integers and do not show a twiddle that is one
+//! ulp off, so its twiddle tables are hashed themselves, with the log-determinant's ln.
 //!
-//! `cargo run --release --example fingerprint -- [--perturb ITEM] [OUT]` writes the JSON to OUT, or prints it.
-//! `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash: the controls of the workflow's
-//! comparison, never set otherwise.
+//! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle] [OUT]` writes the JSON to OUT, or
+//! prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, and `--plant twiddle`
+//! puts one twiddle of the f64 FFT one ulp off in the library: the controls of the workflow's comparison, never set
+//! otherwise.
 #![allow(clippy::needless_range_loop)]
 use multidouble::dd::DD;
 use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
@@ -20,7 +21,7 @@ use multidouble::od::OD;
 use multidouble::ov::OV;
 use multidouble::qd::QD;
 use multidouble::qv::QV;
-use multidouble::series::{self, Cfg, Expansion, Relaxed};
+use multidouble::series::{self, Cfg, Expansion, Relaxed, MUT_FFT_TWIDDLE};
 use multidouble::simd::{self, Kernel, Simd};
 use multidouble::v8::V8;
 use std::collections::BTreeMap;
@@ -511,14 +512,21 @@ impl Item for RelaxedItem {
 /// route and the largest distance of an inverse transform's value from an integer, which the twiddles enter (the
 /// products' bits do not: the transform's values are rounded to integers)
 #[derive(Clone)]
-struct FftProducts;
+struct FftProducts(Cfg);
 
 impl FftProducts {
-    fn one<S: Simd, E: Expansion<S>>(r: &mut Rng, parts: usize, n: usize, w: &mut Words, put: impl Fn(&mut Words, &E)) {
+    fn one<S: Simd, E: Expansion<S>>(
+        cfg: &Cfg,
+        r: &mut Rng,
+        parts: usize,
+        n: usize,
+        w: &mut Words,
+        put: impl Fn(&mut Words, &E),
+    ) {
         let a: Vec<E> = (0..n).map(|_| random_exp(r, parts, 1.0)).collect();
         let b: Vec<E> = (0..n).map(|_| random_exp(r, parts, 1.0)).collect();
         let mut acc = vec![E::acc_zero(); n];
-        let st = series::mullow(&a, &b, n, &Cfg::default(), &mut acc);
+        let st = series::mullow(&a, &b, n, cfg, &mut acc);
         // the route the item is for: block pairs by the f64 FFT alone, none past its 1/4 check
         assert!(
             st.pairs > 0 && st.direct == 0 && st.tiles == 0 && st.ntt == 0 && st.fallback == 0,
@@ -535,19 +543,19 @@ impl Item for FftProducts {
         let mut r = Rng(8);
         let mut w = Words::default();
         for n in [200, 1500, 4096] {
-            Self::one::<S, DV<S>>(&mut r, 2, n, &mut w, |w, v| w.dv(*v));
-            Self::one::<S, QV<S>>(&mut r, 4, n, &mut w, |w, v| w.qv(*v));
-            Self::one::<S, OV<S>>(&mut r, 8, n, &mut w, |w, v| w.ov(*v));
+            Self::one::<S, DV<S>>(&self.0, &mut r, 2, n, &mut w, |w, v| w.dv(*v));
+            Self::one::<S, QV<S>>(&self.0, &mut r, 4, n, &mut w, |w, v| w.qv(*v));
+            Self::one::<S, OV<S>>(&self.0, &mut r, 8, n, &mut w, |w, v| w.ov(*v));
         }
         w.0
     }
 }
 
 /// the f64 FFT's twiddle tables of every length, as the crate forms them
-fn fft_twiddle_item(out: &mut BTreeMap<String, Vec<u64>>) {
+fn fft_twiddle_item(out: &mut BTreeMap<String, Vec<u64>>, cfg: &Cfg) {
     let mut w = Words::default();
     for m in 0..=13 {
-        for &(c, s) in series::fft_twiddles(m) {
+        for &(c, s) in series::fft_twiddles(m, cfg) {
             w.f(c);
             w.f(s);
         }
@@ -586,11 +594,15 @@ impl Item for Jets {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut perturb = None;
+    let mut plant = None;
     let mut path = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--perturb" {
             perturb = Some(args.get(i + 1).expect("--perturb needs an item").clone());
+            i += 2;
+        } else if args[i] == "--plant" {
+            plant = Some(args.get(i + 1).expect("--plant needs a control").clone());
             i += 2;
         } else {
             path = Some(args[i].clone());
@@ -603,15 +615,27 @@ fn main() {
         "sha256 fails its test vector"
     );
 
+    // the library-level control: one twiddle of the f64 FFT one ulp off, which no product's bits show
+    let cfg = match plant.as_deref() {
+        None => Cfg::default(),
+        Some("twiddle") => Cfg {
+            mutate: MUT_FFT_TWIDDLE,
+            ..Cfg::default()
+        },
+        Some(p) => panic!("--plant: no control {p}"),
+    };
     let mut items: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     scalar_items(&mut items);
     linalg_items(&mut items);
-    fft_twiddle_item(&mut items);
+    fft_twiddle_item(&mut items, &cfg);
     items.insert("lanes.arith_elementary".into(), every_backend("lanes", Lanes));
     items.insert("dense.inv_lstsq_eigh".into(), every_backend("dense", Dense));
     items.insert("series.mullow".into(), every_backend("mullow", Mullow));
     items.insert("series.relaxed".into(), every_backend("relaxed", RelaxedItem));
-    items.insert("series.fft_products".into(), every_backend("fft products", FftProducts));
+    items.insert(
+        "series.fft_products".into(),
+        every_backend("fft products", FftProducts(cfg)),
+    );
     items.insert("jet.dd_qd_od".into(), every_backend("jets", Jets));
 
     // x86 and ARM give NaNs different bits, so no output may be one
@@ -631,6 +655,7 @@ fn main() {
         std::env::consts::OS
     );
     json += &format!("  \"perturbed\": \"{}\",\n", perturb.as_deref().unwrap_or(""));
+    json += &format!("  \"planted\": \"{}\",\n", plant.as_deref().unwrap_or(""));
     json += "  \"items\": {\n";
     let lines: Vec<String> = items
         .iter()
