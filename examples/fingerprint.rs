@@ -3,7 +3,8 @@
 //! hashes. Items on the lane types run on every backend this CPU has, which must give the same bits before the hash is
 //! taken. The inputs come from an integer generator (splitmix64), the same on every machine. The items hash only what
 //! the crate forms in its own arithmetic: a value from the platform's libm, whose last bit Rust leaves to the platform,
-//! is left out, as is the log-determinant's ln|det| (a sum of f64 `ln`), whose sign and pivot range are kept.
+//! is left out, so every item must agree. The f64 FFT's twiddles and the f64 `ln` of the log-determinant are hashed
+//! to show whether the crate takes them from libm.
 //!
 //! `cargo run --release --example fingerprint -- [--perturb ITEM] [OUT]` writes the JSON to OUT, or prints it.
 //! `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash: the controls of the workflow's
@@ -282,6 +283,42 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>) {
         x.iter().for_each(|&v| w.od(v));
     }
     out.insert("linalg.od_lu".into(), w.0);
+    logdet_items(out);
+}
+
+/// ln|det| of 1 x 1 matrices in double- and quad-double, which is one pivot's f64 ln, over values of every size and
+/// next to 1
+fn logdet_items(out: &mut BTreeMap<String, Vec<u64>>) {
+    let mut r = Rng(7);
+    let mut xs: Vec<f64> = vec![
+        1.0,
+        2.0,
+        0.5,
+        10.0,
+        std::f64::consts::E,
+        2f64.powi(-1022),
+        2f64.powi(1023),
+        f64::MAX,
+    ];
+    xs.extend((0..600).map(|_| (1.0 + r.sym().abs()) * 2f64.powi((r.next_u64() % 121) as i32 - 60)));
+    xs.extend((0..300).map(|_| 1.0 + ((r.next_u64() >> 40) as f64 - 2f64.powi(23)) * 2f64.powi(-52)));
+    xs.extend((0..100).map(|_| (1.0 + r.sym().abs()) * 2f64.powi((r.next_u64() % 2000) as i32 - 1000)));
+    let mut w = Words::default();
+    for x in xs {
+        let ld = ld_for(1);
+        let col = |v: f64| {
+            let mut c = vec![0.0; ld];
+            c[0] = v;
+            c
+        };
+        let lu = DDLu::factor(1, ld, col(x), col(0.0), false).unwrap();
+        let (sign, ln) = lu.logdet();
+        [sign, ln].iter().for_each(|&v| w.f(v));
+        let lu = QDLu::factor(1, ld, [col(x), col(0.0), col(0.0), col(0.0)], false).unwrap();
+        let (sign, ln) = lu.logdet();
+        [sign, ln].iter().for_each(|&v| w.f(v));
+    }
+    out.insert("linalg.logdet".into(), w.0);
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -470,6 +507,54 @@ impl Item for RelaxedItem {
     }
 }
 
+/// the products of flat series of 200, 1500 and 4096 terms, whose block pairs take the f64 FFT, with each product's
+/// route and the largest distance of an inverse transform's value from an integer, which the twiddles enter (the
+/// products' bits do not: the transform's values are rounded to integers)
+#[derive(Clone)]
+struct FftProducts;
+
+impl FftProducts {
+    fn one<S: Simd, E: Expansion<S>>(r: &mut Rng, parts: usize, n: usize, w: &mut Words, put: impl Fn(&mut Words, &E)) {
+        let a: Vec<E> = (0..n).map(|_| random_exp(r, parts, 1.0)).collect();
+        let b: Vec<E> = (0..n).map(|_| random_exp(r, parts, 1.0)).collect();
+        let mut acc = vec![E::acc_zero(); n];
+        let st = series::mullow(&a, &b, n, &Cfg::default(), &mut acc);
+        // the route the item is for: block pairs by the f64 FFT alone, none past its 1/4 check
+        assert!(
+            st.pairs > 0 && st.direct == 0 && st.tiles == 0 && st.ntt == 0 && st.fallback == 0,
+            "fft products of {n} terms: {st:?}"
+        );
+        acc.iter().for_each(|c| put(w, &E::acc_fin(c)));
+        [st.pairs, st.digits].iter().for_each(|&v| w.f(v as f64));
+        w.f(st.max_frac);
+    }
+}
+
+impl Item for FftProducts {
+    fn words<S: Simd>(&self) -> Vec<u64> {
+        let mut r = Rng(8);
+        let mut w = Words::default();
+        for n in [200, 1500, 4096] {
+            Self::one::<S, DV<S>>(&mut r, 2, n, &mut w, |w, v| w.dv(*v));
+            Self::one::<S, QV<S>>(&mut r, 4, n, &mut w, |w, v| w.qv(*v));
+            Self::one::<S, OV<S>>(&mut r, 8, n, &mut w, |w, v| w.ov(*v));
+        }
+        w.0
+    }
+}
+
+/// the f64 FFT's twiddle tables of every length, as the crate forms them
+fn fft_twiddle_item(out: &mut BTreeMap<String, Vec<u64>>) {
+    let mut w = Words::default();
+    for m in 0..=13 {
+        for &(c, s) in series::fft_twiddles(m) {
+            w.f(c);
+            w.f(s);
+        }
+    }
+    out.insert("series.fft_twiddles".into(), w.0);
+}
+
 /// jets in double-, quad- and octo-double: (x^2 + 1) / x, sqrt, exp and ln of the series variable at 8 points
 #[derive(Clone)]
 struct Jets;
@@ -521,10 +606,12 @@ fn main() {
     let mut items: BTreeMap<String, Vec<u64>> = BTreeMap::new();
     scalar_items(&mut items);
     linalg_items(&mut items);
+    fft_twiddle_item(&mut items);
     items.insert("lanes.arith_elementary".into(), every_backend("lanes", Lanes));
     items.insert("dense.inv_lstsq_eigh".into(), every_backend("dense", Dense));
     items.insert("series.mullow".into(), every_backend("mullow", Mullow));
     items.insert("series.relaxed".into(), every_backend("relaxed", RelaxedItem));
+    items.insert("series.fft_products".into(), every_backend("fft products", FftProducts));
     items.insert("jet.dd_qd_od".into(), every_backend("jets", Jets));
 
     // x86 and ARM give NaNs different bits, so no output may be one

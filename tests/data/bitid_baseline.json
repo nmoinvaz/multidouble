@@ -6,12 +6,15 @@
     "jet.dd_qd_od": "36a3feba980ac4f82c8e1fb10e1cdf47da305c85322d4abc66fa4888fe95beb5",
     "lanes.arith_elementary": "cbaf02fa43ebb73ae07a5e2e24cceddf0f958f3bd2c65ae4609c3ca372670857",
     "linalg.dd_lu": "f839ba0e411789ffa515b742baeb7c86674a5979675325406fb7de526dd34727",
+    "linalg.logdet": "d0db686fb6ddb3f9e699b8b26dcd4f2400c25e12e755f16e522f76c84d7ca081",
     "linalg.od_lu": "6b06376595a4f038f70eeae7478c19c1eb9861dc93673638dafb9de1c90fa5c8",
     "linalg.qd_lu": "532925909ac90ce6c881b849a579eeb109792c4c6414abf98b2fad4edd2ac81b",
     "od.arith": "a3b760f3ca2748f59b3665d2b4b37dd6db934a4b3c1ab8ca2465c4870389eb3d",
     "od.elementary": "a83ec39aa9a90d94bea48a7eeab33b2a8de6d6248acb3379bc56b901a49d0c9c",
     "qd.arith": "459cc41eca623a353f45f8f77e94db6686a63cb3b352f2cf271c42c1e2a16dea",
     "qd.elementary": "9442df2326e8de115d03746e7e17927aba7465e86ce9071e295692d03731e4e8",
+    "series.fft_products": "11fe84d060d2fd2a18acdf5cb35cc17b4dcc0c312b49d05e36a3602b0bccb7b7",
+    "series.fft_twiddles": "fa1f09c3ec8a4c2fc46db3137ebf44d3a8f236addbe65e4468b8b4cea7d15d6e",
     "series.mullow": "3f42c6a05d83d65f65ad6425b882f05c8ab0bb137510cb3977344a6140a2922b",
     "series.relaxed": "3d63c78162b45412d569d60c23e60d489b208d07e6c534039de4e2f90c4c0eb6"
   }
