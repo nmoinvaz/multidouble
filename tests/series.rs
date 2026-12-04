@@ -37,6 +37,18 @@ use multidouble::series::{
 };
 use multidouble::simd::Native;
 
+/// RN(2^e) for an integral e, from its bits (0 below 2^-1074, infinite above 2^1023): the same on every platform,
+/// which libm's exp2 need not be
+fn exp2i(e: f64) -> f64 {
+    assert_eq!(e, e.trunc());
+    match e {
+        e if e < -1074.0 => 0.0,
+        e if e > 1023.0 => f64::INFINITY,
+        e if e >= -1022.0 => f64::from_bits(((e as i64 + 1023) as u64) << 52),
+        e => f64::from_bits(1u64 << (e as i64 + 1074)),
+    }
+}
+
 const L10: f64 = std::f64::consts::LOG2_10;
 
 /// a random octo-double of magnitude 2^e (within a factor 2), random sign, all eight parts in use
@@ -44,9 +56,9 @@ fn rand_od(r: &mut Rng, e: f64) -> OD {
     let sign = if r.next_u64() & 1 == 0 { 1.0 } else { -1.0 };
     let e0 = e.floor();
     let mut x = [0.0f64; 8];
-    x[0] = sign * (1.0 + r.unit()) * (e0 - 1.0).exp2();
+    x[0] = sign * (1.0 + r.unit()) * exp2i(e0 - 1.0);
     for j in 1..8 {
-        x[j] = (r.unit() - 0.5) * x[j - 1].abs() * (-52.0f64).exp2();
+        x[j] = (r.unit() - 0.5) * x[j - 1].abs() * exp2i(-52.0f64);
     }
     OD::new(x)
 }
@@ -375,9 +387,9 @@ fn digit_check<E: Expansion<Native>>(mutate: bool) -> f64 {
         for l in 0..8 {
             let mut acc = OD::ZERO;
             for (q, dq) in d.iter().enumerate() {
-                acc = acc + OD::from_f64(dq[l]).mul_pwr2((16.0 * q as f64).exp2());
+                acc = acc + OD::from_f64(dq[l]).mul_pwr2(exp2i(16.0 * q as f64));
             }
-            let xv = od_lane(&x, l).mul_pwr2((k[l] as f64).exp2());
+            let xv = od_lane(&x, l).mul_pwr2(exp2i(k[l] as f64));
             let diff = (acc - xv).to_f64().abs();
             worst = if diff.is_finite() {
                 worst.max(diff)
@@ -439,7 +451,7 @@ fn edges<E: Expansion<Native>>(mutate: u8) -> bool {
             })
             .collect()
     };
-    let a = lane0([800f64.exp2(), (-802f64).exp2(), 0.0]);
+    let a = lane0([exp2i(800f64), exp2i(-802f64), 0.0]);
     let b = lane0([0.0, 0.0, 0.0]);
     let (fx2, st2) = fast(&a, &b, 3, &cfg);
     let (r2, _, _) = compare(&fx2, &reference(&a, &b, 3), &a, &b);
@@ -450,8 +462,8 @@ fn edges<E: Expansion<Native>>(mutate: u8) -> bool {
         let c: Vec<E> = acc.iter().map(E::acc_fin).collect();
         st.max_frac < 0.25 && exact(&c, want)
     };
-    let e2a = e2case((-600f64).exp2(), (-600f64).exp2(), 1200, 1.0);
-    let e2b = e2case(1023f64.exp2(), (-1000f64).exp2(), 1, 24f64.exp2());
+    let e2a = e2case(exp2i(-600f64), exp2i(-600f64), 1200, 1.0);
+    let e2b = e2case(exp2i(1023f64), exp2i(-1000f64), 1, exp2i(24f64));
     let tiny = |x: f64| -> f64 {
         let v: Vec<E> = vec![splat(x)];
         let (c, st) = fast(&v, &v, 1, &cfg);
@@ -462,13 +474,13 @@ fn edges<E: Expansion<Native>>(mutate: u8) -> bool {
             f64::INFINITY
         }
     };
-    let (u1, u2) = (tiny((-1074f64).exp2()), tiny((-537f64).exp2()));
+    let (u1, u2) = (tiny(exp2i(-1074f64)), tiny(exp2i(-537f64)));
     let wide = Cfg {
         scale: false,
         spread: 1024,
         ..cfg
     };
-    let w2: Vec<E> = vec![one, splat((-1024f64).exp2())];
+    let w2: Vec<E> = vec![one, splat(exp2i(-1024f64))];
     let mut accw = vec![E::acc_zero(); 2];
     let stw = mullow(&w2, &w2, 2, &wide, &mut accw);
     let cw: Vec<E> = accw.iter().map(E::acc_fin).collect();
@@ -480,17 +492,17 @@ fn edges<E: Expansion<Native>>(mutate: u8) -> bool {
         spread: 2048,
         ..cfg
     };
-    let w3: Vec<E> = vec![splat(1023f64.exp2()), splat((-900f64).exp2())];
+    let w3: Vec<E> = vec![splat(exp2i(1023f64)), splat(exp2i(-900f64))];
     let mut acc3 = vec![E::acc_zero(); 2];
     let st3 = mullow(&w3, &[one], 2, &flat, &mut acc3);
     let c3: Vec<E> = acc3.iter().map(E::acc_fin).collect();
-    let wide0_ok = exact(&c3[..1], 1023f64.exp2()) && exact(&c3[1..], (-900f64).exp2()) && st3.direct > 0;
+    let wide0_ok = exact(&c3[..1], exp2i(1023f64)) && exact(&c3[1..], exp2i(-900f64)) && st3.direct > 0;
     let wide_e2 = |a: [f64; 2], b: f64, e2: i32, want: [f64; 2]| -> bool {
-        let x: Vec<E> = vec![splat(a[0].exp2()), splat(a[1].exp2())];
+        let x: Vec<E> = vec![splat(exp2i(a[0])), splat(exp2i(a[1]))];
         let mut acc = vec![E::acc_zero(); 2];
-        let st = mullow_pow2(&x, &[splat::<E>(b.exp2())], 2, &flat, e2, &mut acc);
+        let st = mullow_pow2(&x, &[splat::<E>(exp2i(b))], 2, &flat, e2, &mut acc);
         let c: Vec<E> = acc.iter().map(E::acc_fin).collect();
-        st.direct > 0 && exact(&c[..1], want[0].exp2()) && exact(&c[1..], want[1].exp2())
+        st.direct > 0 && exact(&c[..1], exp2i(want[0])) && exact(&c[1..], exp2i(want[1]))
     };
     let we1 = wide_e2([900.0, -900.0], 0.0, 1, [901.0, -899.0]);
     let we2 = wide_e2([1000.0, -900.0], -100.0, 100, [1000.0, -900.0]);
@@ -545,7 +557,7 @@ fn top_of_range<E: Expansion<Native>>(mutate: u8) -> bool {
             if i == 0 {
                 splat(f64::MAX)
             } else {
-                splat((-(i as f64)).exp2())
+                splat(exp2i(-(i as f64)))
             }
         })
         .collect();
@@ -554,7 +566,7 @@ fn top_of_range<E: Expansion<Native>>(mutate: u8) -> bool {
             if i == 0 {
                 splat(1.0)
             } else {
-                splat((-(2.0 * i as f64)).exp2())
+                splat(exp2i(-(2.0 * i as f64)))
             }
         })
         .collect();
@@ -656,7 +668,7 @@ fn relaxed_run<T: Lane<S = Native>>(n: usize, s0: usize, mutate: u8, release: bo
     let tab: Vec<Vec<f64>> = (0..6)
         .map(|_| (0..n * 8 * B).map(|_| (r.next_u64() % 2001) as f64 - 1000.0).collect())
         .collect();
-    let g = |t: usize, i: usize, p: usize| DD::from_f64(tab[t][i * 8 * B + p] * (-((i / 4) as f64)).exp2());
+    let g = |t: usize, i: usize, p: usize| DD::from_f64(tab[t][i * 8 * B + p] * exp2i(-((i / 4) as f64)));
     let a = field_series::<T>(
         n,
         |i, p| if i == 0 { DD::ONE } else { g(0, i, p) },

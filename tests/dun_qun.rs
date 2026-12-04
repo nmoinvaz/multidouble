@@ -20,6 +20,18 @@ use multidouble::qd::QD;
 use multidouble::series::{mullow, Cfg, Expansion, Relaxed, RELAXED_MUT_DROP};
 use multidouble::simd::Native;
 
+/// RN(2^e) for an integral e, from its bits (0 below 2^-1074, infinite above 2^1023): the same on every platform,
+/// which libm's exp2 need not be
+fn exp2i(e: f64) -> f64 {
+    assert_eq!(e, e.trunc());
+    match e {
+        e if e < -1074.0 => 0.0,
+        e if e > 1023.0 => f64::INFINITY,
+        e if e >= -1022.0 => f64::from_bits(((e as i64 + 1023) as u64) << 52),
+        e => f64::from_bits(1u64 << (e as i64 + 1074)),
+    }
+}
+
 const B: usize = 2;
 const M: usize = 8 * B;
 const N: usize = 4;
@@ -453,7 +465,7 @@ fn planted<T: Lane<S = Native>, const NT: usize>(n: usize, s0: usize, mutate: u8
         .map(|_| (0..n * 8 * B).map(|_| (r.next_u64() % 2001) as f64 - 1000.0).collect())
         .collect();
     let g = |s: usize, c: usize, i: usize, p: usize| {
-        DD::from_f64(tab[s * (1 + NT) + c][i * 8 * B + p] * (-((i / 4) as f64)).exp2())
+        DD::from_f64(tab[s * (1 + NT) + c][i * 8 * B + p] * exp2i(-((i / 4) as f64)))
     };
     let a = field_series::<T, NT>(n, |c, i, p| match (c, i) {
         (0, 0) => DD::ONE,
