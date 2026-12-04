@@ -1266,6 +1266,13 @@ fn tables(m: usize) -> &'static Tables {
     })[m]
 }
 
+/// The f64 FFT's twiddles exp(-2 pi i k / L), k < L / 2, of length L = 2^m <= 2^13 as (cos, sin) pairs. Public for the
+/// bit-identity fingerprint.
+#[doc(hidden)]
+pub fn fft_twiddles(m: usize) -> &'static [(f64, f64)] {
+    &tables(m).tw
+}
+
 /// a row of a slab: 8 lanes' real parts, then their imaginary parts
 type C8<S> = [V8<S>; 2];
 
