@@ -9,7 +9,8 @@
 //!
 //! Every method delegates to the type's own method and returns its result bit for bit; `f64` uses std's, apart from
 //! `exp` and `ln`, which are [`DD::exp`] and [`DD::ln`] rounded once to f64 (those of `V8::exp` and `V8::ln` on each
-//! lane), not the platform's libm, whose last bit differs between platforms.
+//! lane), not the platform's libm, whose last bit differs between platforms. The free functions [`hypot`] and
+//! [`atan2`] are f64's `hypot` and `atan2` formed the same way, from the double-double ones rounded once.
 //!
 //! # Roundoff constants
 //!
@@ -45,7 +46,8 @@
 //! assert_eq!(third::<f64>(), 1.0 / 3.0);
 //! assert!((third::<QD>() * QD::from_f64(3.0) - QD::ONE).to_f64().abs() < <QD as Real>::UNIT);
 //! ```
-use crate::dd::{DdAcc, DD};
+use crate::dd::{pow2i, two_prod, DdAcc, DD};
+use crate::exact::Dy;
 use crate::od::{OdAcc, OD};
 use crate::qd::{QdAcc, QD};
 use crate::recip::{ratio_parts, recip_parts};
@@ -432,3 +434,192 @@ real_multidouble!(
     OD::parse,
     |x: OD, digits: usize| x.to_sci(digits.min(128))
 );
+
+// ---- f64 functions without libm ----
+
+/// sqrt(x^2 + y^2) of two f64 without libm: `hypot_dd`'s double-double value rounded once, the same bits on every
+/// platform, which the platform's libm `hypot` does not give. For a normal result, within 1/2 ulp + 2^-51 ulp of the
+/// exact value: the double-double square root is formed with the larger argument scaled to [1, 2), where it is within
+/// 4 u^2 relative (u = 2^-53; measured at most 2.7 u^2), and its high part is scaled back exactly. So it is correctly
+/// rounded unless the exact value lies within 2^-51 ulp of a midpoint between two f64, and it is at every input of the
+/// tests. A subnormal result needs both arguments subnormal (or zero); there the scaled double-double value would be
+/// rounded twice, so the result is decided exactly in integers and is correctly rounded. The squares are formed after an exact scaling by a power of two, so nothing overflows
+/// or underflows on the way: `hypot(f64::MAX, f64::MAX)` is infinite only because the result is, and
+/// `hypot(f64::MAX, 1.0)` is `f64::MAX`. The special cases are C's: infinite if either argument is infinite, NaN
+/// otherwise, if either is NaN, and |x| when y is +-0 (so +0 for two zeros).
+///
+/// ```
+/// use multidouble::real::hypot;
+/// assert_eq!(hypot(3.0, -4.0), 5.0);
+/// assert_eq!(hypot(f64::INFINITY, f64::NAN), f64::INFINITY);
+/// assert_eq!(hypot(1e300, 1e300), 1.4142135623730952e300);
+/// ```
+pub fn hypot(x: f64, y: f64) -> f64 {
+    let (a, b) = (x.abs(), y.abs());
+    if a < f64::MIN_POSITIVE && b < f64::MIN_POSITIVE {
+        // two subnormals (or zeros), A and B units of 2^-1074 below 2^52: the result is sqrt(A^2 + B^2) units, below
+        // 2^53 and so on the same grid, rounded to an integer exactly; 4 N against (2k + 1)^2 never ties
+        let n = (a.to_bits() as u128).pow(2) + (b.to_bits() as u128).pow(2);
+        let mut k = (n as f64).sqrt() as u128;
+        while k * k > n {
+            k -= 1;
+        }
+        while (k + 1) * (k + 1) <= n {
+            k += 1;
+        }
+        let up = 4 * n > (2 * k + 1).pow(2);
+        return f64::from_bits((k + up as u128) as u64);
+    }
+    hypot_dd(x, y).hi
+}
+
+/// The angle of the point (x, y), in [-pi, pi], without libm: `atan2_dd`'s double-double value rounded once, the
+/// same bits on every platform, which the platform's libm `atan2` does not give. Within 1/2 ulp + 2^-51 ulp of the
+/// exact angle (the double-double value within 4 u^2 relative, u = 2^-53, measured at most 1.9 u^2), so correctly
+/// rounded unless the angle lies within 2^-51 ulp of a midpoint; correctly rounded at every input of the tests. For
+/// x > 0 and |y / x| below 2^-899, where the double-double step would first round y to the subnormal grid, the angle
+/// is |y / x| rounded once from a quad-double quotient, correctly rounded (`atan2_tiny`), subnormal angles included.
+/// The quadrant follows the signs of x and y, and the special cases are C's (and IEEE 754's), each the correctly
+/// rounded value:
+///
+/// * y = +-0: +-0 for x > 0 or x = +0, +-pi for x < 0 or x = -0 (the sign is y's);
+/// * x = +-0, y != 0: +-pi/2 with y's sign;
+/// * x = +inf: +-0 for a finite y, +-pi/4 for y = +-inf; x = -inf: +-pi for a finite y, +-3 pi/4 for y = +-inf;
+/// * y = +-inf, x finite: +-pi/2;
+/// * NaN if either argument is NaN.
+///
+/// ```
+/// use multidouble::real::atan2;
+/// use std::f64::consts::{FRAC_PI_4, PI};
+/// assert_eq!(atan2(1.0, 1.0), FRAC_PI_4);
+/// assert_eq!(atan2(-0.0, -1.0), -PI);
+/// assert_eq!(atan2(f64::INFINITY, f64::NEG_INFINITY), 2.356194490192345);
+/// ```
+pub fn atan2(y: f64, x: f64) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    if x.is_nan() || y.is_nan() {
+        return f64::NAN;
+    }
+    // RN(3 pi / 4)
+    const FRAC_3PI_4: f64 = 2.356194490192345;
+    match (y.is_infinite(), x.is_infinite()) {
+        (true, true) => (if x > 0.0 { FRAC_PI_4 } else { FRAC_3PI_4 }).copysign(y),
+        (true, false) => FRAC_PI_2.copysign(y),
+        (false, true) => (if x > 0.0 { 0.0 } else { PI }).copysign(y),
+        (false, false) if x > 0.0 && y != 0.0 && split(y).1 - split(x).1 < -900 => atan2_tiny(y, x),
+        (false, false) => atan2_dd(y, x).hi,
+    }
+}
+
+/// (m, e) of |v| = m 2^e, m in [1, 2), for a finite v != 0, from its bits (exact, subnormals included)
+fn split(v: f64) -> (f64, i64) {
+    let b = v.abs().to_bits();
+    let frac = (1u64 << 52) - 1;
+    match (b >> 52) as i64 {
+        0 => {
+            let l = 63 - b.leading_zeros() as i64;
+            (f64::from_bits(1023 << 52 | (b << (52 - l)) & frac), l - 1074)
+        }
+        f => (f64::from_bits(1023 << 52 | b & frac), f - 1023),
+    }
+}
+
+/// RN(atan2(y, x)) for x > 0 and |y / x| < 2^-899, where `atan2_dd`'s scaling would round y to the subnormal grid:
+/// atan u = u (1 - u^2 / 3 + ...) for u = |y / x|, with u^2 below 2^-1798, so the angle is u less a relative 2^-1798.
+/// u = (m_y / m_x) 2^(e_y - e_x) from the significands' quad-double quotient (relative error below 2^-200) and the
+/// exponents, rounded once by `Dy::to_f64`, a subnormal to the grid of 2^-1074. An f64 quotient is either a midpoint
+/// of the result's grid or at least 2^-160 of itself away from one (its numerator and the midpoint's are integers
+/// of at most 53 and 54 bits), so 2^-180 decides the rounding; at a midpoint, atan u < u rounds toward zero.
+fn atan2_tiny(y: f64, x: f64) -> f64 {
+    let ((my, ey), (mx, ex)) = (split(y), split(x));
+    let q = QD::from_f64(my) / QD::from_f64(mx);
+    let d = Dy::sum(&q.x).ldexp(ey - ex);
+    let m = d.ldexp(-180);
+    let (a, b) = (d.add(&m).to_f64(), d.sub(&m).to_f64());
+    a.min(b).copysign(y)
+}
+
+/// the binary exponent of a finite x != 0, from its bits and at most 1022 so that 2^-e is a normal f64: the scaling by
+/// 2^-e brings x to [1, 2), or below 2 for a subnormal x
+pub(crate) fn scale_exp(x: f64) -> i32 {
+    (((x.to_bits() >> 52) & 0x7ff) as i32 - 1023).min(1022)
+}
+
+/// sqrt(a^2 + b^2) of two f64 as the double-double square root of the exact sum of the squares: [`hypot`] is its high
+/// part, the same bits on every platform, which the platform's libm `hypot` does not give. The squares are exact
+/// (`two_prod`), so the error is that of the double-double sum and square root. Its relative size is measured, not
+/// proved, at most 2.7 u^2 (u = 2^-53) over the 40000 inputs of `hypot_dd_is_within_its_bound`, which asserts 4 u^2 and
+/// that [`hypot`] is the correctly rounded value at each. Infinite for an infinite argument, NaN for a NaN without
+/// one; the measurement is for a result between 2^-900 and f64's largest.
+pub(crate) fn hypot_dd(a: f64, b: f64) -> DD {
+    let (a, b) = (a.abs(), b.abs());
+    if a.is_infinite() || b.is_infinite() {
+        return DD::from_f64(f64::INFINITY);
+    }
+    if a.is_nan() || b.is_nan() {
+        return DD::from_f64(f64::NAN);
+    }
+    let (x, y) = if a >= b { (a, b) } else { (b, a) };
+    if y == 0.0 {
+        return DD::from_f64(x);
+    }
+    // the scaling by a power of two is exact and keeps the squares and their errors in range
+    let e = scale_exp(x);
+    let s = pow2i(-e);
+    let ((px, pxe), (py, pye)) = (two_prod(x * s, x * s), two_prod(y * s, y * s));
+    let r = (DD { hi: px, lo: pxe } + DD { hi: py, lo: pye }).sqrt();
+    let p = pow2i(e);
+    DD {
+        hi: r.hi * p,
+        lo: r.lo * p,
+    }
+}
+
+/// atan u for 0 <= u <= 1 within a relative 1e-15, from f64 operations alone: two halvings of the angle, which bring
+/// the argument below tan(pi/16) < 0.2, and the Taylor series to the term z^11
+fn atan_seed(u: f64) -> f64 {
+    let w = u / (1.0 + (1.0 + u * u).sqrt());
+    let w = w / (1.0 + (1.0 + w * w).sqrt());
+    let z = w * w;
+    let mut p = 0.0;
+    for k in (0..12).rev() {
+        p = 1.0 / (2 * k + 1) as f64 - z * p;
+    }
+    4.0 * w * p
+}
+
+/// the angle of the point (x, y), in [-pi, pi], as one double-double Newton step on the start `atan_seed` rounded once
+/// to f64: [`atan2`] is its high part, the same bits on every platform, which the platform's libm `atan2` does not
+/// give. With t the start, within 1e-15 of the angle, the angle is t + atan(r) for r = (y cos t - x sin t)/(x cos t +
+/// y sin t), and atan(r) = r to within r^3/3, below 1e-45. The cosine and sine are `DD::sin_cos`'s at the f64 t; the
+/// products, difference, quotient and sum are double-double. The relative error of the result is measured, not
+/// proved, at most 1.9 u^2 (u = 2^-53) over the 30000 inputs of `atan2_dd_is_within_its_bound`, which asserts 4 u^2 and
+/// that [`atan2`] is the correctly rounded angle at each. The values of C for the zeros, exact: x or y +-0 give 0,
+/// +-pi/2 or +-pi, with y's sign. NaN for an argument that is not finite. The measurement is for an angle between
+/// 2^-900 and pi.
+pub(crate) fn atan2_dd(y: f64, x: f64) -> DD {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    if !(y.is_finite() && x.is_finite()) {
+        return DD::from_f64(f64::NAN);
+    }
+    // the larger of the two to [1, 2), exactly: the products of the step stay in range
+    let s = pow2i(-scale_exp(x.abs().max(y.abs())));
+    let (x, y) = (x * s, y * s);
+    if y == 0.0 {
+        return DD::from_f64(if x.is_sign_negative() { PI.copysign(y) } else { y });
+    }
+    if x == 0.0 {
+        return DD::from_f64(FRAC_PI_2.copysign(y));
+    }
+    let (a, b) = (y.abs(), x.abs());
+    let phi = if a <= b {
+        atan_seed(a / b)
+    } else {
+        FRAC_PI_2 - atan_seed(b / a)
+    };
+    let t = if x > 0.0 { phi } else { PI - phi }.copysign(y);
+    let (st, ct) = DD::from_f64(t).sin_cos();
+    let (dx, dy) = (DD::from_f64(x), DD::from_f64(y));
+    let r = (dy * ct - dx * st) / (dx * ct + dy * st);
+    DD::from_f64(t) + r
+}

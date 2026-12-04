@@ -1,16 +1,19 @@
-"""The fingerprint's `real.f64_exp_ln` and `dd.pow2_near` from first principles, to check the baseline's hashes.
+"""The fingerprint's `real.f64_exp_ln`, `dd.pow2_near`, `real.hypot` and `real.atan2` from first principles, to check
+the baseline's hashes.
 
-For the inputs of examples/fingerprint.rs's `real_f64_inputs` and `pow2_near_inputs` (the same splitmix64 numbers),
-e^x and ln y are formed by mpmath at 400 bits and rounded once to nearest f64, a subnormal by one rounding to the grid
-of 2^-1074, and the nearest power of two to x in the logarithm is 2^round(log2 x), which no f64 x makes a tie. The
-crate forms them without libm, as `DD::exp` and `DD::ln` rounded once and from x's bits, so each hash must be the
-baseline's: every value correctly rounded or exact. Exits 1 if one is not. --selftest puts one value one ulp off in
-each item and requires that its hash differ.
+For the inputs of examples/fingerprint.rs's `real_f64_inputs`, `pow2_near_inputs` and `hypot_atan2_inputs` (the same
+splitmix64 numbers), e^x, ln y, sqrt(x^2 + y^2) and atan2(y, x) are formed by mpmath at 400 bits and rounded once to
+nearest f64, a subnormal by one rounding to the grid of 2^-1074 (an angle within 2^-350 of a midpoint again at 4000
+bits, where atan u lies a relative u^2 / 3 below u); the zeros and infinities of hypot and atan2 take C's values; and
+the nearest power of two to x in the logarithm is 2^round(log2 x), which no f64 x makes a tie. The crate forms them
+without libm, so each hash must be the baseline's: every value correctly rounded or exact. Exits 1 if one is not.
+--selftest puts one value one ulp off in each item and requires that its hash differ.
 
 usage: python3 scripts/libm_free_items.py [--selftest]   (needs mpmath)
 """
 import hashlib
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -87,6 +90,81 @@ def rn(v):
     return to_float(v._mpf_, rnd=round_nearest)
 
 
+def field_f64(r, lo, hi):
+    f = lo + r.next_u64() % (hi - lo + 1)
+    sgn = r.next_u64() & 1
+    return from_bits(sgn << 63 | f << 52 | r.next_u64() >> 12)
+
+
+def hypot_atan2_inputs():
+    r = Rng(13)
+    inf = float("inf")
+    fmax = 1.7976931348623157e308
+    v = [(3.0, 4.0), (-2.5, 0.0), (0.0, -0.0), (-0.0, -0.0), (-0.0, 1.0), (0.0, -1.0), (1.0, 1.0), (-1.0, -1.0),
+         (from_bits(3), from_bits(4)), (from_bits(3), 2.0), (fmax, 1.0), (fmax / 2.0, fmax / 2.0), (1e300, 1e-300),
+         (-1e-300, 1e300), (inf, 1.0), (1.0, -inf), (-inf, inf), (inf, -inf)]
+    for _ in range(1000):
+        x = field_f64(r, 1, 2046)
+        f = min(max((bits(x) >> 52) & 0x7FF, 61), 1985)
+        v.append((field_f64(r, f - 60, f + 60), x))
+    for _ in range(300):
+        y = field_f64(r, 1, 900)
+        v.append((y, field_f64(r, 1000, 2046)))
+    for _ in range(100):
+        y = field_f64(r, 0, 40)
+        v.append((y, field_f64(r, 1, 40)))
+    for _ in range(100):
+        y = field_f64(r, 0, 0)
+        v.append((y, field_f64(r, 0, 0)))
+    return v
+
+
+TOP = mpmath.mpf(2) ** 1024 - mpmath.mpf(2) ** 970
+
+
+def rn_wide(v):
+    """rn, with an overflow to infinity at 2^1024 - 2^970"""
+    if abs(v) >= TOP:
+        return math.copysign(float("inf"), float(v))
+    return rn(v)
+
+
+def hypot_words():
+    out = []
+    for y, x in hypot_atan2_inputs():
+        if math.isinf(x) or math.isinf(y):
+            h = float("inf")
+        else:
+            h = abs(rn_wide(mpmath.sqrt(mpmath.mpf(x) ** 2 + mpmath.mpf(y) ** 2)))
+        out.append(bits(h))
+    return out
+
+
+def angle(y, x):
+    """atan2(y, x) by C's rules at the zeros and infinities, else mpmath's rounded once, at 4000 bits near a midpoint"""
+    pi = mpmath.pi
+    if y == 0.0:
+        return math.copysign(float(pi) if math.copysign(1.0, x) < 0 else 0.0, y)
+    if x == 0.0:
+        return math.copysign(float(pi / 2), y)
+    if math.isinf(y):
+        q = pi / 2 if not math.isinf(x) else (pi / 4 if x > 0 else 3 * pi / 4)
+        return math.copysign(rn(q), y)
+    if math.isinf(x):
+        return math.copysign(0.0 if x > 0 else float(pi), y)
+    a = mpmath.atan2(mpmath.mpf(y), mpmath.mpf(x))
+    lo, hi = rn(a * (1 - mpmath.mpf(2) ** -350)), rn(a * (1 + mpmath.mpf(2) ** -350))
+    if lo != hi:
+        with mpmath.workprec(4000):
+            lo = rn(mpmath.atan2(mpmath.mpf(y), mpmath.mpf(x)))
+    # an angle that underflows keeps y's sign, which mpmath's zero does not carry
+    return math.copysign(lo, y)
+
+
+def atan2_words():
+    return [bits(angle(y, x)) for y, x in hypot_atan2_inputs()]
+
+
 def real_words():
     xs, ys = real_f64_inputs()
     return [bits(rn(mpmath.exp(mpmath.mpf(x)))) for x in xs] + [bits(rn(mpmath.log(mpmath.mpf(y)))) for y in ys]
@@ -105,7 +183,9 @@ def digest(words, planted=False):
 def main():
     base = json.loads((ROOT / "tests" / "data" / "bitid_baseline.json").read_text())["items"]
     ok = True
-    for item, words in (("real.f64_exp_ln", real_words()), ("dd.pow2_near", pow2_near_words())):
+    items = (("real.f64_exp_ln", real_words()), ("dd.pow2_near", pow2_near_words()), ("real.hypot", hypot_words()),
+             ("real.atan2", atan2_words()))
+    for item, words in items:
         for planted in [False, True] if "--selftest" in sys.argv else [False]:
             h = digest(words, planted)
             want = base.get(item, "<missing>")

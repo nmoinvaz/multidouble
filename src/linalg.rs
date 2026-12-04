@@ -13,6 +13,9 @@ use crate::od::OD;
 use crate::ov::OV;
 use crate::qd::QD;
 use crate::qv::QV;
+use crate::real::{atan2, hypot};
+#[cfg(test)]
+use crate::real::{atan2_dd, hypot_dd, scale_exp};
 use crate::simd::{self, Kernel, Simd};
 use crate::v8::{M8, V8};
 use rayon::prelude::*;
@@ -177,99 +180,6 @@ fn choose_pivot<S: Simd>(col: &[f64], k: usize, n: usize, no_pivot: bool) -> (us
 /// platform's libm `ln` does not give. NaN for a negative x, -inf for zero.
 fn ln_f64(x: f64) -> f64 {
     DD::from_f64(x).ln().hi
-}
-
-/// the binary exponent of a finite x != 0, from its bits and at most 1022 so that 2^-e is a normal f64: the scaling by
-/// 2^-e brings x to [1, 2), or below 2 for a subnormal x
-fn scale_exp(x: f64) -> i32 {
-    (((x.to_bits() >> 52) & 0x7ff) as i32 - 1023).min(1022)
-}
-
-/// sqrt(a^2 + b^2) of two f64 as the double-double square root of the exact sum of the squares: `hypot_f64` is its high
-/// part, the same bits on every platform, which the platform's libm `hypot` does not give. The squares are exact
-/// (`two_prod`), so the error is that of the double-double sum and square root. Its relative size is measured, not
-/// proved, at most 2.7 u^2 (u = 2^-53) over the 40000 inputs of `hypot_dd_is_within_its_bound`, which asserts 4 u^2 and
-/// that `hypot_f64` is the correctly rounded value at each. Infinite for an infinite argument, NaN for a NaN without
-/// one; the measurement is for a result between 2^-900 and f64's largest.
-fn hypot_dd(a: f64, b: f64) -> DD {
-    let (a, b) = (a.abs(), b.abs());
-    if a.is_infinite() || b.is_infinite() {
-        return DD::from_f64(f64::INFINITY);
-    }
-    if a.is_nan() || b.is_nan() {
-        return DD::from_f64(f64::NAN);
-    }
-    let (x, y) = if a >= b { (a, b) } else { (b, a) };
-    if y == 0.0 {
-        return DD::from_f64(x);
-    }
-    // the scaling by a power of two is exact and keeps the squares and their errors in range
-    let e = scale_exp(x);
-    let s = pow2i(-e);
-    let ((px, pxe), (py, pye)) = (two_prod(x * s, x * s), two_prod(y * s, y * s));
-    let r = (DD { hi: px, lo: pxe } + DD { hi: py, lo: pye }).sqrt();
-    let p = pow2i(e);
-    DD {
-        hi: r.hi * p,
-        lo: r.lo * p,
-    }
-}
-
-fn hypot_f64(a: f64, b: f64) -> f64 {
-    hypot_dd(a, b).hi
-}
-
-/// atan u for 0 <= u <= 1 within a relative 1e-15, from f64 operations alone: two halvings of the angle, which bring
-/// the argument below tan(pi/16) < 0.2, and the Taylor series to the term z^11
-fn atan_seed(u: f64) -> f64 {
-    let w = u / (1.0 + (1.0 + u * u).sqrt());
-    let w = w / (1.0 + (1.0 + w * w).sqrt());
-    let z = w * w;
-    let mut p = 0.0;
-    for k in (0..12).rev() {
-        p = 1.0 / (2 * k + 1) as f64 - z * p;
-    }
-    4.0 * w * p
-}
-
-/// the angle of the point (x, y), in [-pi, pi], as one double-double Newton step on the start `atan_seed` rounded once
-/// to f64: `atan2_f64` is its high part, the same bits on every platform, which the platform's libm `atan2` does not
-/// give. With t the start, within 1e-15 of the angle, the angle is t + atan(r) for r = (y cos t - x sin t)/(x cos t +
-/// y sin t), and atan(r) = r to within r^3/3, below 1e-45. The cosine and sine are `DD::sin_cos`'s at the f64 t; the
-/// products, difference, quotient and sum are double-double. The relative error of the result is measured, not
-/// proved, at most 1.9 u^2 (u = 2^-53) over the 30000 inputs of `atan2_dd_is_within_its_bound`, which asserts 4 u^2 and
-/// that `atan2_f64` is the correctly rounded angle at each. The values of C for the zeros, exact: x or y +-0 give 0,
-/// +-pi/2 or +-pi, with y's sign. NaN for an argument that is not finite. The measurement is for an angle between
-/// 2^-900 and pi.
-fn atan2_dd(y: f64, x: f64) -> DD {
-    use std::f64::consts::{FRAC_PI_2, PI};
-    if !(y.is_finite() && x.is_finite()) {
-        return DD::from_f64(f64::NAN);
-    }
-    // the larger of the two to [1, 2), exactly: the products of the step stay in range
-    let s = pow2i(-scale_exp(x.abs().max(y.abs())));
-    let (x, y) = (x * s, y * s);
-    if y == 0.0 {
-        return DD::from_f64(if x.is_sign_negative() { PI.copysign(y) } else { y });
-    }
-    if x == 0.0 {
-        return DD::from_f64(FRAC_PI_2.copysign(y));
-    }
-    let (a, b) = (y.abs(), x.abs());
-    let phi = if a <= b {
-        atan_seed(a / b)
-    } else {
-        FRAC_PI_2 - atan_seed(b / a)
-    };
-    let t = if x > 0.0 { phi } else { PI - phi }.copysign(y);
-    let (st, ct) = DD::from_f64(t).sin_cos();
-    let (dx, dy) = (DD::from_f64(x), DD::from_f64(y));
-    let r = (dy * ct - dx * st) / (dx * ct + dy * st);
-    DD::from_f64(t) + r
-}
-
-fn atan2_f64(y: f64, x: f64) -> f64 {
-    atan2_dd(y, x).hi
 }
 
 /// (sign, ln|det|) of P A = L U from its pivots u_kk rounded to f64 (`u(k)`) and its row interchanges: the sign of
@@ -3946,9 +3856,12 @@ mod od_lu_tests {
 /// row interchange; the factors are not kept. Also returns min and max |u_kk|. For a real matrix `DDLu::logdet`
 /// gives the sign and ln|det|.
 ///
-/// Each pivot's modulus, logarithm and phase come from the library's own double-double arithmetic (`hypot_dd`, `ln_f64`
-/// and `atan2_dd`), not the platform's libm: the same bits on every platform, each the correctly rounded value on the
-/// tests' inputs. The pivot search compares the same moduli.
+/// Each pivot's modulus, logarithm and phase come from the library's own double-double arithmetic ([`real::hypot`],
+/// `ln_f64` and [`real::atan2`]), not the platform's libm: the same bits on every platform, each the correctly rounded
+/// value on the tests' inputs. The pivot search compares the same moduli.
+///
+/// [`real::hypot`]: crate::real::hypot
+/// [`real::atan2`]: crate::real::atan2
 ///
 /// The elimination is blocked in panels of columns (LAPACK's getrf), each trailing column taking a panel's
 /// interchanges and updates in one pass, and the updates that cannot change a value are skipped, as
@@ -4188,7 +4101,7 @@ fn clu_blocked_on<S: Simd>(
                     let mut p = k;
                     let mut best = -1.0f64;
                     for i in k..n {
-                        let v = hypot_f64(rh[ck + i], ih[ck + i]);
+                        let v = hypot(rh[ck + i], ih[ck + i]);
                         if v > best {
                             best = v;
                             p = i;
@@ -4196,7 +4109,7 @@ fn clu_blocked_on<S: Simd>(
                     }
                     // a NaN diagonal entry is a non-finite pivot (as `pivot_search`); a column of NaN leaves best at
                     // -1 (a NaN modulus never replaces it, so best is never NaN itself)
-                    if hypot_f64(rh[ck + k], ih[ck + k]).is_nan() || best <= 0.0 || !best.is_finite() {
+                    if hypot(rh[ck + k], ih[ck + k]).is_nan() || best <= 0.0 || !best.is_finite() {
                         return Err(format!("singular or non-finite pivot at column {k} ({best})"));
                     }
                     perm[c] = p;
@@ -4218,7 +4131,7 @@ fn clu_blocked_on<S: Simd>(
                     }
                     let ur = at(&rh, &rl, ck + k);
                     let ui = at(&ih, &il, ck + k);
-                    let mag = hypot_f64(ur.hi + ur.lo, ui.hi + ui.lo);
+                    let mag = hypot(ur.hi + ur.lo, ui.hi + ui.lo);
                     // the pivot's lo parts can be NaN with finite hi parts
                     if mag <= 0.0 || !mag.is_finite() {
                         return Err(format!("singular or non-finite pivot at column {k} ({mag})"));
@@ -4234,7 +4147,7 @@ fn clu_blocked_on<S: Simd>(
                         ui.hi + ui.lo
                     };
                     // |u| and its phase to f64 are all ln|u| and arg u need
-                    let (lu, au) = (ln_f64(mag), atan2_f64(yi, ur.hi + ur.lo));
+                    let (lu, au) = (ln_f64(mag), atan2(yi, ur.hi + ur.lo));
                     let lu = if control == CluControl::LnUlp {
                         f64::from_bits(lu.to_bits() + 1)
                     } else {
@@ -4436,7 +4349,7 @@ fn clu_dense_on<S: Simd>(
                 let mut p = k;
                 let mut best = -1.0f64;
                 for i in k..n {
-                    let v = hypot_f64(rh[ck + i], ih[ck + i]);
+                    let v = hypot(rh[ck + i], ih[ck + i]);
                     if v > best {
                         best = v;
                         p = i;
@@ -4444,7 +4357,7 @@ fn clu_dense_on<S: Simd>(
                 }
                 // a NaN diagonal entry is a non-finite pivot (as `pivot_search`); a column of NaN leaves best at -1
                 // (a NaN modulus never replaces it, so best is never NaN itself)
-                if hypot_f64(rh[ck + k], ih[ck + k]).is_nan() || best <= 0.0 || !best.is_finite() {
+                if hypot(rh[ck + k], ih[ck + k]).is_nan() || best <= 0.0 || !best.is_finite() {
                     return Err(format!("singular or non-finite pivot at column {k} ({best})"));
                 }
                 if p != k {
@@ -4458,13 +4371,13 @@ fn clu_dense_on<S: Simd>(
                 }
                 let ur = at(&rh, &rl, ck + k);
                 let ui = at(&ih, &il, ck + k);
-                let mag = hypot_f64(ur.hi + ur.lo, ui.hi + ui.lo);
+                let mag = hypot(ur.hi + ur.lo, ui.hi + ui.lo);
                 // the pivot's lo parts can be NaN with finite hi parts
                 if mag <= 0.0 || !mag.is_finite() {
                     return Err(format!("singular or non-finite pivot at column {k} ({mag})"));
                 }
                 // |u| and its phase to f64 are all ln|u| and arg u need
-                let (lu, au) = (ln_f64(mag), atan2_f64(ui.hi + ui.lo, ur.hi + ur.lo));
+                let (lu, au) = (ln_f64(mag), atan2(ui.hi + ui.lo, ur.hi + ur.lo));
                 la += lu;
                 arg += au;
                 if let Some(r) = piv.as_mut() {
@@ -5578,7 +5491,7 @@ mod clu_pivot_tests {
                 want.to_f64().to_bits(),
                 "hypot({a:e}, {b:e}) is not correctly rounded"
             );
-            assert_eq!(got.hi.to_bits(), hypot_f64(a, b).to_bits());
+            assert_eq!(got.hi.to_bits(), hypot(a, b).to_bits());
         }
         eprintln!("hypot_dd worst relative error {worst:.3} u^2");
         assert!(worst <= 4.0, "worst {worst} u^2");
@@ -5589,14 +5502,14 @@ mod clu_pivot_tests {
 
     #[test]
     fn hypot_special_values() {
-        assert_eq!(hypot_f64(3.0, -4.0), 5.0);
-        assert_eq!(hypot_f64(0.0, -2.5), 2.5);
-        assert_eq!(hypot_f64(-0.0, 0.0), 0.0);
-        assert_eq!(hypot_f64(f64::INFINITY, f64::NAN), f64::INFINITY);
-        assert_eq!(hypot_f64(f64::NAN, -f64::INFINITY), f64::INFINITY);
-        assert!(hypot_f64(f64::NAN, 1.0).is_nan());
-        assert_eq!(hypot_f64(f64::MAX, f64::MAX), f64::INFINITY);
-        assert_eq!(hypot_f64(f64::MAX, 1.0), f64::MAX);
+        assert_eq!(hypot(3.0, -4.0), 5.0);
+        assert_eq!(hypot(0.0, -2.5), 2.5);
+        assert_eq!(hypot(-0.0, 0.0), 0.0);
+        assert_eq!(hypot(f64::INFINITY, f64::NAN), f64::INFINITY);
+        assert_eq!(hypot(f64::NAN, -f64::INFINITY), f64::INFINITY);
+        assert!(hypot(f64::NAN, 1.0).is_nan());
+        assert_eq!(hypot(f64::MAX, f64::MAX), f64::INFINITY);
+        assert_eq!(hypot(f64::MAX, 1.0), f64::MAX);
     }
 
     #[test]
@@ -5638,44 +5551,6 @@ mod clu_pivot_tests {
         // control: the high part alone is far outside the bound
         let want = atan2_qd(1.0, 3.0);
         assert!(err_u2(DD::from_f64(atan2_dd(1.0, 3.0).hi), want) > 4.0, "control");
-    }
-
-    #[test]
-    fn atan2_special_values() {
-        use std::f64::consts::{FRAC_PI_2, PI};
-        for (y, x) in [
-            (0.0, 1.0),
-            (-0.0, 1.0),
-            (0.0, -1.0),
-            (-0.0, -1.0),
-            (0.0, 0.0),
-            (-0.0, 0.0),
-            (0.0, -0.0),
-            (-0.0, -0.0),
-        ] {
-            assert_eq!(
-                atan2_f64(y, x).to_bits(),
-                f64::atan2(y, x).to_bits(),
-                "atan2({y:?}, {x:?})"
-            );
-        }
-        for (y, x) in [
-            (1.0, 0.0),
-            (-1.0, 0.0),
-            (1.0, -0.0),
-            (-1.0, -0.0),
-            (1e300, 1e-300),
-            (-1e-300, 1e300),
-        ] {
-            assert_eq!(
-                atan2_f64(y, x).to_bits(),
-                f64::atan2(y, x).to_bits(),
-                "atan2({y:?}, {x:?})"
-            );
-        }
-        assert_eq!(atan2_f64(1.0, 0.0), FRAC_PI_2);
-        assert_eq!(atan2_f64(-0.0, -2.0), -PI);
-        assert!(atan2_f64(f64::NAN, 1.0).is_nan() && atan2_f64(1.0, f64::INFINITY).is_nan());
     }
 
     /// the phase `clu_logdet` reports for a sum of phases: modulo 2 pi, in (-pi, pi]

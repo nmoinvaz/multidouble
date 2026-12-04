@@ -7,7 +7,8 @@
 //! ulp off, so its twiddle tables and the transform's largest distance from an integer are hashed themselves, apart
 //! from the products' bits, with the log-determinants' ln and the complex log-determinant's pivots. The paths that took
 //! libm before have items of their own: exp and ln of f64, `pow2_near`, `DD::powi`'s overflow test, `powr`'s scaling
-//! and the tiny square roots (scripts/libm_free_items.py forms the first two from mpmath).
+//! and the tiny square roots, and so do the public f64 `hypot` and `atan2` (scripts/libm_free_items.py forms exp and
+//! ln, `pow2_near`, `hypot` and `atan2` from mpmath).
 //!
 //! `cargo run --release --example fingerprint -- [--perturb ITEM] [--plant twiddle|clu|libm] [OUT]` writes the JSON to
 //! OUT, or prints it. `--perturb ITEM` flips the lowest bit of ITEM's first output word before the hash, `--plant
@@ -26,7 +27,7 @@ use multidouble::ov::OV;
 use multidouble::powr::powr;
 use multidouble::qd::QD;
 use multidouble::qv::QV;
-use multidouble::real::Real;
+use multidouble::real::{atan2, hypot, Real};
 use multidouble::series::{self, Cfg, Expansion, Relaxed, MUT_FFT_TWIDDLE};
 use multidouble::simd::{self, Kernel, Simd};
 use multidouble::v8::V8;
@@ -486,6 +487,66 @@ fn real_f64_item(out: &mut BTreeMap<String, Vec<u64>>, plant: bool) {
     out.insert("real.f64_exp_ln".into(), w.0);
 }
 
+/// a random f64 of either sign whose exponent field lies in lo..=hi (0 gives a subnormal or a zero)
+fn field_f64(r: &mut Rng, lo: u64, hi: u64) -> f64 {
+    let f = lo + r.next_u64() % (hi - lo + 1);
+    let s = r.next_u64() & 1;
+    f64::from_bits(s << 63 | f << 52 | r.next_u64() >> 12)
+}
+
+/// the (y, x) pairs of `real.hypot` and `real.atan2`, which scripts/libm_free_items.py forms the same way: the
+/// special cases (signed zeros, infinities, a subnormal midpoint of atan2), 1000 pairs within 2^60 of each other
+/// over the whole range, 300 with y far below x (angles near 0 and pi, subnormal ones among them), 100 of tiny values
+/// and 100 of two subnormals
+fn hypot_atan2_inputs() -> Vec<(f64, f64)> {
+    let mut r = Rng(13);
+    let inf = f64::INFINITY;
+    let mut v = vec![
+        (3.0, 4.0),
+        (-2.5, 0.0),
+        (0.0, -0.0),
+        (-0.0, -0.0),
+        (-0.0, 1.0),
+        (0.0, -1.0),
+        (1.0, 1.0),
+        (-1.0, -1.0),
+        (f64::from_bits(3), f64::from_bits(4)),
+        (f64::from_bits(3), 2.0),
+        (f64::MAX, 1.0),
+        (f64::MAX / 2.0, f64::MAX / 2.0),
+        (1e300, 1e-300),
+        (-1e-300, 1e300),
+        (inf, 1.0),
+        (1.0, -inf),
+        (-inf, inf),
+        (inf, -inf),
+    ];
+    for _ in 0..1000 {
+        let x = field_f64(&mut r, 1, 2046);
+        let f = ((x.to_bits() >> 52) & 0x7ff).clamp(61, 1985);
+        v.push((field_f64(&mut r, f - 60, f + 60), x));
+    }
+    v.extend((0..300).map(|_| (field_f64(&mut r, 1, 900), field_f64(&mut r, 1000, 2046))));
+    v.extend((0..100).map(|_| (field_f64(&mut r, 0, 40), field_f64(&mut r, 1, 40))));
+    v.extend((0..100).map(|_| (field_f64(&mut r, 0, 0), field_f64(&mut r, 0, 0))));
+    v
+}
+
+/// `real::hypot` and `real::atan2` of `hypot_atan2_inputs`, two items
+fn hypot_atan2_items(out: &mut BTreeMap<String, Vec<u64>>, plant: bool) {
+    let (mut h, mut a) = (Words::default(), Words::default());
+    for (y, x) in hypot_atan2_inputs() {
+        h.f(hypot(y, x));
+        a.f(atan2(y, x));
+    }
+    if plant {
+        h.0[0] = ulp_up(f64::from_bits(h.0[0])).to_bits();
+        a.0[0] = ulp_up(f64::from_bits(a.0[0])).to_bits();
+    }
+    out.insert("real.hypot".into(), h.0);
+    out.insert("real.atan2".into(), a.0);
+}
+
 /// the inputs of `dd.pow2_near`, which scripts/libm_free_items.py forms the same way: significands within 4 ulps of
 /// sqrt 2, where the nearest power changes, at exponents -1000..=1000 in steps of 50, and values of every normal size
 fn pow2_near_inputs() -> Vec<f64> {
@@ -928,6 +989,7 @@ fn main() {
     let libm = plant.as_deref() == Some("libm");
     real_f64_item(&mut items, libm);
     pow2_near_item(&mut items, libm);
+    hypot_atan2_items(&mut items, libm);
     dd_powi_item(&mut items, libm);
     powr_item(&mut items, libm);
     items.insert("dd.sqrt_tiny".into(), every_backend("sqrt tiny", SqrtTiny(libm)));
