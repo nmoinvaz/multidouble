@@ -5,6 +5,8 @@
     "dense.inv_lstsq_eigh": "03017dbfa978d8005924fc0a11bb95de9b0681b52b7f45725022410846ebf1c3",
     "jet.dd_qd_od": "36a3feba980ac4f82c8e1fb10e1cdf47da305c85322d4abc66fa4888fe95beb5",
     "lanes.arith_elementary": "cbaf02fa43ebb73ae07a5e2e24cceddf0f958f3bd2c65ae4609c3ca372670857",
+    "linalg.clu_one_pivot": "c1b444de6866e1abb422fba281aa489da070a5da4d210ef31c7ec6be026db18d",
+    "linalg.clu_pivots": "5c44a7c91ca84f79d7666015e6d9b971d613bf76d87581fa814926a57d989611",
     "linalg.dd_lu": "f839ba0e411789ffa515b742baeb7c86674a5979675325406fb7de526dd34727",
     "linalg.logdet": "d0db686fb6ddb3f9e699b8b26dcd4f2400c25e12e755f16e522f76c84d7ca081",
     "linalg.od_lu": "6b06376595a4f038f70eeae7478c19c1eb9861dc93673638dafb9de1c90fa5c8",
