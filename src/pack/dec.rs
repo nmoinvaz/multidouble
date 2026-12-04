@@ -295,7 +295,6 @@ mod avx512 {
     pub unsafe fn block<const N: usize>(p: *const u8, out: &mut [[f64; 8]; N]) {
         let rsh = _mm512_setr_epi64(64, 56, 48, 40, 32, 24, 16, 8);
         let lsh = _mm512_setr_epi64(0, 8, 16, 24, 32, 40, 48, 56);
-        let ssh = _mm512_setr_epi64(63, 62, 61, 60, 59, 58, 57, 56);
         let low = _mm512_set1_epi64(((1u64 << 56) - 1) as i64);
         let top = _mm512_set1_epi64(TOP as i64);
         let zero = _mm512_set1_epi64(ZERO_TOP as i64);
@@ -313,9 +312,8 @@ mod avx512 {
             let f = _mm512_ternarylogic_epi64::<0xea>(x, low, top);
             let nz = !_mm512_cmpeq_epi64_mask(f, zero);
             let v = _mm512_maskz_add_epi64(nz, f, last);
-            let s = _mm512_sllv_epi64(_mm512_set1_epi64(*g.add(56) as i64), ssh);
-            // v | (s & sign)
-            let part = _mm512_ternarylogic_epi64::<0xf8>(v, s, sign);
+            // lane j's sign, bit j of the group's last byte: that byte as the mask of an or
+            let part = _mm512_mask_or_epi64(v, *g.add(56), v, sign);
             _mm512_storeu_si512(out[k].as_mut_ptr() as *mut __m512i, part);
             if k + 1 < N {
                 last = _mm512_mask_and_epi64(last, nz, v, exp);
