@@ -293,6 +293,22 @@ pub mod avx2 {
         sub8(_mm256_srli_epi64(t, 32), mhi, p)
     }
 
+    /// the even lanes' sums e and the odd lanes' o reduced (`redc4`) and joined; a function, not a closure, as a
+    /// closure left out of line runs without the backend's features, its intrinsics as calls
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    unsafe fn join(e: __m256i, o: __m256i, p: __m256i, pinv: __m256i) -> __m256i {
+        _mm256_blend_epi32(redc4(e, p, pinv), _mm256_slli_epi64(redc4(o, p, pinv), 32), 0xAA)
+    }
+
+    /// s - m where s >= half, unsigned, by signed compares of s and half - 1 biased by -2^63
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    unsafe fn centered(s: __m256i, bias: __m256i, half: __m256i, m: __m256i) -> __m256i {
+        let ge = _mm256_cmpgt_epi64(_mm256_xor_si256(s, bias), _mm256_sub_epi64(half, _mm256_set1_epi64x(1)));
+        _mm256_sub_epi64(s, _mm256_and_si256(ge, m))
+    }
+
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn dot(x: &[R], yl: &[R], yh: &[R], lo: usize, hi: usize, q: usize, k: &Dot) -> R {
@@ -313,10 +329,7 @@ pub mod avx2 {
                 bo = _mm256_add_epi64(bo, _mm256_mul_epu32(xo, ho));
             }
             let (pv, qv) = (_mm256_set1_epi32(p as i32), _mm256_set1_epi32(pinv as i32));
-            let join = |e: __m256i, o: __m256i| {
-                _mm256_blend_epi32(redc4(e, pv, qv), _mm256_slli_epi64(redc4(o, pv, qv), 32), 0xAA)
-            };
-            let (ra, rb) = (join(ae, ao), join(be, bo));
+            let (ra, rb) = (join(ae, ao, pv, qv), join(be, bo, pv, qv));
             let (wv, wq) = (_mm256_set1_epi32(c16[0] as i32), _mm256_set1_epi32(c16[1] as i32));
             let prod = mul8(rb, wv, wq, pv);
             st(sub8(ra, _mm256_sub_epi32(pv, prod), pv))
@@ -339,17 +352,12 @@ pub mod avx2 {
             let (m, bias) = (_mm256_set1_epi64x(c.m as i64), _mm256_set1_epi64x(i64::MIN));
             let half = _mm256_xor_si256(_mm256_set1_epi64x(c.half as i64), bias);
             let mask = _mm256_set1_epi64x(0xFFFF_FFFF);
-            let centered = |s: __m256i| {
-                // unsigned s >= half
-                let ge = _mm256_cmpgt_epi64(_mm256_xor_si256(s, bias), _mm256_sub_epi64(half, _mm256_set1_epi64x(1)));
-                _mm256_sub_epi64(s, _mm256_and_si256(ge, m))
-            };
             let e = _mm256_add_epi64(_mm256_mul_epu32(v1, p0), _mm256_and_si256(a, mask));
             let o = _mm256_add_epi64(
                 _mm256_mul_epu32(_mm256_shuffle_epi32::<0xF5>(v1), p0),
                 _mm256_srli_epi64(a, 32),
             );
-            let (e, o) = (centered(e), centered(o));
+            let (e, o) = (centered(e, bias, half, m), centered(o, bias, half, m));
             let (lo, hi) = (_mm256_unpacklo_epi64(e, o), _mm256_unpackhi_epi64(e, o));
             let mut out = [0i64; 8];
             let q = out.as_mut_ptr() as *mut __m256i;
