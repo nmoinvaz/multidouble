@@ -450,10 +450,10 @@ suite on:
 It also runs coverage, clippy on each backend, and a library check at the minimum Rust version. A bit-identity workflow
 builds `examples/fingerprint.rs` on x86-64 and ARM64 Linux, macOS and Windows, generic, for the native CPU, with AVX2
 enabled at compile time and portable. The program hashes a fixed set of results: the arithmetic and elementary functions
-of each precision, scalar and on every backend the runner has, the LU solves and log-determinants, `dense`, the series
-products, the tables of their f64 FFT's twiddles and the distance of its values from integers, and the jets. The last
-job fails if any hash differs between two jobs or from the baseline in `tests/data`, which a deliberate change of
-results updates in the same pull request.
+of each precision, scalar and on every backend the runner has, the LU solves and log-determinants (the complex one's
+pivots with their logarithms and phases), `dense`, the series products, the tables of their f64 FFT's twiddles and the
+distance of its values from integers, and the jets. The last job fails if any hash differs between two jobs or from the
+baseline in `tests/data`, which a deliberate change of results updates in the same pull request.
 
 ## Origin
 

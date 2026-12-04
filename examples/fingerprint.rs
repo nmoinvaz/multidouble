@@ -17,7 +17,7 @@ use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
 use multidouble::dv::DV;
 use multidouble::field::Fl;
 use multidouble::jet::{Jet, OJet, QJet};
-use multidouble::linalg::{ld_for, DDLu, ODLu, QDLu};
+use multidouble::linalg::{clu_pivots, ld_for, DDLu, ODLu, QDLu};
 use multidouble::od::OD;
 use multidouble::ov::OV;
 use multidouble::qd::QD;
@@ -286,6 +286,8 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>) {
     }
     out.insert("linalg.od_lu".into(), w.0);
     logdet_items(out);
+    clu_one_pivot_item(out);
+    clu_items(out);
 }
 
 /// ln|det| of 1 x 1 matrices in double- and quad-double, which is one pivot's f64 ln, over values of every size and
@@ -321,6 +323,84 @@ fn logdet_items(out: &mut BTreeMap<String, Vec<u64>>) {
         [sign, ln].iter().for_each(|&v| w.f(v));
     }
     out.insert("linalg.logdet".into(), w.0);
+}
+
+/// `clu_pivots` of one pivot, which is the modulus, the logarithm of the modulus and the phase of one complex value, the
+/// phase also as it stands before it is reduced to (-pi, pi]: the values of every size and phase, with the zeros of
+/// either part signed, and the modulus next to 1. The phase of a value with a zero imaginary part is read from the sum
+/// of its two parts, so the third number is the imaginary lo part
+fn clu_one_pivot_item(out: &mut BTreeMap<String, Vec<u64>>) {
+    let mut r = Rng(11);
+    let mut zs: Vec<(f64, f64, f64)> = vec![
+        (1.0, 0.0, 0.0),
+        (-1.0, 0.0, 0.0),
+        (-1.0, -0.0, 0.0),
+        (-1.0, 0.0, -0.0),
+        (-1.0, -0.0, -0.0),
+        (0.0, 1.0, 0.0),
+        (-0.0, -1.0, 0.0),
+        (3.0, 4.0, 0.0),
+        (5.0, 12.0, 0.0),
+        (-8.0, 15.0, 0.0),
+        (7.0, -24.0, 0.0),
+        (f64::MAX / 2.0, f64::MAX / 4.0, 0.0),
+        (2f64.powi(-1022), 0.0, 0.0),
+    ];
+    zs.extend((0..1500).map(|_| {
+        let (e, f) = ((r.next_u64() % 121) as i32 - 60, (r.next_u64() % 121) as i32 - 60);
+        let a = (1.0 + r.sym().abs()) * 2f64.powi(e) * r.sym().signum();
+        let b = (1.0 + r.sym().abs()) * 2f64.powi(f) * r.sym().signum();
+        (a, b, 0.0)
+    }));
+    // the modulus within 2^-29 of 1, where ln is small and the rounding of the modulus shows
+    zs.extend((0..300).map(|_| {
+        let m = 1.0 + ((r.next_u64() >> 40) as f64 - 2f64.powi(23)) * 2f64.powi(-52);
+        let t = r.sym();
+        let d = 1.0 + t * t;
+        ((1.0 - t * t) / d * m, 2.0 * t / d * m, 0.0)
+    }));
+    let mut w = Words::default();
+    for (x, y, yl) in zs {
+        let ld = ld_for(1);
+        let col = |v: f64| {
+            let mut c = vec![0.0; ld];
+            c[0] = v;
+            c
+        };
+        let ((la, arg, pmin, pmax), p) = clu_pivots(1, ld, col(x), col(0.0), col(y), col(yl), false).unwrap();
+        [la, arg, pmin, pmax, p.ln_abs[0], p.arg[0]].iter().for_each(|&v| w.f(v));
+    }
+    out.insert("linalg.clu_one_pivot".into(), w.0);
+}
+
+/// `clu_pivots` of complex matrices: ln|det|, arg det and the pivot range, and every pivot's ln|u|, phase and row, of
+/// random matrices and of matrices whose columns hold a value and its conjugate (equal moduli, which tie in the pivot
+/// search), below and above the blocked elimination's order
+fn clu_items(out: &mut BTreeMap<String, Vec<u64>>) {
+    let mut r = Rng(12);
+    let mut w = Words::default();
+    for (n, tied) in [(2, false), (5, true), (37, false), (37, true), (120, false)] {
+        let ld = ld_for(n);
+        let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for j in 0..n {
+            for i in 0..n {
+                let (a, b) = (r.dd(), r.dd());
+                let k = j * ld + i;
+                // an odd row of a tied matrix is the conjugate of the row above
+                (c[0][k], c[1][k], c[2][k], c[3][k]) = if tied && i % 2 == 1 {
+                    (c[0][k - 1], c[1][k - 1], -c[2][k - 1], -c[3][k - 1])
+                } else {
+                    (a.hi, a.lo, b.hi, b.lo)
+                };
+            }
+        }
+        let [rh, rl, ih, il] = c;
+        let ((la, arg, pmin, pmax), p) = clu_pivots(n, ld, rh, rl, ih, il, false).unwrap();
+        [la, arg, pmin, pmax].iter().for_each(|&v| w.f(v));
+        p.ln_abs.iter().chain(&p.arg).for_each(|&v| w.f(v));
+        p.rows.iter().for_each(|&v| w.0.push(v as u64));
+    }
+    out.insert("linalg.clu_pivots".into(), w.0);
 }
 
 // ------------------------------------------------------------------------------------------------------------------
