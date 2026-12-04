@@ -47,9 +47,41 @@ struct Scaled<R> {
     e: i64,
 }
 
+/// floor(2^j ln 2) for j = 0..=10: the most ulps below 2 that a significand m may lie for log2(2^k m) to round up to
+/// k + 1, where the f64 spacing just below k + 1 is 2^(j - 52)
+const ROUND_UP_ULPS: [u64; 11] = [0, 1, 2, 5, 11, 22, 44, 88, 177, 354, 709];
+
+/// floor(RN(log2 h)) of a positive finite h, from its bits, a subnormal's included: k = floor(log2 h), or k + 1 where
+/// log2 h lies within half a spacing below k + 1, so that the correctly rounded log2 reaches it. With h = 2^k m and m =
+/// 2 - c 2^-52, k + 1 - log2 h = c 2^-53 / ln 2 (1 + c 2^-54 + ...), within half the spacing 2^(j - 52) exactly when
+/// c <= floor(2^j ln 2), as 2^j ln 2 is at least 0.09 from an integer and c^2 2^-54 < 3e-11.
+fn floor_log2_rounded(h: f64) -> i64 {
+    let b = h.to_bits();
+    let (k, m) = match (b >> 52) as i64 {
+        0 => {
+            let l = 63 - b.leading_zeros() as i64;
+            (l - 1074, b << (52 - l))
+        }
+        e => (e - 1023, (b & 0x000f_ffff_ffff_ffff) | 1 << 52),
+    };
+    let c = (1u64 << 53) - m;
+    let n = k + 1;
+    // j with spacing 2^(j - 52) just below n: past n's magnitude for n < 0, under it for n > 0; none reaches n = 0
+    let j = match n {
+        0 => return k,
+        n if n > 0 => (64 - ((n - 1) as u64).leading_zeros()) as i64 - 1,
+        n => 63 - (n.unsigned_abs()).leading_zeros() as i64,
+    };
+    if j >= 0 && c <= ROUND_UP_ULPS[j as usize] {
+        n
+    } else {
+        k
+    }
+}
+
 /// y 2^e as a `Scaled`, y positive and finite, by an exact power of two
 fn scaled<R: Real>(y: R, e: i64) -> Scaled<R> {
-    let t = y.to_f64().log2().floor() as i64;
+    let t = floor_log2_rounded(y.to_f64());
     Scaled {
         y: ldexp(y, -t),
         e: e + t,
@@ -175,5 +207,65 @@ impl<S: Simd> V8<S> {
     /// x^(p/q) on every lane: `DD::powr` of the lane rounded to f64
     pub fn powr(self, p: i32, q: u32) -> Self {
         V8::from_array(self.to_array().map(|x| DD::from_f64(x).powr(p, q).hi))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::floor_log2_rounded;
+    use crate::exact::Dy;
+    use crate::od::OD;
+
+    /// floor(RN(log2 h)) from octo-double: ln h / ln 2 within about 2^-410 relative, rounded by `Dy`, None where that
+    /// value rounds two ways within 2^-400 of itself
+    fn reference(h: f64) -> Option<i64> {
+        let l = OD::from_f64(h).ln() / OD::from_f64(2.0).ln();
+        let d = Dy::sum(&l.x);
+        let m = d.ldexp(-400);
+        let (a, b) = (d.add(&m).to_f64(), d.sub(&m).to_f64());
+        (a == b).then(|| a.floor() as i64)
+    }
+
+    /// h = 2^k (2 - c 2^-52) for c = 1..=800 at exponents from -1022 to the top, the subnormals 2^j - c (in units of
+    /// 2^-1074) likewise, and the powers of two between
+    fn inputs() -> Vec<f64> {
+        let mut v = vec![];
+        for k in (-1022..=1022i64).step_by(13).chain([-2, -1, 0, 1, 2, 3, 1022]) {
+            v.extend((1..=800u64).map(|c| f64::from_bits(((k + 1023) as u64) << 52 | ((1u64 << 52) - c))));
+            v.push(f64::from_bits(((k + 1023) as u64) << 52));
+        }
+        for j in 1..=52u32 {
+            v.extend((1..=800u64.min(1 << (j - 1))).map(|c| f64::from_bits((1u64 << j) - c)));
+            v.push(f64::from_bits(1u64 << j));
+        }
+        v
+    }
+
+    fn misses(f: impl Fn(f64) -> i64) -> usize {
+        inputs()
+            .iter()
+            .filter(|&&h| reference(h).expect("certified") != f(h))
+            .count()
+    }
+
+    /// the integer rule is the floor of the correctly rounded log2 on 166840 inputs next to the powers of two
+    #[test]
+    fn floor_log2_rounded_is_the_rounded_log2s_floor() {
+        assert_eq!(misses(floor_log2_rounded), 0);
+    }
+
+    /// Control: the exponent alone, and the rule one ulp wider, miss
+    #[test]
+    fn control_plain_floor_misses() {
+        let plain = |h: f64| {
+            let b = h.to_bits();
+            match (b >> 52) as i64 {
+                0 => 63 - b.leading_zeros() as i64 - 1074,
+                e => e - 1023,
+            }
+        };
+        assert!(misses(plain) > 100);
+        let wider = |h: f64| floor_log2_rounded(f64::from_bits(h.to_bits() + 1));
+        assert!(misses(wider) > 0);
     }
 }
