@@ -64,6 +64,25 @@ const QD_LN: f64 = 64.0;
 // the reference
 // -------------------------------------------------------------------------------------------------------------
 
+/// log2 v for v >= 1, from above and within 2^-19, by nothing of the code under test: the exponent, then 24 bits of
+/// the significand's log2 by repeated squaring (m^2 >= 2 sets the bit). The bits not taken add below 2^-24, and the
+/// squarings' roundings, at most 2^-29 of m by the 24th, move the logarithm by far less, so adding 2^-19 bounds it
+fn log2_up(v: f64) -> f64 {
+    let b = v.to_bits();
+    let mut l = ((b >> 52) as i64 - 1023) as f64;
+    let mut m = f64::from_bits(1023 << 52 | b & ((1 << 52) - 1));
+    let mut bit = 0.5;
+    for _ in 0..24 {
+        m *= m;
+        if m >= 2.0 {
+            m /= 2.0;
+            l += bit;
+        }
+        bit /= 2.0;
+    }
+    l + 2f64.powi(-19)
+}
+
 /// e^x = m 2^e within 2^err2 relative (err2 a log2 bound)
 struct Ref {
     m: BigU,
@@ -124,7 +143,7 @@ fn exp_ref(x: &Dy, cut: Option<usize>) -> Option<Ref> {
     }
     let mut m = pos.sub(&neg);
     let mut e = -(P as i64);
-    let mut err2 = ((2 * k + 6) as f64 / 0.83).log2() - P as f64;
+    let mut err2 = log2_up((2 * k + 6) as f64 / 0.83) - P as f64;
     for _ in 0..SQ {
         m = m.mul(&m);
         e *= 2;

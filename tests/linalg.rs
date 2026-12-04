@@ -10,7 +10,35 @@ use multidouble::linalg::{
     clu_logdet, clu_logdet_control, clu_pivots, clu_pivots_control, gram, ld_for, CluControl, CluPivots, ColumnGroup,
     DDLu, StaircaseControl, StaircaseLu,
 };
+use multidouble::od::OD;
 use multidouble::qd::QD;
+
+/// the sum of ln|v| in octo-double, rounded once: the log-determinants' reference, without libm
+fn ln_sum(v: impl IntoIterator<Item = f64>) -> f64 {
+    v.into_iter()
+        .fold(OD::ZERO, |a, x| a + OD::from_f64(x.abs()).ln())
+        .to_f64()
+}
+
+/// atan2(y, x) in quad-double, without libm: Newton's step t + tan(theta - t), whose error goes as -d^3 / 3, six
+/// times from the nearest of 0, +-pi/2 and +-pi (|d| <= pi/4): 0.21, 3.4e-3, 1.3e-8, 7e-25, 1e-73 and below. A zero
+/// y takes its sign to +-pi; (0, 0) is not an input.
+fn atan2_qd(y: f64, x: f64) -> QD {
+    let (qx, qy) = (QD::from_f64(x), QD::from_f64(y));
+    let h = QD::PI * QD::from_f64(0.5);
+    let mut t = match (x.abs() >= y.abs(), x < 0.0, y.is_sign_negative()) {
+        (true, false, _) => QD::ZERO,
+        (true, true, false) => QD::PI,
+        (true, true, true) => -QD::PI,
+        (false, _, false) => h,
+        (false, _, true) => -h,
+    };
+    for _ in 0..6 {
+        let (s, c) = t.sin_cos();
+        t = t + (qy * c - qx * s) / (qx * c + qy * s);
+    }
+    t
+}
 
 /// a random n x n matrix, column-major with leading dimension ld, made well conditioned by a diagonal shift
 fn matrix(n: usize, r: &mut Rng) -> (usize, Vec<f64>, Vec<f64>) {
@@ -136,7 +164,7 @@ fn determinant_of_a_triangular_matrix() {
     }
     let lu = DDLu::factor(n, ld, hi, vec![0.0; ld * n], false).unwrap();
     let (sign, ln) = lu.logdet();
-    let want: f64 = (1..=n).map(|k| (k as f64).ln()).sum();
+    let want = ln_sum((1..=n).map(|k| k as f64));
     assert_eq!(sign, 1.0);
     assert!((ln - want).abs() < 1e-13);
     let (pmin, pmax) = lu.pivot_range();
@@ -1001,7 +1029,7 @@ fn qd_logdet_of_a_triangular_matrix() {
         }
     }
     let lo = vec![0.0; ld * n];
-    let want: f64 = (1..=n).map(|k| (k as f64).ln()).sum();
+    let want = ln_sum((1..=n).map(|k| k as f64));
     // (sign right, ln|det| right, pivot range right) for the quad-double LU, which the double-double one must match
     let checks = |hi: &[f64]| -> (bool, bool, bool) {
         let lu = QDLu::factor(n, ld, dd_parts_qd(hi, &lo), false).unwrap();
@@ -1044,7 +1072,7 @@ fn logdet_of_a_row_permuted_triangular_matrix() {
         }
         u[j * ld + j] = d[j];
     }
-    let want_ln: f64 = d.iter().map(|v| v.abs().ln()).sum();
+    let want_ln = ln_sum(d.iter().copied());
     let want_sign: f64 = d.iter().map(|v| v.signum()).product();
     let mut perms = vec![(0..n).collect::<Vec<_>>(), (0..n).map(|i| (i + 1) % n).collect()];
     let mut t: Vec<usize> = (0..n).collect();
@@ -1235,8 +1263,9 @@ fn complex_logdet_of_a_triangular_matrix() {
         for i in 0..=j {
             if i == j {
                 let (rho, phi) = ((j + 1) as f64, 0.3 * (j + 1) as f64);
-                c[0][j * ld + i] = rho * phi.cos();
-                c[2][j * ld + i] = rho * phi.sin();
+                let (sn, cs) = QD::from_f64(phi).sin_cos();
+                c[0][j * ld + i] = rho * cs.to_f64();
+                c[2][j * ld + i] = rho * sn.to_f64();
             } else {
                 c[0][j * ld + i] = 0.5;
                 c[2][j * ld + i] = 0.25;
@@ -1244,7 +1273,7 @@ fn complex_logdet_of_a_triangular_matrix() {
         }
     }
     let (la, arg, pmin, pmax) = clogdet(n, ld, &c);
-    let want_ln: f64 = (1..=n).map(|k| (k as f64).ln()).sum();
+    let want_ln = ln_sum((1..=n).map(|k| k as f64));
     let want_arg = 0.3 * (n * (n + 1) / 2) as f64;
     assert!(
         (la - want_ln).abs() <= 1e-13 && dang(arg, want_arg).abs() <= 1e-13,
@@ -1267,7 +1296,8 @@ fn complex_logdet_rotation_and_real_embedding() {
         let mut rot = c.clone();
         for i in 0..n {
             let (re, im) = (DD::new(c[0][i], c[1][i]), DD::new(c[2][i], c[3][i]));
-            let (cs, sn) = (DD::from_f64(theta.cos()), DD::from_f64(theta.sin()));
+            let (sn, cs) = QD::from_f64(theta).sin_cos();
+            let (cs, sn) = (DD::from_f64(cs.to_f64()), DD::from_f64(sn.to_f64()));
             let (nr, ni) = (re * cs - im * sn, re * sn + im * cs);
             rot[0][i] = nr.hi;
             rot[1][i] = nr.lo;
@@ -1362,7 +1392,7 @@ fn complex_logdet_pivots_of_any_size() {
         let s = 2f64.powi(e);
         let scaled: [Vec<f64>; 4] = std::array::from_fn(|q| c[q].iter().map(|v| v * s).collect());
         let (ls, as_, smin, smax) = clogdet(n, ld, &scaled);
-        let shift = n as f64 * s.ln();
+        let shift = n as f64 * e as f64 * std::f64::consts::LN_2;
         assert!(
             (ls - la - shift).abs() <= 1e-9 * (la.abs() + shift.abs()),
             "2^{e}: {ls} vs {la} + {shift}"
@@ -1374,7 +1404,7 @@ fn complex_logdet_pivots_of_any_size() {
             "2^{e}: pivots"
         );
         assert!(
-            (ls - la - (n - 1) as f64 * s.ln()).abs() > 1e-9 * (la.abs() + shift.abs()),
+            (ls - la - (n - 1) as f64 * e as f64 * std::f64::consts::LN_2).abs() > 1e-9 * (la.abs() + shift.abs()),
             "control"
         );
     }
@@ -1392,7 +1422,7 @@ fn complex_logdet_subnormal_pivot_with_finite_multipliers() {
     c[0][ld] = 1.0;
     c[0][ld + 1] = 2.0;
     let (la, arg, pmin, pmax) = clogdet(2, ld, &c);
-    let want = 1e-310f64.ln();
+    let want = ln_sum([1e-310]);
     assert!(
         (la - want).abs() <= 1e-12 * want.abs() && arg.abs() <= 1e-15,
         "{la} vs {want}, arg {arg}"
@@ -1401,7 +1431,7 @@ fn complex_logdet_subnormal_pivot_with_finite_multipliers() {
         (pmin - 1e-310).abs() <= 1e-15 * 1e-310 && (pmax - 1.0).abs() <= 1e-15,
         "pivots {pmin} {pmax}"
     );
-    assert!((la - want - 2f64.ln()).abs() > 0.1, "control");
+    assert!((la - want - std::f64::consts::LN_2).abs() > 0.1, "control");
     let mut ci = c.clone();
     ci[2][0] = 1e-310;
     ci[2][1] = 1e-310;
@@ -1798,8 +1828,11 @@ fn complex_pivots_planted_and_control() {
     }
     let (_, p) = clu_pivots(n, ld, m[0].clone(), m[1].clone(), m[2].clone(), m[3].clone(), false).unwrap();
     for (k, &(re, im)) in d.iter().enumerate() {
-        assert!((p.ln_abs[k] - re.hypot(im).ln()).abs() < 1e-15, "k {k}");
-        assert!((p.arg[k] - im.atan2(re)).abs() < 1e-15, "k {k}");
+        // |z|^2 = re^2 + im^2 is exact in quad-double (both are powers of two)
+        let (qr, qi) = (QD::from_f64(re), QD::from_f64(im));
+        let ln_abs = ((qr * qr + qi * qi).ln() * QD::from_f64(0.5)).to_f64();
+        assert!((p.ln_abs[k] - ln_abs).abs() < 1e-15, "k {k}");
+        assert!((p.arg[k] - atan2_qd(im, re).to_f64()).abs() < 1e-15, "k {k}");
     }
     assert_eq!(p.rows, (0..n).collect::<Vec<_>>());
 }
@@ -1822,16 +1855,7 @@ fn clu_pivot_of_one_entry() {
         clu_pivots_control(n, ld, col(z.0), col(0.0), col(z.1), col(z.2), false, control).unwrap()
     };
     let ln = |m: f64| QD::from_f64(m).ln().to_f64();
-    // two Newton steps in quad-double from the platform's angle: the angle rounded once, for the platform-free check
-    let atan = |y: f64, x: f64| {
-        let (qx, qy) = (QD::from_f64(x), QD::from_f64(y));
-        let mut t = QD::from_f64(y.atan2(x));
-        for _ in 0..2 {
-            let (s, c) = t.sin_cos();
-            t = t + (qy * c - qx * s) / (qx * c + qy * s);
-        }
-        t.to_f64()
-    };
+    let atan = |y: f64, x: f64| atan2_qd(y, x).to_f64();
     let reduced = |a: f64| {
         let b = a.rem_euclid(2.0 * PI);
         if b > PI {
@@ -1950,10 +1974,10 @@ fn dd_lu_pinned_bits() {
 }
 
 /// Whether `got` is the ln|x| that `logdet` must give for a pivot x: the double-double logarithm rounded once to f64,
-/// bit for bit (the platform's libm `ln` is not specified to the last bit), and within an ulp of libm's
+/// bit for bit (the platform's libm `ln` is not specified to the last bit), and within an ulp of the octo-double's
 fn ln_pivot_ok(x: f64, got: f64) -> bool {
-    let libm = x.abs().ln();
-    got.to_bits() == DD::from_f64(x.abs()).ln().hi.to_bits() && (got - libm).abs() <= libm.abs() * f64::EPSILON
+    let want = ln_sum([x]);
+    got.to_bits() == DD::from_f64(x.abs()).ln().hi.to_bits() && (got - want).abs() <= want.abs() * f64::EPSILON
 }
 
 /// ln|det| of a 1 x 1 matrix is `ln_pivot_ok` of its pivot in the double-double and the quad-double LU, and the sign is

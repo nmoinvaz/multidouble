@@ -30,6 +30,7 @@ use multidouble::dual::Lane;
 use multidouble::field::{cs_range, Fl};
 use multidouble::native::{Du, DV, OV, QV, V8};
 use multidouble::od::OD;
+use multidouble::qd::QD;
 use multidouble::series::{
     fft_twiddles, mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR,
     MUT_DROP_TILE, MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_FFT_TWIDDLE, MUT_NO_NTT, MUT_NO_TILE,
@@ -1553,26 +1554,27 @@ fn twiddles_have_structure(m: usize, tw: &[(f64, f64)]) -> bool {
     ok
 }
 
-/// Every entry of a table of length L = 2^m lies within 1e-15 of libm's cosine and sine of its angle (the angle's own
-/// rounding is 4e-16)
-fn twiddles_near_libm(m: usize, tw: &[(f64, f64)]) -> bool {
+/// Every entry of a table of length L = 2^m lies within 1e-15 of the cosine and sine of its angle -2 pi k / L, both
+/// in quad-double
+fn twiddles_near_exact(m: usize, tw: &[(f64, f64)]) -> bool {
     let l = (1usize << m) as f64;
     tw.iter().enumerate().all(|(k, &(c, s))| {
-        let a = -2.0 * std::f64::consts::PI * k as f64 / l;
-        (c - a.cos()).abs() < 1e-15 && (s - a.sin()).abs() < 1e-15
+        let (qs, qc) = (QD::PI * QD::from_f64(-2.0 * k as f64 / l)).sin_cos();
+        (c - qc.to_f64()).abs() < 1e-15 && (s - qs.to_f64()).abs() < 1e-15
     })
 }
 
 /// The twiddles are the platform's own arithmetic and nothing of its libm: every table has its structure exactly and
-/// lies within 1e-15 of libm's. Controls: the table of `MUT_FFT_TWIDDLE`, one entry of which is one ulp off, loses its
-/// structure at the angle pi/4 in every table that has one; and a copy of each table with the last entry's cosine, or
-/// its sine, moved by 2e-15 or by 1e-12 is not within 1e-15 of libm's. The one ulp, 1.1e-16, is below that tolerance.
+/// lies within 1e-15 of the quad-double cosines and sines. Controls: the table of `MUT_FFT_TWIDDLE`, one entry of which
+/// is one ulp off, loses its structure at the angle pi/4 in every table that has one; and a copy of each table with the
+/// last entry's cosine, or its sine, moved by 2e-15 or by 1e-12 is not within 1e-15 of them. The one ulp, 1.1e-16,
+/// is below that tolerance.
 #[test]
 fn fft_twiddles_have_their_structure() {
     let (tables, planted) = (twiddle_tables(0), twiddle_tables(MUT_FFT_TWIDDLE));
     for m in 0..=13 {
         assert!(twiddles_have_structure(m, tables[m]), "m {m}");
-        assert!(twiddles_near_libm(m, tables[m]), "m {m}");
+        assert!(twiddles_near_exact(m, tables[m]), "m {m}");
         assert_eq!(twiddles_have_structure(m, planted[m]), m < 3, "control, m {m}");
         if let Some(last) = tables[m].len().checked_sub(1) {
             for off in [2e-15, 1e-12] {
@@ -1582,7 +1584,10 @@ fn fft_twiddles_have_their_structure() {
                         0 => moved[last].0 += off,
                         _ => moved[last].1 += off,
                     }
-                    assert!(!twiddles_near_libm(m, &moved), "control, m {m} part {part} off {off:e}");
+                    assert!(
+                        !twiddles_near_exact(m, &moved),
+                        "control, m {m} part {part} off {off:e}"
+                    );
                 }
             }
         }
