@@ -14,6 +14,8 @@
 //! their double-doubles are within 2^-106 relative.
 use crate::dd::{quick_two_sum, two_prod, two_sum};
 use crate::explog::mutate;
+use crate::simd::Simd;
+use crate::v8::V8;
 
 #[rustfmt::skip]
 mod tables;
@@ -34,7 +36,8 @@ fn decided(h: f64, l: f64) -> Option<f64> {
     }
 }
 
-/// The f64 operations of the approximations
+/// The f64 operations of the approximations, on one value or on each lane of a `V8` by the same steps, so that one
+/// derivation bounds both
 trait Lane: Copy {
     fn splat(v: f64) -> Self;
     fn add(self, b: Self) -> Self;
@@ -73,6 +76,33 @@ impl Lane for f64 {
     }
 }
 
+impl<S: Simd> Lane for V8<S> {
+    #[inline(always)]
+    fn splat(v: f64) -> Self {
+        V8::splat(v)
+    }
+    #[inline(always)]
+    fn add(self, b: Self) -> Self {
+        V8::add(self, b)
+    }
+    #[inline(always)]
+    fn sub(self, b: Self) -> Self {
+        V8::sub(self, b)
+    }
+    #[inline(always)]
+    fn mul(self, b: Self) -> Self {
+        V8::mul(self, b)
+    }
+    #[inline(always)]
+    fn fma(self, b: Self, c: Self) -> Self {
+        V8::fma(self, b, c)
+    }
+    #[inline(always)]
+    fn map(self, f: impl Fn(f64) -> f64) -> Self {
+        V8::from_array(self.to_array().map(f))
+    }
+}
+
 /// (s, e) with s + e = a + b exactly
 #[inline(always)]
 fn sum2<L: Lane>(a: L, b: L) -> (L, L) {
@@ -93,6 +123,32 @@ fn fast2<L: Lane>(a: L, b: L) -> (L, L) {
 fn prod2<L: Lane>(a: L, b: L) -> (L, L) {
     let p = a.mul(b);
     (p, a.fma(b, p.mul(L::splat(-1.0))))
+}
+
+/// the lanes' results y where ok has their bit, `slow` of x elsewhere
+#[inline(always)]
+fn finish<S: Simd>(x: V8<S>, y: V8<S>, ok: u8, slow: fn(f64) -> f64) -> V8<S> {
+    if ok == 0xff {
+        return y;
+    }
+    let (xa, mut ya) = (x.to_array(), y.to_array());
+    for j in 0..8 {
+        if ok >> j & 1 == 0 {
+            ya[j] = slow(xa[j]);
+        }
+    }
+    V8::from_array(ya)
+}
+
+/// the lanes of `ok` that the test decides, every lane of it under `FAST_UNTESTED`
+#[inline(always)]
+fn decided_lanes<S: Simd>(h: V8<S>, l: V8<S>, ok: u8) -> u8 {
+    let e = h.mul(V8::splat(EPS));
+    if mutate::on(mutate::FAST_UNTESTED) {
+        ok
+    } else {
+        h.add(l.sub(e)).eq(h.add(l.add(e))).bits() & ok
+    }
 }
 
 /// 2^e for -1022 <= e <= 1023
@@ -121,6 +177,23 @@ pub(crate) fn exp(x: f64) -> Option<f64> {
     }
     let (h, l, kd) = exp_approx(x);
     decided(h, l).map(|y| y * two((kd as i64) >> 7))
+}
+
+/// `exp` on every lane, `slow` of each lane it does not give
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub(crate) fn exp_lanes<S: Simd>(x: V8<S>, slow: fn(f64) -> f64) -> V8<S> {
+    let (lo, hi) = (x.ge(V8::splat(-680.0)), V8::splat(709.0).ge(x));
+    let inside = lo.bits() & hi.bits();
+    // the lanes outside run e^0
+    let xs = if inside == 0xff {
+        x
+    } else {
+        lo.and(hi).sel(x, V8::zero())
+    };
+    let (h, l, kd) = exp_approx(xs);
+    let y = h.add(l).mul(kd.map(|k| two((k as i64) >> 7)));
+    finish(x, y, decided_lanes(h, l, inside), slow)
 }
 
 /// (h, l, k) with h + l within 2^-67.79 of e^x 2^-e, e = floor(k / 128) (`exp`'s derivation), for -680 <= x <= 709
@@ -169,6 +242,22 @@ pub(crate) fn ln(x: f64) -> Option<f64> {
 #[inline(always)]
 fn ln_takes(x: f64) -> bool {
     x.to_bits().wrapping_sub(0x0010_0000_0000_0000) < 0x7fe0_0000_0000_0000
+}
+
+/// `ln` on every lane, `slow` of each lane it does not give
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub(crate) fn ln_lanes<S: Simd>(x: V8<S>, slow: fn(f64) -> f64) -> V8<S> {
+    let xa = x.to_array();
+    let inside = (0..8).fold(0u8, |m, j| m | (ln_takes(xa[j]) as u8) << j);
+    // the lanes outside run ln 1
+    let xs = if inside == 0xff {
+        x
+    } else {
+        V8::from_array(std::array::from_fn(|j| if inside >> j & 1 == 1 { xa[j] } else { 1.0 }))
+    };
+    let (h, l) = ln_approx(xs);
+    finish(x, h.add(l), decided_lanes(h, l, inside), slow)
 }
 
 /// (h, l) with h + l within 2^-67.51 |ln x| of ln x (`ln`'s derivation), for a positive normal finite x
@@ -501,6 +590,36 @@ mod tests {
             .count();
         eprintln!("undecided of {n}: exp {e}, ln near 1 {l}, ln {l2}, atan2 {a}");
         assert!(e.max(l).max(l2).max(a) < n >> 9);
+    }
+
+    /// `V8::exp` and `V8::ln` give each lane the scalar's bits, among them lanes left undecided (the hard cases) and
+    /// lanes outside the fast paths' ranges, on every backend the build has
+    #[test]
+    fn lanes_are_the_scalar() {
+        fn check<S: Simd>(xs: &[f64], lanes: fn(V8<S>) -> V8<S>, scalar: fn(f64) -> f64, what: &str) {
+            for c in xs.as_chunks::<8>().0 {
+                let got = lanes(V8::from_array(*c)).to_array();
+                for j in 0..8 {
+                    assert_eq!(
+                        got[j].to_bits(),
+                        scalar(c[j]).to_bits(),
+                        "{what} {} at {:e}",
+                        S::NAME,
+                        c[j]
+                    );
+                }
+            }
+        }
+        fn all<S: Simd>() {
+            let mut e = exp_inputs();
+            e.splice(3..3, hard(EXP_HARD));
+            check::<S>(&e, V8::exp, crate::explog::exp_f64, "exp");
+            let mut l = ln_inputs();
+            l.splice(5..5, hard(LN_HARD));
+            check::<S>(&l, V8::ln, crate::explog::ln_of_f64, "ln");
+        }
+        all::<crate::simd::Native>();
+        all::<crate::simd::backend::Portable>();
     }
 
     /// relative error of h + l against the double-double reference, in units of 2^-67
