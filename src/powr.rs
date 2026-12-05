@@ -15,9 +15,13 @@
 //! The special values: x^0 = 1 for every x, NaN included, as `f64::powf` gives; a NaN or negative x gives NaN; x = +-0
 //! gives +0 for p > 0 and +inf for p < 0; x = +inf gives +inf for p > 0 and +0 for p < 0.
 //!
-//! The vectors form each lane by the scalar, so that every lane's bits are the scalar's on every backend.
-//! `V8::powr` rounds the double-double power of each f64 lane to f64, and `powr::<f64>` rounds that of its argument
-//! (apart from x^(1/2), which is f64's sqrt), so that neither depends on the platform's libm.
+//! The vectors run the same steps on their lanes, every lane's bits the scalar's on every backend: p and q, and so the
+//! squarings and the root, are the same for every lane, each lane's power of two is chosen in f64 as the scalar
+//! chooses it, and each operation is lane for lane the scalar's (`Real`'s operators, `mul_f`, `recip`, `sqrt`, `exp`
+//! and `ln`). A lane whose value is special, or whose result has a NaN part (whose sign and payload follow the order
+//! of the operands, which the compiler may change), takes the scalar's result. `V8::powr` rounds the double-double
+//! power of each f64 lane to f64, and `powr::<f64>` rounds that of its argument (apart from x^(1/2), which is f64's
+//! sqrt), so that neither depends on the platform's libm.
 use crate::dd::DD;
 use crate::dv::DV;
 use crate::od::OD;
@@ -26,12 +30,17 @@ use crate::qd::QD;
 use crate::qv::QV;
 use crate::real::Real;
 use crate::simd::Simd;
-use crate::v8::V8;
+use crate::v8::{M8, V8};
+use std::ops::{Add, Div, Mul, Sub};
+
+/// 2^e for -1022 <= e <= 1023
+fn two(e: i64) -> f64 {
+    f64::from_bits(((1023 + e) as u64) << 52)
+}
 
 /// y 2^n, exact where y 2^n and the steps toward it stay normal: by factors 2^e, |e| <= 1000
 fn ldexp<R: Real>(mut y: R, n: i64) -> R {
     let mut n = n.clamp(-4000, 4000);
-    let two = |e: i64| f64::from_bits(((1023 + e) as u64) << 52);
     while n.abs() > 1000 {
         let e = n.signum() * 1000;
         y = y.mul_f(two(e));
@@ -184,36 +193,306 @@ impl OD {
     }
 }
 
+/// The vectors of `DV`, `QV` and `OV` as their `powr` uses them: each operation lane for lane the bits of the scalar
+/// type's own, on every backend
+trait Lanes: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> {
+    type R: Real;
+    type S: Simd;
+    fn splat(x: Self::R) -> Self;
+    fn get(self) -> [Self::R; 8];
+    fn put(x: &[Self::R; 8]) -> Self;
+    /// lane j times b_j, as `Real::mul_f`
+    fn mul_v(self, b: V8<Self::S>) -> Self;
+    /// per lane a where m holds, b elsewhere
+    fn sel(m: M8<Self::S>, a: Self, b: Self) -> Self;
+    /// the lanes with a NaN part (bit j lane j)
+    fn nan_lanes(self) -> u8;
+    fn recip(self) -> Self;
+    fn sqrt(self) -> Self;
+    fn exp(self) -> Self;
+    fn ln(self) -> Self;
+}
+
+/// the lanes of m's bits (bit j lane j)
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn mask<S: Simd>(m: u8) -> M8<S> {
+    V8::<S>::from_array(std::array::from_fn(|j| (m >> j & 1) as f64)).gt(V8::zero())
+}
+
+/// the lanes of the parts that hold a NaN
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn nan_parts<S: Simd>(c: &[V8<S>]) -> u8 {
+    c.iter().fold(0, |m, &v| m | v.ne(v).bits())
+}
+
+impl<S: Simd> Lanes for DV<S> {
+    type R = DD;
+    type S = S;
+    #[inline(always)]
+    fn splat(x: DD) -> Self {
+        DV::splat(x)
+    }
+    #[inline(always)]
+    fn get(self) -> [DD; 8] {
+        let (h, l) = (self.hi.to_array(), self.lo.to_array());
+        std::array::from_fn(|j| DD { hi: h[j], lo: l[j] })
+    }
+    #[inline(always)]
+    fn put(x: &[DD; 8]) -> Self {
+        DV {
+            hi: V8::from_array(x.map(|d| d.hi)),
+            lo: V8::from_array(x.map(|d| d.lo)),
+        }
+    }
+    #[inline(always)]
+    fn mul_v(self, b: V8<S>) -> Self {
+        DV::mul_v(self, b)
+    }
+    #[inline(always)]
+    fn sel(m: M8<S>, a: Self, b: Self) -> Self {
+        DV {
+            hi: m.sel(a.hi, b.hi),
+            lo: m.sel(a.lo, b.lo),
+        }
+    }
+    #[inline(always)]
+    fn nan_lanes(self) -> u8 {
+        nan_parts(&[self.hi, self.lo])
+    }
+    #[inline(always)]
+    fn recip(self) -> Self {
+        DV::splat(DD::ONE) / self
+    }
+    #[inline(always)]
+    fn sqrt(self) -> Self {
+        DV::sqrt(self)
+    }
+    #[inline(always)]
+    fn exp(self) -> Self {
+        DV::exp(self)
+    }
+    #[inline(always)]
+    fn ln(self) -> Self {
+        DV::ln(self)
+    }
+}
+
+macro_rules! lanes_of_parts {
+    ($v:ident, $t:ty) => {
+        impl<S: Simd> Lanes for $v<S> {
+            type R = $t;
+            type S = S;
+            #[inline(always)]
+            fn splat(x: $t) -> Self {
+                $v::splat(x)
+            }
+            #[inline(always)]
+            fn get(self) -> [$t; 8] {
+                self.lanes()
+            }
+            #[inline(always)]
+            fn put(x: &[$t; 8]) -> Self {
+                $v::from_lanes(x)
+            }
+            #[inline(always)]
+            fn mul_v(self, b: V8<S>) -> Self {
+                $v::mul_v(self, b)
+            }
+            #[inline(always)]
+            fn sel(m: M8<S>, a: Self, b: Self) -> Self {
+                $v {
+                    c: std::array::from_fn(|i| m.sel(a.c[i], b.c[i])),
+                }
+            }
+            #[inline(always)]
+            fn nan_lanes(self) -> u8 {
+                nan_parts(&self.c)
+            }
+            #[inline(always)]
+            fn recip(self) -> Self {
+                $v::recip(self)
+            }
+            #[inline(always)]
+            fn sqrt(self) -> Self {
+                $v::sqrt(self)
+            }
+            #[inline(always)]
+            fn exp(self) -> Self {
+                $v::exp(self)
+            }
+            #[inline(always)]
+            fn ln(self) -> Self {
+                $v::ln(self)
+            }
+        }
+    };
+}
+lanes_of_parts!(QV, QD);
+lanes_of_parts!(OV, OD);
+
+/// `Scaled` on the lanes: lane j y_j 2^(e_j)
+#[derive(Clone, Copy)]
+struct ScaledLanes<L> {
+    y: L,
+    e: [i64; 8],
+}
+
+/// `ldexp` on the lanes, lane j by n_j: each lane takes the scalar's factors, the lanes still above 2^1000 the next
+/// one and the others none
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn ldexp_lanes<L: Lanes>(mut y: L, n: [i64; 8]) -> L {
+    let mut n = n.map(|v| v.clamp(-4000, 4000));
+    loop {
+        let (mut big, mut f) = (0u8, [1.0; 8]);
+        for j in 0..8 {
+            if n[j].abs() > 1000 {
+                let e = n[j].signum() * 1000;
+                (big, f[j], n[j]) = (big | 1 << j, two(e), n[j] - e);
+            }
+        }
+        if big == 0 {
+            return y.mul_v(V8::from_array(n.map(two)));
+        }
+        y = L::sel(mask(big), y.mul_v(V8::from_array(f)), y);
+    }
+}
+
+/// `scaled` on the lanes
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn scaled_lanes<L: Lanes>(y: L, e: [i64; 8]) -> ScaledLanes<L> {
+    let h = y.get();
+    let t: [i64; 8] = std::array::from_fn(|j| floor_log2_rounded(h[j].to_f64()));
+    ScaledLanes {
+        y: ldexp_lanes(y, t.map(|v| -v)),
+        e: std::array::from_fn(|j| e[j] + t[j]),
+    }
+}
+
+/// `pow_u` on the lanes: the same squarings and products on every lane
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn pow_u_lanes<L: Lanes>(x: ScaledLanes<L>, n: u32) -> ScaledLanes<L> {
+    debug_assert!(n >= 1);
+    let (mut acc, mut b, mut n) = (None::<ScaledLanes<L>>, x, n);
+    loop {
+        if n & 1 == 1 {
+            acc = Some(acc.map_or(b, |a| scaled_lanes(a.y * b.y, std::array::from_fn(|j| a.e[j] + b.e[j]))));
+        }
+        n >>= 1;
+        if n == 0 {
+            return acc.expect("n >= 1");
+        }
+        b = scaled_lanes(b.y * b.y, b.e.map(|e| 2 * e));
+    }
+}
+
+/// `root` on the lanes, lane j's t_j
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn root_lanes<L: Lanes>(y: L, t: [i64; 8], q: u32) -> L {
+    let lt = L::splat(L::R::from_f64(2.0).ln()).mul_v(V8::from_array(t.map(|v| v as f64)));
+    let r = ((y.ln() + lt) * L::splat(L::R::recip_int(q as u64))).exp();
+    let rq = pow_u_lanes(scaled_lanes(r, [0; 8]), q - 1);
+    let d = ldexp_lanes(y / rq.y, std::array::from_fn(|j| t[j] - rq.e[j]));
+    r + (d - r) / L::splat(L::R::from_f64(q as f64))
+}
+
+/// `powr` on the lanes, each lane bitwise the scalar's power of its value
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn powr_lanes<L: Lanes>(x: L, p: i32, q: u32) -> L {
+    assert!(q >= 1, "powr: q = 0");
+    if p == 0 {
+        return L::splat(L::R::ONE);
+    }
+    let xs = x.get();
+    // the special values (NaN, zero, negative, infinite) take the scalar; their lanes run 1^(p/q) meanwhile
+    let mut sp = 0u8;
+    for j in 0..8 {
+        let h = xs[j].to_f64();
+        if !(h > 0.0 && h < f64::INFINITY) {
+            sp |= 1 << j;
+        }
+    }
+    let x = if sp == 0 {
+        x
+    } else {
+        L::sel(mask(sp), L::splat(L::R::ONE), x)
+    };
+    let g = gcd(p.unsigned_abs(), q);
+    let (a, qg) = (p.unsigned_abs() / g, q / g);
+    let xa = pow_u_lanes(scaled_lanes(x, [0; 8]), a);
+    let n = xa.e.map(|e| e.div_euclid(qg as i64));
+    let t = xa.e.map(|e| e.rem_euclid(qg as i64));
+    let r = match qg {
+        1 => xa.y,
+        2 => ldexp_lanes(xa.y, t).sqrt(),
+        _ => root_lanes(xa.y, t, qg),
+    };
+    let y = if p > 0 {
+        ldexp_lanes(r, n)
+    } else {
+        ldexp_lanes(r.recip(), n.map(|v| -v))
+    };
+    let redo = sp | y.nan_lanes();
+    if redo == 0 {
+        return y;
+    }
+    let mut out = y.get();
+    for j in 0..8 {
+        if redo >> j & 1 == 1 {
+            out[j] = powr(xs[j], p, q);
+        }
+    }
+    L::put(&out)
+}
+
 impl<S: Simd> DV<S> {
     /// x^(p/q) on every lane, each lane bitwise `DD::powr` of its value
+    #[inline]
     pub fn powr(self, p: i32, q: u32) -> Self {
-        let (mut h, mut l) = ([0.0; 8], [0.0; 8]);
-        for j in 0..8 {
-            let y = self.lane(j).powr(p, q);
-            (h[j], l[j]) = (y.hi, y.lo);
-        }
-        DV::load(&h, &l)
+        S::vectorize(
+            #[inline(always)]
+            || powr_lanes(self, p, q),
+        )
     }
 }
 
 impl<S: Simd> QV<S> {
     /// x^(p/q) on every lane, each lane bitwise `QD::powr` of its value
+    #[inline]
     pub fn powr(self, p: i32, q: u32) -> Self {
-        QV::from_lanes(&self.lanes().map(|x| x.powr(p, q)))
+        S::vectorize(
+            #[inline(always)]
+            || powr_lanes(self, p, q),
+        )
     }
 }
 
 impl<S: Simd> OV<S> {
     /// x^(p/q) on every lane, each lane bitwise `OD::powr` of its value
+    #[inline]
     pub fn powr(self, p: i32, q: u32) -> Self {
-        OV::from_lanes(&self.lanes().map(|x| x.powr(p, q)))
+        S::vectorize(
+            #[inline(always)]
+            || powr_lanes(self, p, q),
+        )
     }
 }
 
 impl<S: Simd> V8<S> {
-    /// x^(p/q) on every lane: `DD::powr` of the lane rounded to f64
+    /// x^(p/q) on every lane: `DD::powr` of the lane rounded to f64, from `DV::powr`
     pub fn powr(self, p: i32, q: u32) -> Self {
-        V8::from_array(self.to_array().map(|x| DD::from_f64(x).powr(p, q).hi))
+        DV {
+            hi: self,
+            lo: V8::zero(),
+        }
+        .powr(p, q)
+        .hi
     }
 }
 
