@@ -130,14 +130,15 @@ def lg2(x):
     return math.log2(x.numerator) - math.log2(x.denominator)
 
 
-def exp_bound(inv, c_hi, c_lo, l2lo, l2hi):
-    """relative error bound of exp's h + l against e^x 2^-e"""
+def exp_bound(inv, c_hi, c_lo, l2lo, l2hi, xl=Fr(0)):
+    """relative error bound of exp's h + l against e^(x + xl) 2^-e, |xl| <= xl joining the reduction's second term"""
     u = U
     K = Fr(130928)  # |k| <= RN(709 RN(128 / ln 2)) + 1
     tail = max(abs(l2lo / 128 - c_hi - Fr(c_lo)), abs(l2hi / 128 - c_hi - Fr(c_lo)))
-    r_err = u * K * abs(Fr(c_lo)) + K * tail  # k LN2_128_LO's rounding and ln 2 / 128's omitted tail
+    # the rounding of k LN2_128_LO (+ xl) and ln 2 / 128's omitted tail
+    r_err = u * (K * abs(Fr(c_lo)) + xl) + K * tail
     dk = 709 * (abs(Fr(inv) - 128 / l2lo) + abs(Fr(inv) - 128 / l2hi) + u * Fr(inv))  # k's distance past 1/2
-    R = ((Fr(1, 2) + dk) * l2hi / 128 + r_err) * (1 + 2 * u)  # |rh|
+    R = ((Fr(1, 2) + dk) * l2hi / 128 + xl + r_err) * (1 + 2 * u)  # |rh|
     eR = 1 + 2 * R  # e^R for R < 1/2
     trunc = R ** 7 / 5040 * eR
     qv = Fr(1, 2) + R / 6 + R ** 2 / 24 + R ** 3 / 120 + R ** 4 / 720
@@ -161,9 +162,9 @@ def exp_bound(inv, c_hi, c_lo, l2lo, l2hi):
 
 def ln_bound(lnt, rmaxes):
     """relative error bound of ln's h + l against ln x: the worst over the subintervals at e = 0, the one around 1
-    relative to |r|, and e != 0"""
+    relative to |r|, and e != 0; and the absolute bound over them all"""
     u = U
-    worst, where = Fr(0), None
+    worst, where, absolute = Fr(0), None, Fr(0)
 
     def abs_err(R, lch):
         t3 = R ** 3 / 3 * (1 + R) * (1 + 5 * u)
@@ -182,7 +183,9 @@ def ln_bound(lnt, rmaxes):
         near = b if b <= 1 else a
         lo, hi = ln_interval(near)
         least = min(abs(lo), abs(hi))
-        rel = abs_err(rmaxes[i], Fr(lnt[i][1])) / least
+        err = abs_err(rmaxes[i], Fr(lnt[i][1]))
+        absolute = max(absolute, err)
+        rel = err / least
         if rel > worst:
             worst, where = rel, i
     # around 1: c = 1, rl = 0, every term relative to |r| <= 2^-8, |ln(1 + r)| >= |r| (1 - |r|/2)
@@ -192,8 +195,11 @@ def ln_bound(lnt, rmaxes):
     # e != 0: |ln x| > min(-ln OFF, ln 2 OFF), R <= 2^-8 (1 + 2^-40), |-ln c| < 0.35
     off = value(OFF)
     least = min(-ln_interval(off)[1], ln_interval(2 * off)[0])
-    other = abs_err(Fr(1, 256) * (1 + Fr(1, 2 ** 40)), Fr(35, 100) + 1075 * Fr(7, 10)) / least
-    return max(worst, central, other), where, central, other
+    other_abs = abs_err(Fr(1, 256) * (1 + Fr(1, 2 ** 40)), Fr(35, 100) + 1075 * Fr(7, 10))
+    other = other_abs / least
+    # the terms around 1 bound the error by central (1 - R/2) |r| <= central (1 - R/2) R
+    absolute = max(absolute, central * (1 - R / 2) * R, other_abs)
+    return max(worst, central, other), where, central, other, absolute
 
 
 def atan2_bound():
@@ -270,11 +276,18 @@ def main():
     pi = dd(pi_lo, pi_hi, 'pi')
 
     be = exp_bound(inv, c_hi, c_lo, l2lo, l2hi)
-    bl, where, bc, bo = ln_bound(lnt, rmaxes)
+    bl, where, bc, bo, bla = ln_bound(lnt, rmaxes)
     ba, ba1, ba0 = atan2_bound()
     for name, b in (('exp', be), ('ln', bl), ('atan2', ba)):
         check(b < Fr(1, 2 ** 67), f'{name}: bound 2^{lg2(b):.3f}')
         check(b + Fr(1, 2 ** 70) / Fr(181, 128) + 16 * U * U < Fr(1, 2 ** 65), f'{name}: past the test')
+    # powr: e^(zh + zl), |zl| <= 2^-42, |z| <= 709, z's own roundings 6 u^2 |z|; ln's error to |w| 2^-74 and
+    # |z| 2^-66 in the margin, its roundings relative u inside each term's slack
+    bp = exp_bound(inv, c_hi, c_lo, l2lo, l2hi, Fr(1, 2 ** 42))
+    check(bp < Fr(1, 2 ** 67), f'powr: exp bound 2^{lg2(bp):.3f}')
+    check(bp + Fr(1, 2 ** 70) / Fr(181, 128) + 6 * U * U * 709 < Fr(1, 2 ** 65), 'powr: past the test')
+    check(bla < Fr(1, 2 ** 74) * (1 - 4 * U), f'ln: absolute bound 2^{lg2(bla):.3f}')
+    check(bl * (1 + Fr(1, 2 ** 40)) < Fr(1, 2 ** 66) * (1 - 4 * U), 'ln: relative bound past 2^-66')
 
     def f(x):
         return f'f64::from_bits(0x{bits(x):016x})'
@@ -322,7 +335,7 @@ def main():
     print(f'RN(128/ln 2) = {inv!r}; LN2_128_HI = {float(c_hi)!r}; max |m INVC - 1| = 2^{float(rmax).hex()}')
     print(f'bounds: exp 2^{lg2(be):.3f}; ln 2^{lg2(bl):.3f} (worst subinterval {where} at e = 0, around 1 '
           f'2^{lg2(bc):.3f}, e != 0 2^{lg2(bo):.3f}); atan2 2^{lg2(ba):.3f} (i >= 1 2^{lg2(ba1):.3f}, '
-          f'i = 0 2^{lg2(ba0):.3f})')
+          f'i = 0 2^{lg2(ba0):.3f}); powr: exp of zh + zl 2^{lg2(bp):.3f}, ln absolute 2^{lg2(bla):.3f}')
     print(f'wrote {out}')
 
 
