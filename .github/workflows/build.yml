@@ -198,9 +198,11 @@ jobs:
           fi
 
       # Release mode: the accuracy tests run tens of thousands of quad-double operations against exact arithmetic.
+      # SSE2 builds pick the backend at run time and inline each lane kernel once per backend: the Windows SSE2 jobs
+      # take about 30 minutes, most of it compiling.
       - name: Run tests
         if: ${{ !matrix.shard && !matrix.msrv && (!matrix.needs-cpu || steps.cpu.outputs.run == 'true') }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: cargo test --release ${{ matrix.cargo-args }}
 
       - name: Install nextest
@@ -213,7 +215,7 @@ jobs:
       # nextest does not run, go with the other tests. The limit is twice the native one.
       - name: Run tests (QEMU)
         if: matrix.shard
-        timeout-minutes: 60
+        timeout-minutes: 90
         env:
           HEAVY: binary(=series) | binary(=inplace)
         run: |
