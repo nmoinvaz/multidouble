@@ -45,6 +45,17 @@ def test_elementwise_within_bounds(ab):
     assert max(abs(q * y - x) / abs(x) for q, x, y in zip(exact(qh, ql), a, b)) / U2 <= 8
 
 
+def test_fast_div_within_its_bound(ab):
+    """fast_div within its 15 u^2 + 56 u^3 of a / b, u = 2^-53, also in the scalar tail; control:
+    its low parts dropped miss the bound"""
+    ah, al, bh, bl = ab
+    want = [x / y for x, y in zip(exact(ah, al), exact(bh, bl))]
+    bound = 15 + 56 * Fraction(1, 2**53)
+    qh, ql = md.fast_div(ah, al, bh, bl)
+    assert worst_rel(qh, ql, want) <= bound
+    assert worst_rel(qh, np.zeros_like(ql), want) > bound
+
+
 def test_control_dropped_low_part_is_caught(ab):
     ah, al, bh, bl = ab
     a, b = exact(ah, al), exact(bh, bl)
@@ -65,7 +76,7 @@ def test_lanes_and_tail_agree_bitwise(ab):
     ah, al, bh, bl = (x[:8] for x in ab)
     # 11 elements: the first 8 in one vector, then elements 0..2 again in the scalar tail
     rep = lambda x: np.concatenate([x, x[:3]])  # noqa: E731
-    for f in (md.add, md.sub, md.mul, md.div):
+    for f in (md.add, md.sub, md.mul, md.div, md.fast_div):
         h, l = f(rep(ah), rep(al), rep(bh), rep(bl))
         assert np.array_equal(h[8:], h[:3]) and np.array_equal(l[8:], l[:3])
 
@@ -920,7 +931,7 @@ def conversion_cases():
     Q = [Sh, Sl, Sl * 2.0**-53 * rng.uniform(-1, 1, (6, 6)), Sl * 2.0**-106 * rng.uniform(-1, 1, (6, 6))]
     two = (ah, al, bh, bl)
     return {
-        "add": two, "sub": two, "mul": two, "div": two, "dd_op": (1,) + two, "dd_dot": two,
+        "add": two, "sub": two, "mul": two, "div": two, "fast_div": two, "dd_op": (1,) + two, "dd_dot": two,
         "dd_matvec": (Ah, Al, bh[:7], bl[:7]), "dd_solve": (Sh, Sl, bh[:6], bl[:6], 10, "none"),
         "qd_add_dd": (*z, bh, bl), "qd_axpy": (0.37, *z, *y), "dd_horner": (Ch, Cl, 0.4341),
         "od_add_dd": (*oz, bh, bl), "od_axpy": (0.37, *oz, *oy),

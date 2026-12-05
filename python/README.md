@@ -18,6 +18,9 @@ print(md.isa())                           # the SIMD backend in use, detected at
 - `add`, `sub`, `mul`, `div(ah, al, bh, bl)`: elementwise, any length, 8 lanes at a time on the best SIMD backend the
   CPU has (AVX-512, AVX2, SSE2, NEON or plain), bitwise the same results on every backend; `dd_op(op, ...)` with op 0
   add, 1 mul, 2 div, 3 sub.
+- `fast_div(ah, al, bh, bl)`: elementwise division by two quotients where `div` takes three, in about a quarter of
+  the time. Within 15 2^-106 + 56 2^-159 relative for normalized pairs (|lo| at most half an ulp of hi, as every
+  result here is), a finite nonzero divisor and no underflow or overflow.
 - `dd_dot(xh, xl, yh, yl)`: a dot product in double-double, 8 lanes at a time and then the lane sums, to about
   (min(n, 512) / 8 + 3 n / 512 + 12) 2^-106 of sum |x_i y_i|, barring underflow and overflow; returns (hi, lo) as
   floats.
