@@ -86,8 +86,10 @@ pub mod mutate {
     /// the lanes only: the lanes with a NaN part left as the lanes' arithmetic gives them, their NaNs' signs flipped,
     /// as another order of the operands can give them
     pub const LANE_NAN: u32 = 10;
+    /// the f64 functions' fast paths (`exp`, `ln`, `atan2`) without their rounding test: RN of the approximation
+    pub const FAST_UNTESTED: u32 = 11;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 11] = [
+    pub const NAMES: [&str; 12] = [
         "none",
         "exp: ln 2's tail cut to one part",
         "exp: Taylor polynomial at half its degree",
@@ -99,6 +101,7 @@ pub mod mutate {
         "lanes: lane 0's powers of two in ln's f t",
         "lanes: lane 0's powers of two in ln's series",
         "lanes: NaN lanes from the lanes' arithmetic, NaN signs flipped",
+        "f64 fast paths: the rounding test skipped",
     ];
 
     #[cfg(feature = "mutate")]
@@ -1089,7 +1092,13 @@ fn ln_f64_lanes<S: Simd>(h: V8<S>) -> V8<S> {
 /// part (its bound's 2 2^-1074, up to 0.75 ulp), so e^x is instead e^(x + 256 ln 2) in double-double, above 2^-820
 /// with both parts normal, times 2^-256 with one rounding to the grid of 2^-1074: the result is correctly rounded
 /// unless e^x 2^1074 lies within 2^-42 of a half-integer, the error of the argument's double-double sum.
+/// `crate::fastpath`'s `exp` gives it where it can.
 pub(crate) fn exp_f64(x: f64) -> f64 {
+    crate::fastpath::exp(x).unwrap_or_else(|| exp_f64_dd(x))
+}
+
+/// `exp_f64` without its fast path
+fn exp_f64_dd(x: f64) -> f64 {
     // a NaN takes DD::exp too
     if x >= -708.0 || x.is_nan() {
         return DD::from_f64(x).exp().hi;
@@ -1120,6 +1129,18 @@ pub(crate) fn exp_f64(x: f64) -> f64 {
         n
     };
     f64::from_bits(n as u64)
+}
+
+/// ln x of an f64 as `DD::ln` rounded once to f64, the same bits on every platform, which the platform's libm `ln`
+/// does not give: within 1/2 ulp + 15.351 u^2 |ln x| + 2^-1071 of ln x; NaN for a negative x, -inf for zero.
+/// `crate::fastpath`'s `ln` gives it where it can.
+pub(crate) fn ln_of_f64(x: f64) -> f64 {
+    crate::fastpath::ln(x).unwrap_or_else(|| ln_of_f64_dd(x))
+}
+
+/// `ln_of_f64` without its fast path
+fn ln_of_f64_dd(x: f64) -> f64 {
+    DD::from_f64(x).ln().hi
 }
 
 /// log2 x of a positive f64 as `DD::ln` over the double-double ln 2 (`LN2_DD`), rounded once to f64: before that

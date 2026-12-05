@@ -261,7 +261,7 @@ impl Real for f64 {
     }
     /// within 1/2 ulp + 15.351 u^2 |ln x| + 2^-1071 (`DD::ln`'s bound and the one rounding)
     fn ln(self) -> f64 {
-        DD::from_f64(self).ln().hi
+        crate::explog::ln_of_f64(self)
     }
     fn recip_int(k: u64) -> f64 {
         recip_parts(k)[0]
@@ -497,6 +497,9 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 /// ```
 pub fn atan2(y: f64, x: f64) -> f64 {
     use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    if let Some(v) = crate::fastpath::atan2(y, x) {
+        return v;
+    }
     if x.is_nan() || y.is_nan() {
         return f64::NAN;
     }
