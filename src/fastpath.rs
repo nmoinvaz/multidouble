@@ -1,14 +1,14 @@
-//! Fast paths of the f64 functions that round a double-double value once (`exp`, `ln`, `atan2`): an approximation
-//! h + l of the function in f64 operations, within a relative error bounded below, that settles the rounding of the
-//! double-double value wherever it can, and gives way to the double-double function elsewhere. The result is the
-//! double-double function's bits at every input, on every platform, at a small part of its cost.
+//! Fast paths of the f64 functions that round a double-double value once (`exp`, `ln`, `powr`, `atan2`): an
+//! approximation h + l of the function in f64 operations, within a relative error bounded below, that settles the
+//! rounding of the double-double value wherever it can, and gives way to the double-double function elsewhere. The
+//! result is the double-double function's bits at every input, on every platform, at a small part of its cost.
 //!
 //! The test (A. Ziv, ACM TOMS 17(3), 1991): with E at least the approximation's error plus the double-double's own,
 //! RN(h + (l - E)) = RN(h + (l + E)) makes RN constant on [h + l - E, h + l + E], as RN is monotone. That interval
 //! holds the exact value and the double-double value, whose high part, normalized, is its RN; so that high part is
 //! RN(h + l). Here E = 2^-65 |h|, which covers each approximation's bound (below 2^-67.49), the double-double's (at
-//! most 16 u^2 relative, u = 2^-53) and the roundings of l -+ E (below 2^-70.9 |h|). The approximations decide all
-//! but about one input in 2^11.
+//! most 16 u^2 relative, u = 2^-53) and the roundings of l -+ E (below 2^-70.9 |h|); `powr` adds terms for its
+//! logarithm's error and the double-double power's. The approximations decide all but about one input in 2^11.
 //!
 //! The tables are `tables`, from `scripts/fastpath_tables.py`, which also sums each bound's terms in exact rationals;
 //! their double-doubles are within 2^-106 relative.
@@ -27,8 +27,14 @@ const EPS: f64 = f64::from_bits((1023 - 65) << 52);
 /// RN(h + l) where every value within E = 2^-65 |h| of h + l rounds the same, else None
 #[inline(always)]
 fn decided(h: f64, l: f64) -> Option<f64> {
+    decided_by(h, l, EPS)
+}
+
+/// RN(h + l) where every value within E = m |h| of h + l rounds the same, else None
+#[inline(always)]
+fn decided_by(h: f64, l: f64, m: f64) -> Option<f64> {
     // a negative e swaps the two ends, which the comparison does not mind
-    let e = h * EPS;
+    let e = h * m;
     if h + (l - e) == h + (l + e) || mutate::on(mutate::FAST_UNTESTED) {
         Some(h + l)
     } else {
@@ -127,7 +133,7 @@ fn prod2<L: Lane>(a: L, b: L) -> (L, L) {
 
 /// the lanes' results y where ok has their bit, `slow` of x elsewhere
 #[inline(always)]
-fn finish<S: Simd>(x: V8<S>, y: V8<S>, ok: u8, slow: fn(f64) -> f64) -> V8<S> {
+fn finish<S: Simd>(x: V8<S>, y: V8<S>, ok: u8, slow: impl Fn(f64) -> f64) -> V8<S> {
     if ok == 0xff {
         return y;
     }
@@ -140,10 +146,10 @@ fn finish<S: Simd>(x: V8<S>, y: V8<S>, ok: u8, slow: fn(f64) -> f64) -> V8<S> {
     V8::from_array(ya)
 }
 
-/// the lanes of `ok` that the test decides, every lane of it under `FAST_UNTESTED`
+/// the lanes of `ok` that the test decides with margin m |h|, every lane of it under `FAST_UNTESTED`
 #[inline(always)]
-fn decided_lanes<S: Simd>(h: V8<S>, l: V8<S>, ok: u8) -> u8 {
-    let e = h.mul(V8::splat(EPS));
+fn decided_lanes<S: Simd>(h: V8<S>, l: V8<S>, m: V8<S>, ok: u8) -> u8 {
+    let e = h.mul(m);
     if mutate::on(mutate::FAST_UNTESTED) {
         ok
     } else {
@@ -175,7 +181,7 @@ pub(crate) fn exp(x: f64) -> Option<f64> {
     if !(-680.0..=709.0).contains(&x) {
         return None;
     }
-    let (h, l, kd) = exp_approx(x);
+    let (h, l, kd) = exp_approx(x, None);
     decided(h, l).map(|y| y * two((kd as i64) >> 7))
 }
 
@@ -191,17 +197,22 @@ pub(crate) fn exp_lanes<S: Simd>(x: V8<S>, slow: fn(f64) -> f64) -> V8<S> {
     } else {
         lo.and(hi).sel(x, V8::zero())
     };
-    let (h, l, kd) = exp_approx(xs);
+    let (h, l, kd) = exp_approx(xs, None);
     let y = h.add(l).mul(kd.map(|k| two((k as i64) >> 7)));
-    finish(x, y, decided_lanes(h, l, inside), slow)
+    finish(x, y, decided_lanes(h, l, V8::splat(EPS), inside), slow)
 }
 
-/// (h, l, k) with h + l within 2^-67.79 of e^x 2^-e, e = floor(k / 128) (`exp`'s derivation), for -680 <= x <= 709
+/// (h, l, k) with h + l within 2^-67.79 of e^(x + xl) 2^-e, e = floor(k / 128) (`exp`'s derivation; xl, |xl| <=
+/// 2^-42, joins the reduction's second term in its one rounding), for -680 <= x <= 709
 #[inline(always)]
-fn exp_approx<L: Lane>(x: L) -> (L, L, L) {
+fn exp_approx<L: Lane>(x: L, xl: Option<L>) -> (L, L, L) {
     const SHIFT: f64 = 6755399441055744.0; // 1.5 2^52: adding it rounds to an integer, ties to even
     let kd = x.mul(L::splat(INV_LN2_128)).add(L::splat(SHIFT)).sub(L::splat(SHIFT));
-    let (rh, rl) = sum2(x.sub(kd.mul(L::splat(LN2_128_HI))), kd.mul(L::splat(-LN2_128_LO)));
+    let b = match xl {
+        Some(xl) => kd.fma(L::splat(-LN2_128_LO), xl),
+        None => kd.mul(L::splat(-LN2_128_LO)),
+    };
+    let (rh, rl) = sum2(x.sub(kd.mul(L::splat(LN2_128_HI))), b);
     let th = kd.map(|k| EXP2[(k as i64 & 127) as usize][0]);
     let tl = kd.map(|k| EXP2[(k as i64 & 127) as usize][1]);
     let q = rh.fma(L::splat(1.0 / 720.0), L::splat(1.0 / 120.0));
@@ -257,7 +268,7 @@ pub(crate) fn ln_lanes<S: Simd>(x: V8<S>, slow: fn(f64) -> f64) -> V8<S> {
         V8::from_array(std::array::from_fn(|j| if inside >> j & 1 == 1 { xa[j] } else { 1.0 }))
     };
     let (h, l) = ln_approx(xs);
-    finish(x, h.add(l), decided_lanes(h, l, inside), slow)
+    finish(x, h.add(l), decided_lanes(h, l, V8::splat(EPS), inside), slow)
 }
 
 /// (h, l) with h + l within 2^-67.51 |ln x| of ln x (`ln`'s derivation), for a positive normal finite x
@@ -286,6 +297,97 @@ fn ln_approx<L: Lane>(x: L) -> (L, L) {
     let t = L::splat(-0.5).fma(sl, rl1).add(lcl);
     let t = e.fma(L::splat(LN2_LO), t).add(al.add(bl).add(ch));
     (h, t.add(t3))
+}
+
+/// `powr`'s margin per unit of |p/q|: ln's absolute error, within 2^-75.48 (`scripts/fastpath_tables.py`)
+const POWR_LN_ABS: f64 = f64::from_bits((1023 - 74) << 52);
+/// `powr`'s margin per unit of |z|: ln's relative error, within 2^-67.51
+const POWR_LN_REL: f64 = f64::from_bits((1023 - 66) << 52);
+/// `powr`'s margin per unit of |p| + 16: the double-double power's own error, measured within 0.73 (|p| + 16) u^2
+/// against the quad-double power, 44 times below the margin
+const POWR_DD: f64 = f64::from_bits((1023 - 101) << 52);
+
+/// `DD::powr(x, p, q).hi` for a positive normal finite x, p != 0 and q >= 1, where -670 <= z <= 709 below; None for
+/// other arguments and where the approximation does not decide. Where it decides, the result is also RN(x^(p/q)).
+///
+/// x^(p/q) = e^z, z = w ln x, w = p/q. ln x = lh + ll from `ln`'s approximation, renormalized (exactly, as |ll| <
+/// |lh|), within 2^-75.48 absolutely and 2^-67.51 |ln x| relatively. w = wh + wl with wl the exact remainder p - q wh
+/// over q, rounded, and z = zh + zl the double-word product, within 6 u^2 |z| of w (lh + ll), |zl| <= 2^-42. So z errs
+/// by at most |w| min(2^-75.48, 2^-67.51 |ln x|) + 2^-93, which is e^z's relative error, and `exp`'s approximation of
+/// e^(zh + zl) adds 2^-67.79. The test's margin is 2^-65 |h| (`exp`'s, which also covers 2^-93) + min(|w| 2^-74, |zh|
+/// 2^-66) |h| + (|p| + 16) 2^-101 |h|, the last term for the double-double power's own error, which grows with its
+/// squarings; the margin's own roundings, relative u, fall within each term's slack. The double-double power's high
+/// part is RN of its value: its last step scales a normalized double-double by a power of two, exactly for z >= -670,
+/// as x^(p/q) >= 2^-966 keeps the low part normal.
+#[inline]
+pub(crate) fn powr(x: f64, p: i32, q: u32) -> Option<f64> {
+    if p == 0 || q == 0 || !ln_takes(x) {
+        return None;
+    }
+    let (zh, zl) = powr_arg(x, p, q);
+    if !(-670.0..=709.0).contains(&zh) {
+        return None;
+    }
+    let (h, l, kd) = exp_approx(zh, Some(zl));
+    let (a, b) = powr_terms(p, q);
+    decided_by(h, l, powr_margin(zh, a, b)).map(|y| y * two((kd as i64) >> 7))
+}
+
+/// `powr` on every lane, `slow` for a lane it leaves undecided or does not take; p != 0, q >= 1
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub(crate) fn powr_lanes<S: Simd>(x: V8<S>, p: i32, q: u32, slow: impl Fn(f64) -> f64) -> V8<S> {
+    let takes = x.map(|v| if ln_takes(v) { 1.0 } else { 0.0 }).eq(V8::splat(1.0));
+    // the lanes outside run 1^(p/q)
+    let xs = if takes.bits() == 0xff {
+        x
+    } else {
+        takes.sel(x, V8::splat(1.0))
+    };
+    let (zh, zl) = powr_arg(xs, p, q);
+    let (lo, hi) = (zh.ge(V8::splat(-670.0)), V8::splat(709.0).ge(zh));
+    let inside = takes.bits() & lo.bits() & hi.bits();
+    // the lanes outside run e^0
+    let (zh, zl) = if inside == 0xff {
+        (zh, zl)
+    } else {
+        let m = lo.and(hi);
+        (m.sel(zh, V8::zero()), m.sel(zl, V8::zero()))
+    };
+    let (h, l, kd) = exp_approx(zh, Some(zl));
+    let (a, b) = powr_terms(p, q);
+    let y = h.add(l).mul(kd.map(|k| two((k as i64) >> 7)));
+    finish(
+        x,
+        y,
+        decided_lanes(h, l, zh.map(|z| powr_margin(z, a, b)), inside),
+        slow,
+    )
+}
+
+/// z = (p/q) ln x as zh + zl (`powr`'s derivation)
+#[inline(always)]
+fn powr_arg<L: Lane>(x: L, p: i32, q: u32) -> (L, L) {
+    let (lh, ll) = ln_approx(x);
+    let (lh, ll) = fast2(lh, ll);
+    let (pf, qf) = (p as f64, q as f64);
+    let wh = pf / qf;
+    let wl = (-wh).mul_add(qf, pf) / qf;
+    let (zh, zl) = prod2(L::splat(wh), lh);
+    (zh, L::splat(wh).fma(ll, L::splat(wl).fma(lh, zl)))
+}
+
+/// `powr`'s margin terms that do not depend on z: 2^-65 + (|p| + 16) 2^-101, and |p/q| 2^-74
+#[inline(always)]
+fn powr_terms(p: i32, q: u32) -> (f64, f64) {
+    let a = EPS + (p.unsigned_abs() as f64 + 16.0) * POWR_DD;
+    (a, (p as f64 / q as f64).abs() * POWR_LN_ABS)
+}
+
+/// `powr`'s margin relative to |h| at z = zh
+#[inline(always)]
+fn powr_margin(zh: f64, a: f64, b: f64) -> f64 {
+    a + b.min(zh.abs() * POWR_LN_REL)
 }
 
 /// `real::atan2(y, x)`, `atan2_dd(y, x).hi`, for |x| and |y| in [2^-450, 2^451), where it is RN(atan2(y, x))
@@ -352,6 +454,7 @@ fn atan2_approx(y: f64, x: f64) -> Option<(f64, f64)> {
 mod tests {
     use super::*;
     use crate::dd::DD;
+    use crate::qd::QD;
     use crate::real::atan2_dd;
 
     struct Rng(u64);
@@ -379,7 +482,7 @@ mod tests {
 
     /// inputs whose function lies within the approximation's own error of a midpoint, so that the approximation
     /// rounds them differently from the double-double function; found by a search of 2^23 (exp) and 2^28 (ln,
-    /// atan2) random inputs
+    /// atan2, powr) random inputs
     const EXP_HARD: [u64; 6] = [
         0x40628d2fc02811ac,
         0x40805f7b9358cc7c,
@@ -409,12 +512,91 @@ mod tests {
         (0x3f71b2a01c101308, 0x3ff51ed852445644),
     ];
 
+    const POWR_HARD: [(u64, i32, u32); 8] = [
+        (0x0654626460e4f056, 1, 3),
+        (0x2bb0144da83de8fc, 2, 3),
+        (0x4c451d7c42539e04, -1, 3),
+        (0x3bfe6da7f9e6d243, 5, 7),
+        (0x343a6a5ba1b2f4d7, 3, 2),
+        (0x393be1533c10e7ca, -1, 2),
+        (0x47b73e6c5f5174c2, 7, 1),
+        (0x7e6cd31495dea50d, -2, 5),
+    ];
+    /// powr's (p, q): roots and powers of both signs, unreduced pairs, and large |p/q|
+    const POWR_PQ: [(i32, u32); 16] = [
+        (1, 3),
+        (2, 3),
+        (-1, 3),
+        (5, 7),
+        (3, 2),
+        (-3, 2),
+        (1, 2),
+        (-1, 2),
+        (7, 1),
+        (-7, 1),
+        (2, 1),
+        (-2, 5),
+        (4, 6),
+        (31, 1),
+        (-1001, 7),
+        (100_000, 3),
+    ];
+
     fn hard<const N: usize>(b: [u64; N]) -> Vec<f64> {
         b.map(f64::from_bits).to_vec()
     }
 
     fn atan2_hard() -> Vec<(f64, f64)> {
         ATAN2_HARD.map(|(y, x)| (f64::from_bits(y), f64::from_bits(x))).to_vec()
+    }
+
+    fn powr_hard() -> Vec<(f64, i32, u32)> {
+        POWR_HARD.map(|(x, p, q)| (f64::from_bits(x), p, q)).to_vec()
+    }
+
+    /// powr's inputs, for each (p, q) of `POWR_PQ` and for p = 0, the extreme p and q = 1000: x = e^(z q/p) for z
+    /// uniform over the fast path's range and past its ends (|z| <= 700 |p/q| below that, so that x is finite), x near
+    /// 1, random bits over the normal range, exact powers, the hard cases, and zero, subnormal, negative and special
+    /// values
+    fn powr_inputs() -> Vec<(f64, i32, u32)> {
+        let mut r = Rng(0x94d049bb133111eb);
+        let mut v = powr_hard();
+        let sp = [
+            0.0,
+            -0.0,
+            1e-310,
+            -1.0,
+            f64::INFINITY,
+            f64::NAN,
+            f64::MIN_POSITIVE,
+            f64::MAX,
+            1.0,
+            2.0,
+            0.5,
+            4.0,
+            8.0,
+            9.0,
+            27.0,
+            1.0 + f64::EPSILON,
+        ];
+        let extra = [(0, 1), (0, 3), (i32::MAX, 1), (i32::MIN, 3), (1, 1000), (-3, 1000)];
+        for (p, q) in POWR_PQ.into_iter().chain(extra) {
+            v.extend(sp.iter().map(|&x| (x, p, q)));
+            let w = p as f64 / q as f64;
+            for _ in 0..8000 {
+                if w != 0.0 {
+                    let (lo, hi) = (700f64.min(700.0 * w.abs()), 720f64.min(700.0 * w.abs()));
+                    v.push((crate::explog::exp_f64((-lo + (hi + lo) * r.u()) / w), p, q));
+                }
+                v.push((1.0 + r.log(-52.0, -1.0), p, q));
+                v.push((
+                    f64::from_bits(0x0010_0000_0000_0000 + r.next() % 0x7fe0_0000_0000_0000),
+                    p,
+                    q,
+                ));
+            }
+        }
+        v
     }
 
     /// exp's inputs: uniform over the fast path's range and past its ends, log-uniform near 0, next to the ends of the
@@ -535,6 +717,14 @@ mod tests {
         atan2_dd(y, x).hi
     }
 
+    fn fast_powr((x, p, q): (f64, i32, u32)) -> Option<f64> {
+        powr(x, p, q)
+    }
+
+    fn dd_powr((x, p, q): (f64, i32, u32)) -> f64 {
+        DD::from_f64(x).powr(p, q).hi
+    }
+
     /// Every result of the fast paths is the double-double function's high part, and they leave the hard cases
     /// undecided
     #[test]
@@ -572,6 +762,17 @@ mod tests {
             ATAN2_HARD.len(),
             "atan2 decided a hard case"
         );
+        let (_, bad) = compare(&powr_inputs(), fast_powr, dd_powr);
+        assert!(
+            bad.is_empty(),
+            "powr differs from DD::powr at {:?}",
+            &bad[..bad.len().min(10)]
+        );
+        assert_eq!(
+            compare(&powr_hard(), fast_powr, dd_powr).0,
+            POWR_HARD.len(),
+            "powr decided a hard case"
+        );
     }
 
     /// The fast paths decide all but 2^-9 of uniformly random inputs in their ranges (the structured inputs above,
@@ -588,12 +789,23 @@ mod tests {
         let a = (0..n)
             .filter(|_| atan2(r.log(-60.0, 60.0), r.log(-60.0, 60.0)).is_none())
             .count();
-        eprintln!("undecided of {n}: exp {e}, ln near 1 {l}, ln {l2}, atan2 {a}");
-        assert!(e.max(l).max(l2).max(a) < n >> 9);
+        // powr: |p/q| <= 7, so that ln's error, |p/q| 2^-74 in the margin, stays below the test's 2^-65
+        let pq = [(1, 3), (2, 3), (-1, 2), (5, 7), (3, 2), (7, 1), (-2, 5)];
+        let pw = (0..n)
+            .filter(|&i| {
+                let (p, q) = pq[i % pq.len()];
+                let w = p as f64 / q as f64;
+                let (lo, hi) = (670f64.min(700.0 * w.abs()), 709f64.min(700.0 * w.abs()));
+                let x = crate::explog::exp_f64((-lo + (hi + lo) * r.u()) / w);
+                powr(x, p, q).is_none()
+            })
+            .count();
+        eprintln!("undecided of {n}: exp {e}, ln near 1 {l}, ln {l2}, atan2 {a}, powr {pw}");
+        assert!(e.max(l).max(l2).max(a).max(pw) < n >> 9);
     }
 
-    /// `V8::exp` and `V8::ln` give each lane the scalar's bits, among them lanes left undecided (the hard cases) and
-    /// lanes outside the fast paths' ranges, on every backend the build has
+    /// `V8::exp`, `V8::ln` and `V8::powr` give each lane the scalar's bits, among them lanes left undecided (the hard
+    /// cases) and lanes outside the fast paths' ranges, on every backend the build has
     #[test]
     fn lanes_are_the_scalar() {
         fn check<S: Simd>(xs: &[f64], lanes: fn(V8<S>) -> V8<S>, scalar: fn(f64) -> f64, what: &str) {
@@ -617,6 +829,26 @@ mod tests {
             let mut l = ln_inputs();
             l.splice(5..5, hard(LN_HARD));
             check::<S>(&l, V8::ln, crate::explog::ln_of_f64, "ln");
+            let (v, h) = (powr_inputs(), powr_hard());
+            for (p, q) in POWR_PQ.into_iter().chain([(0, 1), (i32::MIN, 3), (1, 1000)]) {
+                let mut xs: Vec<f64> = v.iter().filter(|t| (t.1, t.2) == (p, q)).map(|t| t.0).collect();
+                // a hard case in each vector's lanes for its (p, q), at a lane each
+                for (j, t) in h.iter().enumerate().filter(|(_, t)| (t.1, t.2) == (p, q)) {
+                    xs.splice(8 * j + j % 8..8 * j + j % 8, [t.0]);
+                }
+                for c in xs.as_chunks::<8>().0 {
+                    let got = V8::<S>::from_array(*c).powr(p, q).to_array();
+                    for j in 0..8 {
+                        assert_eq!(
+                            got[j].to_bits(),
+                            dd_powr((c[j], p, q)).to_bits(),
+                            "powr {} at {:e}^({p}/{q})",
+                            S::NAME,
+                            c[j]
+                        );
+                    }
+                }
+            }
         }
         all::<crate::simd::Native>();
         all::<crate::simd::backend::Portable>();
@@ -637,30 +869,35 @@ mod tests {
             Worst(0.0, f64::INFINITY, 0)
         }
         fn add(&mut self, h: f64, l: f64, want: DD) {
-            self.0 = self.0.max(rel(h, l, want));
+            self.add_in(h, l, want, 1.0);
+        }
+        /// in units of b 2^-67
+        fn add_in(&mut self, h: f64, l: f64, want: DD, b: f64) {
+            self.0 = self.0.max(rel(h, l, want) / b);
             if l.abs() > h.abs() * 2f64.powi(-60) {
-                self.1 = self.1.min(rel(h, 0.0, want));
+                self.1 = self.1.min(rel(h, 0.0, want) / b);
                 self.2 += 1;
             }
         }
         fn check(&self, bound: f64, what: &str) {
             eprintln!(
-                "{what}: worst {:.4} 2^-67, control {:.3e} of {}",
+                "{what}: worst {:.4} of {bound:.4}, control {:.3e} of {}",
                 self.0, self.1, self.2
             );
-            assert!(self.0 <= bound, "{what}: {} 2^-67", self.0);
+            assert!(self.0 <= bound, "{what}: {} past {bound}", self.0);
             assert!(self.2 > 0 && self.1 > bound, "{what} control: {} of {}", self.1, self.2);
         }
     }
 
     /// The approximations lie within their bounds of the double-double functions (themselves within 16 u^2): exp
-    /// within 2^-67.79, ln within 2^-67.51, atan2 within 2^-67.49. Control: h alone is outside each.
+    /// within 2^-67.79, ln within 2^-67.51, atan2 within 2^-67.49, and powr's within its own (`powr`'s derivation).
+    /// Control: h alone is outside each.
     #[test]
     fn approximations_are_within_their_bounds() {
         let (mut we, mut wl, mut wa) = (Worst::new(), Worst::new(), Worst::new());
         for x in exp_inputs() {
             if (-680.0..=709.0).contains(&x) {
-                let (h, l, kd) = exp_approx(x);
+                let (h, l, kd) = exp_approx(x, None);
                 let s = 2f64.powi(-((kd as i64) >> 7) as i32);
                 let want = DD::from_f64(x).exp();
                 let want = DD {
@@ -673,6 +910,8 @@ mod tests {
         for x in ln_inputs() {
             if ln_takes(x) && x != 1.0 {
                 let (h, l) = ln_approx(x);
+                // `powr` renormalizes h + l with a fast two-sum, exact for |l| <= |h|
+                assert!(l.abs() <= h.abs(), "ln's low part passes its high part at {x:e}");
                 wl.add(h, l, DD::from_f64(x).ln());
             }
         }
@@ -682,9 +921,32 @@ mod tests {
                 wa.add(h, l, if y < 0.0 { -want } else { want });
             }
         }
+        // powr, against the quad-double power: e^(zh + zl)'s 2^-67.79 + z's error, |p/q| min(2^-75.48, 2^-67.51 |ln x|)
+        // + 2^-93, in units of that bound
+        let mut wp = Worst::new();
+        for (x, p, q) in powr_inputs() {
+            if p == 0 || !ln_takes(x) {
+                continue;
+            }
+            let (zh, zl) = powr_arg(x, p, q);
+            if !(-670.0..=709.0).contains(&zh) {
+                continue;
+            }
+            let (h, l, kd) = exp_approx(zh, Some(zl));
+            let s = two((kd as i64) >> 7);
+            let want = QD::from_f64(x).powr(p, q);
+            let want = DD {
+                hi: want.x[0],
+                lo: want.x[1],
+            };
+            let w = (p as f64 / q as f64).abs();
+            let b = 2f64.powf(-0.79) + (w * 2f64.powf(-8.48)).min(zh.abs() * 2f64.powf(-0.51)) + 2f64.powi(-26);
+            wp.add_in(h * s, l * s, want, b);
+        }
         we.check(2f64.powf(-0.79), "exp");
         wl.check(2f64.powf(-0.51), "ln");
         wa.check(2f64.powf(-0.49), "atan2");
+        wp.check(1.0, "powr, in units of its bound");
     }
 
     /// Control (feature `mutate`): without the rounding test, the hard cases differ from the double-double functions
@@ -695,7 +957,11 @@ mod tests {
         let e = compare(&hard(EXP_HARD), exp, dd_exp).1.len();
         let l = compare(&hard(LN_HARD), ln, dd_ln).1.len();
         let a = compare(&atan2_hard(), fast_atan2, dd_atan2).1.len();
+        let p = compare(&powr_hard(), fast_powr, dd_powr).1.len();
         mutate::set(0);
-        assert_eq!((e, l, a), (EXP_HARD.len(), LN_HARD.len(), ATAN2_HARD.len()));
+        assert_eq!(
+            (e, l, a, p),
+            (EXP_HARD.len(), LN_HARD.len(), ATAN2_HARD.len(), POWR_HARD.len())
+        );
     }
 }
