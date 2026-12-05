@@ -19,7 +19,8 @@ print(md.isa())                           # the SIMD backend in use, detected at
   CPU has (AVX-512, AVX2, SSE2, NEON or plain), bitwise the same results on every backend; `dd_op(op, ...)` with op 0
   add, 1 mul, 2 div, 3 sub.
 - `dd_dot(xh, xl, yh, yl)`: a dot product in double-double, 8 lanes at a time and then the lane sums, to about
-  (n / 8 + 12) 2^-106 of sum |x_i y_i|; returns (hi, lo) as floats.
+  (min(n, 512) / 8 + 3 n / 512 + 12) 2^-106 of sum |x_i y_i|, barring underflow and overflow; returns (hi, lo) as
+  floats.
 - `dd_matvec(Ah, Al, vh, vl)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row of the result
   a `dd_dot`.
 - `dd_matmul(Ah, Al, Bh, Bl)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays, each entry a

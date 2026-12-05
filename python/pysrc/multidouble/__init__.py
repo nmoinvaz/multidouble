@@ -5,8 +5,8 @@ A double-double array is a pair of float64 arrays (hi, lo) with value hi + lo el
 Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``isa()``):
 
 - ``add``, ``sub``, ``mul``, ``div``: elementwise operations; ``dd_op(op, ...)`` with op 0 add, 1 mul, 2 div, 3 sub;
-- ``dd_dot``: a dot product in double-double (8 lanes at a time, then the lane sums), to about (n / 8 + 12) 2^-106 of
-  sum |x_i y_i|;
+- ``dd_dot``: a dot product in double-double (8 lanes at a time, then the lane sums), to about (min(n, 512) / 8 +
+  3 n / 512 + 12) 2^-106 of sum |x_i y_i|, barring underflow and overflow;
 - ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry a ``dd_dot``;
 - ``dd_horner``: sum_k c_k a^k by Horner's rule in double-double at a float a, each step ``dd_add(c_k, dd_scale(p,
   a))`` bit for bit;
@@ -127,9 +127,10 @@ def dd_matvec(ah, al, vh, vl):
 
 
 def dd_matmul(ah, al, bh, bl):
-    """A B in double-double: A as (n, m) hi and lo arrays and B as (m, k) ones, each entry the dot product of dd_dot of
-    a row of A and a column of B, so column j is bitwise dd_matvec(A, B[:, j]), within about (m / 8 + 12) 2^-106 of
-    sum_l |a_il b_lj|. Returns the (hi, lo) arrays of A B, (n, k)."""
+    """A B in double-double: A as (n, m) hi and lo arrays and B as (m, k) ones, each entry the dot
+    product of dd_dot of a row of A and a column of B, so column j is bitwise dd_matvec(A, B[:, j]),
+    within about (min(m, 512) / 8 + 3 m / 512 + 12) 2^-106 of sum_l |a_il b_lj|, barring underflow
+    and overflow. Returns the (hi, lo) arrays of A B, (n, k)."""
     return _md.dd_matmul(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
 
 
@@ -650,8 +651,9 @@ __all__ += ["qd_from_mp", "od_from_mp", "parts_from_mp", "mp_from_parts"]
 
 
 def dd_dot(xh, xl, yh, yl):
-    """sum_i (xh + xl)_i (yh + yl)_i in double-double, as (hi, lo) floats: the Rust dot product (8 lanes at a time on
-    the best SIMD backend, bitwise the same on every backend), to about (n / 8 + 12) 2^-106 of sum |x_i y_i|. Any
+    """sum_i (xh + xl)_i (yh + yl)_i in double-double, as (hi, lo) floats: the Rust dot product (8
+    lanes at a time on the best SIMD backend, bitwise the same on every backend), to about
+    (min(n, 512) / 8 + 3 n / 512 + 12) 2^-106 of sum |x_i y_i|, barring underflow and overflow. Any
     sequences of numbers of one length."""
     return _md.dd_dot(_f64(xh, "xh"), _f64(xl, "xl"), _f64(yh, "yh"), _f64(yl, "yl"))
 
