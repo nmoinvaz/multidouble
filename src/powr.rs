@@ -21,7 +21,8 @@
 //! and `ln`). A lane whose value is special, or whose result has a NaN part (whose sign and payload follow the order
 //! of the operands, which the compiler may change), takes the scalar's result. `V8::powr` rounds the double-double
 //! power of each f64 lane to f64, and `powr::<f64>` rounds that of its argument (apart from x^(1/2), which is f64's
-//! sqrt), so that neither depends on the platform's libm.
+//! sqrt), so that neither depends on the platform's libm; `crate::fastpath`'s approximation decides that rounding for
+//! nearly every argument, and the others take the double-double power.
 use crate::dd::DD;
 use crate::dv::DV;
 use crate::od::OD;
@@ -140,7 +141,8 @@ pub fn powr<R: Real>(x: R, p: i32, q: u32) -> R {
     // a midpoint
     let g = gcd(p.unsigned_abs(), q);
     if R::PARTS == 1 && !(p > 0 && p.unsigned_abs() == g && q == 2 * g) {
-        return R::from_f64(powr(DD::from_f64(x.to_f64()), p, q).hi);
+        let x = x.to_f64();
+        return R::from_f64(crate::fastpath::powr(x, p, q).unwrap_or_else(|| powr(DD::from_f64(x), p, q).hi));
     }
     if p == 0 {
         return R::ONE;
@@ -485,14 +487,23 @@ impl<S: Simd> OV<S> {
 }
 
 impl<S: Simd> V8<S> {
-    /// x^(p/q) on every lane: `DD::powr` of the lane rounded to f64, from `DV::powr`
+    /// x^(p/q) on every lane: `DD::powr` of the lane rounded to f64. The lanes run `crate::fastpath`'s approximation
+    /// together, with the scalar's steps, and a lane it does not decide takes `DD::powr`; p = 0 and q = 0 take
+    /// `DV::powr`.
+    #[inline]
     pub fn powr(self, p: i32, q: u32) -> Self {
-        DV {
-            hi: self,
-            lo: V8::zero(),
+        if p == 0 || q == 0 {
+            return DV {
+                hi: self,
+                lo: V8::zero(),
+            }
+            .powr(p, q)
+            .hi;
         }
-        .powr(p, q)
-        .hi
+        S::vectorize(
+            #[inline(always)]
+            || crate::fastpath::powr_lanes(self, p, q, |v| powr(DD::from_f64(v), p, q).hi),
+        )
     }
 }
 
