@@ -96,6 +96,7 @@ pub mod dv;
 mod dw;
 pub mod exact;
 pub mod explog;
+mod fastpath;
 pub mod field;
 pub mod jet;
 pub(crate) mod lane32;

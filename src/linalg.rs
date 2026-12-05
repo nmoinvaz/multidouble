@@ -179,7 +179,7 @@ fn choose_pivot<S: Simd>(col: &[f64], k: usize, n: usize, no_pivot: bool) -> (us
 /// ln x of an f64 as the double-double logarithm rounded once to f64: the same bits on every platform, which the
 /// platform's libm `ln` does not give. NaN for a negative x, -inf for zero.
 fn ln_f64(x: f64) -> f64 {
-    DD::from_f64(x).ln().hi
+    crate::explog::ln_of_f64(x)
 }
 
 /// (sign, ln|det|) of P A = L U from its pivots u_kk rounded to f64 (`u(k)`) and its row interchanges: the sign of

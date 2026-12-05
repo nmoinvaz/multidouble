@@ -49,8 +49,8 @@
 //! scalar type's operations and no others. A NaN's sign and payload follow the order of its operands, which the
 //! compiler may change, so a lane whose result has a NaN part, possible only for a special value or for parts off the
 //! ladder, takes the scalar function's result: the bits match, NaNs included. `V8`'s lanes take the double-double
-//! function of their f64 value, rounded to f64, so that they do not depend on the platform's libm; it runs on the lanes
-//! of a `DV`.
+//! function of their f64 value, rounded to f64, so that they do not depend on the platform's libm: `crate::fastpath`'s
+//! approximation decides that rounding for nearly every lane, and the others take the double-double function.
 use crate::dd::{two_sum, DD};
 use crate::dv::{self, DV};
 use crate::dw;
@@ -86,8 +86,10 @@ pub mod mutate {
     /// the lanes only: the lanes with a NaN part left as the lanes' arithmetic gives them, their NaNs' signs flipped,
     /// as another order of the operands can give them
     pub const LANE_NAN: u32 = 10;
+    /// the f64 functions' fast paths (`exp`, `ln`, `atan2`) without their rounding test: RN of the approximation
+    pub const FAST_UNTESTED: u32 = 11;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 11] = [
+    pub const NAMES: [&str; 12] = [
         "none",
         "exp: ln 2's tail cut to one part",
         "exp: Taylor polynomial at half its degree",
@@ -99,6 +101,7 @@ pub mod mutate {
         "lanes: lane 0's powers of two in ln's f t",
         "lanes: lane 0's powers of two in ln's series",
         "lanes: NaN lanes from the lanes' arithmetic, NaN signs flipped",
+        "f64 fast paths: the rounding test skipped",
     ];
 
     #[cfg(feature = "mutate")]
@@ -1089,7 +1092,13 @@ fn ln_f64_lanes<S: Simd>(h: V8<S>) -> V8<S> {
 /// part (its bound's 2 2^-1074, up to 0.75 ulp), so e^x is instead e^(x + 256 ln 2) in double-double, above 2^-820
 /// with both parts normal, times 2^-256 with one rounding to the grid of 2^-1074: the result is correctly rounded
 /// unless e^x 2^1074 lies within 2^-42 of a half-integer, the error of the argument's double-double sum.
+/// `crate::fastpath`'s `exp` gives it where it can.
 pub(crate) fn exp_f64(x: f64) -> f64 {
+    crate::fastpath::exp(x).unwrap_or_else(|| exp_f64_dd(x))
+}
+
+/// `exp_f64` without its fast path
+fn exp_f64_dd(x: f64) -> f64 {
     // a NaN takes DD::exp too
     if x >= -708.0 || x.is_nan() {
         return DD::from_f64(x).exp().hi;
@@ -1120,6 +1129,18 @@ pub(crate) fn exp_f64(x: f64) -> f64 {
         n
     };
     f64::from_bits(n as u64)
+}
+
+/// ln x of an f64 as `DD::ln` rounded once to f64, the same bits on every platform, which the platform's libm `ln`
+/// does not give: within 1/2 ulp + 15.351 u^2 |ln x| + 2^-1071 of ln x; NaN for a negative x, -inf for zero.
+/// `crate::fastpath`'s `ln` gives it where it can.
+pub(crate) fn ln_of_f64(x: f64) -> f64 {
+    crate::fastpath::ln(x).unwrap_or_else(|| ln_of_f64_dd(x))
+}
+
+/// `ln_of_f64` without its fast path
+fn ln_of_f64_dd(x: f64) -> f64 {
+    DD::from_f64(x).ln().hi
 }
 
 /// log2 x of a positive f64 as `DD::ln` over the double-double ln 2 (`LN2_DD`), rounded once to f64: before that
@@ -2060,37 +2081,24 @@ impl<S: Simd> OV<S> {
 
 impl<S: Simd> V8<S> {
     /// e^x on every lane: `DD::exp` of the lane rounded once to f64 (`exp_f64`), so that it does not depend on the
-    /// platform's libm. The exponentials run on the lanes of a `DV`, each `DD::exp`'s bits; a lane below -708 takes
-    /// `exp_f64` itself, which rounds a subnormal result once from a rescaled exponential.
+    /// platform's libm. The lanes run `crate::fastpath`'s approximation together, with the scalar's steps, and a lane
+    /// it does not decide takes `exp_f64`'s double-double path.
+    #[inline]
     pub fn exp(self) -> Self {
-        let y = DV {
-            hi: self,
-            lo: V8::zero(),
-        }
-        .exp()
-        .hi;
-        // a NaN compares false and keeps its lane, as exp_f64 gives it to DD::exp
-        let low = V8::splat(-708.0).gt(self).bits();
-        if low == 0 {
-            return y;
-        }
-        let (mut y, x) = (y.to_array(), self.to_array());
-        for j in 0..8 {
-            if low >> j & 1 == 1 {
-                y[j] = exp_f64(x[j]);
-            }
-        }
-        V8::from_array(y)
+        S::vectorize(
+            #[inline(always)]
+            || crate::fastpath::exp_lanes(self, exp_f64_dd),
+        )
     }
-    /// ln x on every lane: `DD::ln` of the lane rounded to f64, so that it does not depend on the platform's libm. The
-    /// logarithms run on the lanes of a `DV`, each `DD::ln`'s bits.
+    /// ln x on every lane: `DD::ln` of the lane rounded once to f64 (`ln_of_f64`), so that it does not depend on the
+    /// platform's libm. The lanes run `crate::fastpath`'s approximation together, with the scalar's steps, and a lane
+    /// it does not decide takes `DD::ln`.
+    #[inline]
     pub fn ln(self) -> Self {
-        DV {
-            hi: self,
-            lo: V8::zero(),
-        }
-        .ln()
-        .hi
+        S::vectorize(
+            #[inline(always)]
+            || crate::fastpath::ln_lanes(self, ln_of_f64_dd),
+        )
     }
 }
 
