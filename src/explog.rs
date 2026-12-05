@@ -677,6 +677,16 @@ trait Prec: Copy {
     fn above(c: Self::C, i: i32) -> Self::M;
     /// per lane a where m holds, b elsewhere
     fn sel(m: Self::M, a: Self, b: Self) -> Self;
+    /// f, an `#[inline(always)]` closure, inline on a scalar and as `Simd::hot` runs it on the lanes
+    #[inline(always)]
+    fn hot<R>(f: impl FnOnce() -> R) -> R {
+        f()
+    }
+    /// f, an `#[inline(always)]` closure, inline on a scalar and as `Simd::shared` runs it on the lanes
+    #[inline(always)]
+    fn shared<R>(f: impl FnOnce() -> R) -> R {
+        f()
+    }
 }
 
 /// 2^k for -1022 <= k <= 1023
@@ -764,133 +774,144 @@ fn lane0_pow2<T: Prec>(id: u32, p: &mut ([f64; 8], [f64; 8])) {
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 fn expm1_red<T: Prec>(x: T) -> ([i32; 8], T) {
-    let h = x.his();
-    let (mut k, mut red) = ([0.0; 8], 0u8);
-    for j in 0..T::L {
-        k[j] = (h[j] * std::f64::consts::LOG2_E).round();
-        red |= ((k[j] != 0.0) as u8) << j;
-    }
-    // the lanes with k = 0 keep x
-    let r = if red == 0 {
-        x
-    } else {
-        let lo = if mutate::on(mutate::RED_TAIL) {
-            &LN2_LO_CUT
-        } else {
-            &LN2_LO
-        };
-        T::sel(T::mask(red), x.reduce(&k, lo), x)
-    };
-    // m = max(0, e + S + 1) with 2^e <= RN(RN(sum |r_i|) (1 + 2^-48)) < 2^(e+1), so that |r| < 2^(e+1) and |r| 2^-m <
-    // 2^-S whatever r's parts (a zero or subnormal sum gives e = -1023)
-    let e = bound_expos(r);
-    let (mut m, mut er, mut d) = ([0; 8], [0; 8], [1; 8]);
-    let (mut sc, mut pm) = (0u8, [1.0; 8]);
-    for j in 0..T::L {
-        m[j] = (e[j] + T::S + 1).max(0);
-        if m[j] > 0 {
-            (sc, pm[j]) = (sc | 1 << j, pow2(-m[j]));
-        }
-        // the degree d = min(DEG, ceil(B / (-er - 1))), |r'| < 2^(er+1) <= 2^-S: the terms of degree above d sum to
-        // below 2^-B |r'|, and none is formed, so a small r' forms no product of negligible size (d = 1 for |r'| <
-        // 2^-B: t = r')
-        er[j] = e[j] - m[j];
-        let dj = if er[j] >= -1 - T::B {
-            T::DEG.min((T::B / (-er[j] - 1) + (T::B % (-er[j] - 1) != 0) as i32) as usize) as i32
-        } else {
-            1
-        };
-        d[j] = if mutate::on(mutate::TAYLOR_HALF) {
-            (dj / 2).max(1)
-        } else {
-            dj
-        };
-    }
-    let r = if sc == 0 {
-        r
-    } else {
-        T::sel(T::mask(sc), r.times_pwr2s(&pm), r)
-    };
-    let mut t = r;
-    let dmax = most::<T>(&d);
-    if dmax > 1 {
-        // q = sum_(j=2)^d r^(j-2) / j! by Horner's rule, and t = r + r (r q), the outer product and sum in r 2^-er;
-        // each lane starts at its own degree and keeps q through the steps above it
-        let (mut c, mut poly) = ([&INV_FACT[1]; 8], 0u8);
-        let mut pr = ([1.0; 8], [1.0; 8]);
-        for j in 0..T::L {
-            c[j] = &INV_FACT[d[j] as usize];
-            if d[j] > 1 {
-                (poly, pr.0[j], pr.1[j]) = (poly | 1 << j, pow2(-er[j]), pow2(er[j]));
+    // in both exp and ln; `hot`'s call out of line costs the quad-double exp a fifth on AVX2
+    T::shared(
+        #[inline(always)]
+        move || {
+            let h = x.his();
+            let (mut k, mut red) = ([0.0; 8], 0u8);
+            for j in 0..T::L {
+                k[j] = (h[j] * std::f64::consts::LOG2_E).round();
+                red |= ((k[j] != 0.0) as u8) << j;
             }
-        }
-        lane0_pow2::<T>(mutate::LANE_POW2_POLY, &mut pr);
-        let skip = (T::L > 1 && mutate::on(mutate::LANE_STEP)) as i32;
-        let dc = T::counts(&d);
-        let mut q = T::konsts(&c);
-        for i in (2..dmax).rev() {
-            let s = T::konst(&INV_FACT[i as usize]).plus(r.times(q));
-            q = step(dc, i + skip, s, q);
-        }
-        let w = r.times(q);
-        let rs = r.times_pwr2s(&pr.0);
-        t = T::sel(T::mask(poly), rs.plus(rs.times(w)).times_pwr2s(&pr.1), r);
-    }
-    // each lane squares m times
-    let mc = T::counts(&m);
-    for i in 0..most::<T>(&m) {
-        t = step(mc, i, t.times_pwr2(2.0).plus(t.times(t)), t);
-    }
-    let mut ki = [0; 8];
-    for j in 0..T::L {
-        ki[j] = k[j] as i32;
-    }
-    (ki, t)
+            // the lanes with k = 0 keep x
+            let r = if red == 0 {
+                x
+            } else {
+                let lo = if mutate::on(mutate::RED_TAIL) {
+                    &LN2_LO_CUT
+                } else {
+                    &LN2_LO
+                };
+                T::sel(T::mask(red), x.reduce(&k, lo), x)
+            };
+            // m = max(0, e + S + 1) with 2^e <= RN(RN(sum |r_i|) (1 + 2^-48)) < 2^(e+1), so that |r| < 2^(e+1) and |r|
+            // 2^-m < 2^-S whatever r's parts (a zero or subnormal sum gives e = -1023)
+            let e = bound_expos(r);
+            let (mut m, mut er, mut d) = ([0; 8], [0; 8], [1; 8]);
+            let (mut sc, mut pm) = (0u8, [1.0; 8]);
+            for j in 0..T::L {
+                m[j] = (e[j] + T::S + 1).max(0);
+                if m[j] > 0 {
+                    (sc, pm[j]) = (sc | 1 << j, pow2(-m[j]));
+                }
+                // the degree d = min(DEG, ceil(B / (-er - 1))), |r'| < 2^(er+1) <= 2^-S: the terms of degree above d
+                // sum to below 2^-B |r'|, and none is formed, so a small r' forms no product of negligible size (d = 1
+                // for |r'| < 2^-B: t = r')
+                er[j] = e[j] - m[j];
+                let dj = if er[j] >= -1 - T::B {
+                    T::DEG.min((T::B / (-er[j] - 1) + (T::B % (-er[j] - 1) != 0) as i32) as usize) as i32
+                } else {
+                    1
+                };
+                d[j] = if mutate::on(mutate::TAYLOR_HALF) {
+                    (dj / 2).max(1)
+                } else {
+                    dj
+                };
+            }
+            let r = if sc == 0 {
+                r
+            } else {
+                T::sel(T::mask(sc), r.times_pwr2s(&pm), r)
+            };
+            let mut t = r;
+            let dmax = most::<T>(&d);
+            if dmax > 1 {
+                // q = sum_(j=2)^d r^(j-2) / j! by Horner's rule, and t = r + r (r q), the outer product and sum in r
+                // 2^-er; each lane starts at its own degree and keeps q through the steps above it
+                let (mut c, mut poly) = ([&INV_FACT[1]; 8], 0u8);
+                let mut pr = ([1.0; 8], [1.0; 8]);
+                for j in 0..T::L {
+                    c[j] = &INV_FACT[d[j] as usize];
+                    if d[j] > 1 {
+                        (poly, pr.0[j], pr.1[j]) = (poly | 1 << j, pow2(-er[j]), pow2(er[j]));
+                    }
+                }
+                lane0_pow2::<T>(mutate::LANE_POW2_POLY, &mut pr);
+                let skip = (T::L > 1 && mutate::on(mutate::LANE_STEP)) as i32;
+                let dc = T::counts(&d);
+                let mut q = T::konsts(&c);
+                for i in (2..dmax).rev() {
+                    let s = T::konst(&INV_FACT[i as usize]).plus(r.times(q));
+                    q = step(dc, i + skip, s, q);
+                }
+                let w = r.times(q);
+                let rs = r.times_pwr2s(&pr.0);
+                t = T::sel(T::mask(poly), rs.plus(rs.times(w)).times_pwr2s(&pr.1), r);
+            }
+            // each lane squares m times
+            let mc = T::counts(&m);
+            for i in 0..most::<T>(&m) {
+                t = step(mc, i, t.times_pwr2(2.0).plus(t.times(t)), t);
+            }
+            let mut ki = [0; 8];
+            for j in 0..T::L {
+                ki[j] = k[j] as i32;
+            }
+            (ki, t)
+        },
+    )
 }
 
 /// e^x (see the module doc)
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn exp_of<T: Prec>(x: T) -> T {
-    // the special values: x_0 itself for a NaN, +inf above EXP_MAX, +0 at or below EXP_MIN; their lanes run e^0
-    let h = x.his();
-    let (mut sp, mut v) = (0u8, [0.0; 8]);
-    for j in 0..T::L {
-        let s = if h[j].is_nan() {
-            h[j]
-        } else if h[j] > EXP_MAX {
-            f64::INFINITY
-        } else if h[j] <= EXP_MIN {
-            // EXP_MIN = fl(-745.2) < -745.2, so this is x_0 < -745.2, the range the bounds' proofs leave out
-            0.0
-        } else {
-            continue;
-        };
-        (sp, v[j]) = (sp | 1 << j, s);
-    }
-    if sp == T::ALL {
-        return T::from_f64s(&v);
-    }
-    let x = if sp == 0 {
-        x
-    } else {
-        T::sel(T::mask(sp), T::from_f64(0.0), x)
-    };
-    let (k, t) = expm1_red(x);
-    let y = scale(t.plus_one(), &k);
-    // an overflowing result is +inf
-    let yh = y.his();
-    let mut out = sp;
-    for j in 0..T::L {
-        if yh[j] == f64::INFINITY && sp >> j & 1 == 0 {
-            (out, v[j]) = (out | 1 << j, f64::INFINITY);
-        }
-    }
-    if out == 0 {
-        y
-    } else {
-        T::sel(T::mask(out), T::from_f64s(&v), y)
-    }
+    // compiled once per backend rather than into each caller, as is ln_of
+    T::hot(
+        #[inline(always)]
+        move || {
+            // the special values: x_0 itself for a NaN, +inf above EXP_MAX, +0 at or below EXP_MIN; their lanes run e^0
+            let h = x.his();
+            let (mut sp, mut v) = (0u8, [0.0; 8]);
+            for j in 0..T::L {
+                let s = if h[j].is_nan() {
+                    h[j]
+                } else if h[j] > EXP_MAX {
+                    f64::INFINITY
+                } else if h[j] <= EXP_MIN {
+                    // EXP_MIN = fl(-745.2) < -745.2, so this is x_0 < -745.2, the range the bounds' proofs leave out
+                    0.0
+                } else {
+                    continue;
+                };
+                (sp, v[j]) = (sp | 1 << j, s);
+            }
+            if sp == T::ALL {
+                return T::from_f64s(&v);
+            }
+            let x = if sp == 0 {
+                x
+            } else {
+                T::sel(T::mask(sp), T::from_f64(0.0), x)
+            };
+            let (k, t) = expm1_red(x);
+            let y = scale(t.plus_one(), &k);
+            // an overflowing result is +inf
+            let yh = y.his();
+            let mut out = sp;
+            for j in 0..T::L {
+                if yh[j] == f64::INFINITY && sp >> j & 1 == 0 {
+                    (out, v[j]) = (out | 1 << j, f64::INFINITY);
+                }
+            }
+            if out == 0 {
+                y
+            } else {
+                T::sel(T::mask(out), T::from_f64s(&v), y)
+            }
+        },
+    )
 }
 
 /// (-1)^(i+1) / i, the coefficients of log(1 + c), 2 <= i <= 4
@@ -905,90 +926,94 @@ fn series<T: Prec>(i: usize) -> T {
 }
 
 /// ln x (see the module doc)
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn ln_of<T: Prec>(x: T) -> T {
-    // the special values: NaN for a negative or NaN x_0, -inf for a zero one, +inf for +inf; their lanes run ln 1
-    let h = x.his();
-    let (mut sp, mut v) = (0u8, [0.0; 8]);
-    for j in 0..T::L {
-        let s = if h[j].is_nan() || h[j] < 0.0 {
-            f64::NAN
-        } else if h[j] == 0.0 {
-            f64::NEG_INFINITY
-        } else if h[j] == f64::INFINITY {
-            f64::INFINITY
-        } else {
-            continue;
-        };
-        (sp, v[j]) = (sp | 1 << j, s);
-    }
-    if sp == T::ALL {
-        return T::from_f64s(&v);
-    }
-    let x = if sp == 0 {
-        x
-    } else {
-        T::sel(T::mask(sp), T::from_f64(1.0), x)
-    };
-    let special = |y: T| {
-        if sp == 0 {
-            y
-        } else {
-            T::sel(T::mask(sp), T::from_f64s(&v), y)
-        }
-    };
-    let y0 = x.ln_start();
-    if mutate::on(mutate::LN_STEP) {
-        return special(y0);
-    }
-    // e^-y0 ~ 2^k (1 + t); f = x 2^k - 1 exactly; c = x e^-y0 - 1 = (f + t) + f t, f t formed from f 2^-ef and t 2^-et,
-    // both near 1, and dropped when |f| or |t| is below 2^-(B + 12), with ef and et the exponents of bounds of the
-    // whole values (`bound_expos`), as the leading parts' do not bound them
-    let (k, t) = expm1_red(y0.neg());
-    let f = scale(x, &k).sub_one();
-    let (ef, et) = (bound_expos(f), bound_expos(t));
-    let (mut ft, mut pf, mut pt) = (0u8, ([1.0; 8], [1.0; 8]), ([1.0; 8], [1.0; 8]));
-    for j in 0..T::L {
-        if ef[j].min(et[j]) >= -T::B - 13 {
-            ft |= 1 << j;
-            (pf.0[j], pf.1[j]) = (pow2(-ef[j]), pow2(ef[j]));
-            (pt.0[j], pt.1[j]) = (pow2(-et[j]), pow2(et[j]));
-        }
-    }
-    lane0_pow2::<T>(mutate::LANE_POW2_FT, &mut pf);
-    lane0_pow2::<T>(mutate::LANE_POW2_FT, &mut pt);
-    let s = f.plus(t);
-    let c = if ft == 0 {
-        s
-    } else {
-        let p = f.times_pwr2s(&pf.0).times(t.times_pwr2s(&pt.0));
-        T::sel(T::mask(ft), s.plus(p.times_pwr2s(&pf.1).times_pwr2s(&pt.1)), s)
-    };
-    // log(1 + c) = c (1 + c h), h = -1/2 + c (1/3 - c / 4 ...) to order Q, each product with c at the other factor's
-    // scale; for |c| below 2^-(B + 12), c alone
-    let ec = bound_expos(c);
-    let (mut ser, mut pc) = (0u8, ([1.0; 8], [1.0; 8]));
-    for j in 0..T::L {
-        if !(ec[j] < -T::B - 13 || mutate::on(mutate::LN_SERIES)) {
-            (ser, pc.0[j], pc.1[j]) = (ser | 1 << j, pow2(-ec[j]), pow2(ec[j]));
-        }
-    }
-    lane0_pow2::<T>(mutate::LANE_POW2_SERIES, &mut pc);
-    let corr = if ser == 0 {
-        c
-    } else {
-        let mut h = series::<T>(T::Q);
-        for i in (2..T::Q).rev() {
-            h = series::<T>(i).plus(times_scaled(c, &pc, h));
-        }
-        T::sel(
-            T::mask(ser),
-            times_scaled(c, &pc, times_scaled(c, &pc, h).plus_one()),
-            c,
-        )
-    };
-    special(T::ln_finish(y0, corr))
+    T::hot(
+        #[inline(always)]
+        move || {
+            // the special values: NaN for a negative or NaN x_0, -inf for a zero one, +inf for +inf; their lanes run ln 1
+            let h = x.his();
+            let (mut sp, mut v) = (0u8, [0.0; 8]);
+            for j in 0..T::L {
+                let s = if h[j].is_nan() || h[j] < 0.0 {
+                    f64::NAN
+                } else if h[j] == 0.0 {
+                    f64::NEG_INFINITY
+                } else if h[j] == f64::INFINITY {
+                    f64::INFINITY
+                } else {
+                    continue;
+                };
+                (sp, v[j]) = (sp | 1 << j, s);
+            }
+            if sp == T::ALL {
+                return T::from_f64s(&v);
+            }
+            let x = if sp == 0 {
+                x
+            } else {
+                T::sel(T::mask(sp), T::from_f64(1.0), x)
+            };
+            let special = |y: T| {
+                if sp == 0 {
+                    y
+                } else {
+                    T::sel(T::mask(sp), T::from_f64s(&v), y)
+                }
+            };
+            let y0 = x.ln_start();
+            if mutate::on(mutate::LN_STEP) {
+                return special(y0);
+            }
+            // e^-y0 ~ 2^k (1 + t); f = x 2^k - 1 exactly; c = x e^-y0 - 1 = (f + t) + f t, f t formed from f 2^-ef and t 2^-et,
+            // both near 1, and dropped when |f| or |t| is below 2^-(B + 12), with ef and et the exponents of bounds of the
+            // whole values (`bound_expos`), as the leading parts' do not bound them
+            let (k, t) = expm1_red(y0.neg());
+            let f = scale(x, &k).sub_one();
+            let (ef, et) = (bound_expos(f), bound_expos(t));
+            let (mut ft, mut pf, mut pt) = (0u8, ([1.0; 8], [1.0; 8]), ([1.0; 8], [1.0; 8]));
+            for j in 0..T::L {
+                if ef[j].min(et[j]) >= -T::B - 13 {
+                    ft |= 1 << j;
+                    (pf.0[j], pf.1[j]) = (pow2(-ef[j]), pow2(ef[j]));
+                    (pt.0[j], pt.1[j]) = (pow2(-et[j]), pow2(et[j]));
+                }
+            }
+            lane0_pow2::<T>(mutate::LANE_POW2_FT, &mut pf);
+            lane0_pow2::<T>(mutate::LANE_POW2_FT, &mut pt);
+            let s = f.plus(t);
+            let c = if ft == 0 {
+                s
+            } else {
+                let p = f.times_pwr2s(&pf.0).times(t.times_pwr2s(&pt.0));
+                T::sel(T::mask(ft), s.plus(p.times_pwr2s(&pf.1).times_pwr2s(&pt.1)), s)
+            };
+            // log(1 + c) = c (1 + c h), h = -1/2 + c (1/3 - c / 4 ...) to order Q, each product with c at the other factor's
+            // scale; for |c| below 2^-(B + 12), c alone
+            let ec = bound_expos(c);
+            let (mut ser, mut pc) = (0u8, ([1.0; 8], [1.0; 8]));
+            for j in 0..T::L {
+                if !(ec[j] < -T::B - 13 || mutate::on(mutate::LN_SERIES)) {
+                    (ser, pc.0[j], pc.1[j]) = (ser | 1 << j, pow2(-ec[j]), pow2(ec[j]));
+                }
+            }
+            lane0_pow2::<T>(mutate::LANE_POW2_SERIES, &mut pc);
+            let corr = if ser == 0 {
+                c
+            } else {
+                let mut h = series::<T>(T::Q);
+                for i in (2..T::Q).rev() {
+                    h = series::<T>(i).plus(times_scaled(c, &pc, h));
+                }
+                T::sel(
+                    T::mask(ser),
+                    times_scaled(c, &pc, times_scaled(c, &pc, h).plus_one()),
+                    c,
+                )
+            };
+            special(T::ln_finish(y0, corr))
+        },
+    )
 }
 
 /// the start of the quad-double and octo-double ln: the double-double ln of x's double-double, or, for a leading part
@@ -1524,6 +1549,14 @@ fn sel_parts<S: Simd, const N: usize>(m: M8<S>, a: &[V8<S>; N], b: &[V8<S>; N]) 
 /// The per-lane items of a lane type on backend S: 8 lanes, its conditions `M8` and its counts `V8`.
 macro_rules! eight_lanes {
     ($s:ident) => {
+        #[inline(always)]
+        fn hot<R>(f: impl FnOnce() -> R) -> R {
+            $s::hot(f)
+        }
+        #[inline(always)]
+        fn shared<R>(f: impl FnOnce() -> R) -> R {
+            $s::shared(f)
+        }
         const L: usize = 8;
         type M = M8<$s>;
         type C = V8<$s>;

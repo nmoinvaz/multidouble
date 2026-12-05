@@ -107,6 +107,10 @@ pub trait Simd: Copy + Send + Sync + Debug + 'static + sealed::Sealed {
     /// steps of the octo-double operations (`od`, `ov`), each hundreds to a thousand lane operations, and for
     /// `pack`'s decoders, so that each is compiled once rather than in every operation that uses it.
     fn outline<T>(f: impl FnOnce() -> T) -> T;
+    /// f, an `#[inline(always)]` closure, inlined into the caller on AVX2 and AVX-512, whose instructions need the
+    /// caller's target features, and left to the compiler on the other backends: for a helper that several
+    /// operations call, which forced inlining would copy into each.
+    fn shared<T>(f: impl FnOnce() -> T) -> T;
 
     /// a w 2^-32 mod p on 8 lanes of residues in [0, p), w a Montgomery constant. The `ntt_` operations are those of
     /// the NTT of the relaxed series products; the portable form is the definition and the others give its bits.

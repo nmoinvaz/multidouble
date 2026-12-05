@@ -437,6 +437,12 @@ pub(crate) trait Ext: Copy + Neg<Output = Self> {
     fn pow2_j(j: Self::K, m: i32) -> Self::F;
     /// per lane 1 where u is set, p elsewhere
     fn unit_where(u: Self::M, p: Self::F) -> Self::F;
+    /// f, an `#[inline(always)]` closure, inline on a scalar and as `Simd::hot` runs it on the lanes: for the helpers
+    /// that several operations call, compiled once per backend, with its target features, rather than into each
+    #[inline(always)]
+    fn hot<R>(f: impl FnOnce() -> R) -> R {
+        f()
+    }
 }
 
 /// the bucket of |r_0| in [TINY, 0.7854]: j with 2^-(j+1) <= |r_0| < 2^-j (0 for [0.5, 0.7854])
@@ -495,34 +501,39 @@ fn terms(t: &[u8], j: usize, short: u32) -> usize {
 /// normal range.
 ///
 /// cos r = 1 + z Q(z), or 1 when r is tiny.
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn sin_cos_r<T: Ext>(r: T, z: T, tiny: T::M, j: T::K, c: T::M) -> T {
-    let small = T::sel(c, T::one(), r);
-    if T::all(tiny) {
-        return small;
-    }
-    // one series on every lane, or each lane's own
-    let (all_c, no_c) = (T::all(c), !T::any(c));
-    let k = T::terms(c, j);
-    let p = horner(z, k, T::lead_coef(c, k), |i| {
-        if all_c {
-            T::coef(&tables::COS[i])
-        } else if no_c {
-            T::coef(&tables::SIN[i])
-        } else {
-            T::sel(c, T::coef(&tables::COS[i]), T::coef(&tables::SIN[i]))
-        }
-    });
-    let zp = z.mul(p);
-    let s = if all_c {
-        zp
-    } else {
-        let r1 = r.scale(T::pow2_j(j, 1));
-        r1.add(r1.mul(zp)).scale(T::pow2_j(j, -1))
-    };
-    let v = if no_c { s } else { T::sel(c, zp.one_plus(), s) };
-    T::sel(tiny, small, v)
+    // twice in sin_cos and tan, once in sin and cos: one copy per backend
+    T::hot(
+        #[inline(always)]
+        move || {
+            let small = T::sel(c, T::one(), r);
+            if T::all(tiny) {
+                return small;
+            }
+            // one series on every lane, or each lane's own
+            let (all_c, no_c) = (T::all(c), !T::any(c));
+            let k = T::terms(c, j);
+            let p = horner(z, k, T::lead_coef(c, k), |i| {
+                if all_c {
+                    T::coef(&tables::COS[i])
+                } else if no_c {
+                    T::coef(&tables::SIN[i])
+                } else {
+                    T::sel(c, T::coef(&tables::COS[i]), T::coef(&tables::SIN[i]))
+                }
+            });
+            let zp = z.mul(p);
+            let s = if all_c {
+                zp
+            } else {
+                let r1 = r.scale(T::pow2_j(j, 1));
+                r1.add(r1.mul(zp)).scale(T::pow2_j(j, -1))
+            };
+            let v = if no_c { s } else { T::sel(c, zp.one_plus(), s) };
+            T::sel(tiny, small, v)
+        },
+    )
 }
 
 /// The lanes that return before the reduction (`skip`), with their sin and tan, and their cos: NaN for NaN, infinities
@@ -568,96 +579,113 @@ fn cos_neg(q: usize) -> bool {
     q == 1 || q == 2
 }
 
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn sin<T: Ext>(x: T) -> T {
-    let e = early(x);
-    if T::all(e.skip) {
-        return e.sin;
-    }
-    let (q, r) = e.x.reduce();
-    let z = r.mul(r);
-    let (tiny, j) = r.buckets();
-    // sin r, cos r, -sin r, -cos r by k mod 4
-    let v = sin_cos_r(r, z, tiny, j, T::quadrant(q, odd));
-    T::sel(e.skip, e.sin, T::sel(T::quadrant(q, sin_neg), -v, v))
+    // compiled once per backend rather than into each caller, as are cos, sin_cos and tan
+    T::hot(
+        #[inline(always)]
+        move || {
+            let e = early(x);
+            if T::all(e.skip) {
+                return e.sin;
+            }
+            let (q, r) = e.x.reduce();
+            let z = r.mul(r);
+            let (tiny, j) = r.buckets();
+            // sin r, cos r, -sin r, -cos r by k mod 4
+            let v = sin_cos_r(r, z, tiny, j, T::quadrant(q, odd));
+            T::sel(e.skip, e.sin, T::sel(T::quadrant(q, sin_neg), -v, v))
+        },
+    )
 }
 
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn cos<T: Ext>(x: T) -> T {
-    let e = early(x);
-    if T::all(e.skip) {
-        return e.cos;
-    }
-    let (q, r) = e.x.reduce();
-    let z = r.mul(r);
-    let (tiny, j) = r.buckets();
-    // cos r, -sin r, -cos r, sin r by k mod 4
-    let v = sin_cos_r(r, z, tiny, j, T::quadrant(q, |q| !odd(q)));
-    T::sel(e.skip, e.cos, T::sel(T::quadrant(q, cos_neg), -v, v))
+    T::hot(
+        #[inline(always)]
+        move || {
+            let e = early(x);
+            if T::all(e.skip) {
+                return e.cos;
+            }
+            let (q, r) = e.x.reduce();
+            let z = r.mul(r);
+            let (tiny, j) = r.buckets();
+            // cos r, -sin r, -cos r, sin r by k mod 4
+            let v = sin_cos_r(r, z, tiny, j, T::quadrant(q, |q| !odd(q)));
+            T::sel(e.skip, e.cos, T::sel(T::quadrant(q, cos_neg), -v, v))
+        },
+    )
 }
 
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn sin_cos<T: Ext>(x: T) -> (T, T) {
-    let e = early(x);
-    if T::all(e.skip) {
-        return (e.sin, e.cos);
-    }
-    let (q, r) = e.x.reduce();
-    let z = r.mul(r);
-    let (tiny, j) = r.buckets();
-    let (s, c) = (
-        sin_cos_r(r, z, tiny, j, T::mask(false)),
-        sin_cos_r(r, z, tiny, j, T::mask(true)),
-    );
-    // (s, c), (c, -s), (-s, -c), (-c, s) by k mod 4
-    let odd = T::quadrant(q, odd);
-    let (a, b) = (T::sel(odd, c, s), T::sel(odd, s, c));
-    let a = T::sel(T::quadrant(q, sin_neg), -a, a);
-    let b = T::sel(T::quadrant(q, cos_neg), -b, b);
-    (T::sel(e.skip, e.sin, a), T::sel(e.skip, e.cos, b))
+    T::hot(
+        #[inline(always)]
+        move || {
+            let e = early(x);
+            if T::all(e.skip) {
+                return (e.sin, e.cos);
+            }
+            let (q, r) = e.x.reduce();
+            let z = r.mul(r);
+            let (tiny, j) = r.buckets();
+            let (s, c) = (
+                sin_cos_r(r, z, tiny, j, T::mask(false)),
+                sin_cos_r(r, z, tiny, j, T::mask(true)),
+            );
+            // (s, c), (c, -s), (-s, -c), (-c, s) by k mod 4
+            let odd = T::quadrant(q, odd);
+            let (a, b) = (T::sel(odd, c, s), T::sel(odd, s, c));
+            let a = T::sel(T::quadrant(q, sin_neg), -a, a);
+            let b = T::sel(T::quadrant(q, cos_neg), -b, b);
+            (T::sel(e.skip, e.sin, a), T::sel(e.skip, e.cos, b))
+        },
+    )
 }
 
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn tan<T: Ext>(x: T) -> T {
-    let e = early(x);
-    if T::all(e.skip) {
-        return e.sin;
-    }
-    let (q, r) = e.x.reduce();
-    let z = r.mul(r);
-    let (tiny, j) = r.buckets();
-    let (s, c) = (
-        sin_cos_r(r, z, tiny, j, T::mask(false)),
-        sin_cos_r(r, z, tiny, j, T::mask(true)),
-    );
-    let short = |d: T| {
-        if mutate::on(mutate::TAN_DIV_SHORT) {
-            d.drop_last()
-        } else {
-            d
-        }
-    };
-    // -cos r / sin r for odd k, sin r / cos r for even k
-    let odd = T::quadrant(q, odd);
-    let (num, den) = (T::sel(odd, c, s), short(T::sel(odd, s, c)));
-    // unscaled for odd k and for tiny r
-    let unit = T::or(odd, tiny);
-    let t = if T::all(unit) {
-        num.div(den)
-    } else {
-        // sin r / cos r on the numerator times 2^(3(j+1)), a quotient near 2^(2j): cos r = 1 - r^2/2 + ... has its
-        // last parts about 2^(-2j-318) at eight parts, and their products with the last quotient terms of an unscaled
-        // sin r / cos r leave the normal range for |r| below about 2^-82
-        let (up, down) = (T::pow2_j(j, 3), T::pow2_j(j, -3));
-        num.scale(T::unit_where(unit, up))
-            .div(den)
-            .scale(T::unit_where(unit, down))
-    };
-    T::sel(e.skip, e.sin, T::sel(odd, -t, t))
+    T::hot(
+        #[inline(always)]
+        move || {
+            let e = early(x);
+            if T::all(e.skip) {
+                return e.sin;
+            }
+            let (q, r) = e.x.reduce();
+            let z = r.mul(r);
+            let (tiny, j) = r.buckets();
+            let (s, c) = (
+                sin_cos_r(r, z, tiny, j, T::mask(false)),
+                sin_cos_r(r, z, tiny, j, T::mask(true)),
+            );
+            let short = |d: T| {
+                if mutate::on(mutate::TAN_DIV_SHORT) {
+                    d.drop_last()
+                } else {
+                    d
+                }
+            };
+            // -cos r / sin r for odd k, sin r / cos r for even k
+            let odd = T::quadrant(q, odd);
+            let (num, den) = (T::sel(odd, c, s), short(T::sel(odd, s, c)));
+            // unscaled for odd k and for tiny r
+            let unit = T::or(odd, tiny);
+            let t = if T::all(unit) {
+                num.div(den)
+            } else {
+                // sin r / cos r on the numerator times 2^(3(j+1)), a quotient near 2^(2j): cos r = 1 - r^2/2 + ... has its
+                // last parts about 2^(-2j-318) at eight parts, and their products with the last quotient terms of an unscaled
+                // sin r / cos r leave the normal range for |r| below about 2^-82
+                let (up, down) = (T::pow2_j(j, 3), T::pow2_j(j, -3));
+                num.scale(T::unit_where(unit, up))
+                    .div(den)
+                    .scale(T::unit_where(unit, down))
+            };
+            T::sel(e.skip, e.sin, T::sel(odd, -t, t))
+        },
+    )
 }
 
 /// the choices of one lane, for the scalar types' `Ext`
@@ -767,6 +795,10 @@ macro_rules! one_lane {
 /// powers of two from the scalar functions
 macro_rules! eight_lanes {
     () => {
+        #[inline(always)]
+        fn hot<R>(f: impl FnOnce() -> R) -> R {
+            S::hot(f)
+        }
         type M = M8<S>;
         type K = V8<S>;
         type F = V8<S>;
@@ -1086,36 +1118,41 @@ trig_methods!(OD, "3.17 u^8 (u = 2^-53, proven)", "6.42 u^8 (proven)");
 /// and r = x, as `reduce` decides from round(x_0 RN(2/pi)) = 0, with no lane taken apart. Otherwise the lanes with
 /// k != 0 take the fast reduction on L limbs (`fast_reduce`), and those whose parts it does not decide take
 /// `reduce_exact`; or, if there are three of them or fewer, each takes `reduce`.
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 pub(crate) fn reduce_lanes<S: Simd, const N: usize, const L: usize>(c: &[V8<S>; N]) -> (V8<S>, [V8<S>; N]) {
-    let t = c[0].mul(V8::splat(tables::TWO_OVER_PI));
-    let k0 = V8::splat(0.5).gt(t.abs());
-    if k0.bits() == 0xff {
-        return (V8::zero(), *c);
-    }
-    // up to three lanes with k != 0 cost less one by one, by the scalar `reduce`
-    if (!k0.bits()).count_ones() <= 3 {
-        let (mut q, mut r) = (V8::zero(), *c);
-        scalar_lanes(c, !k0.bits(), &mut q, &mut r, reduce::<N, L>);
-        return (q, r);
-    }
-    let (k, f, ok) = fast_reduce::fast::<V8<S>, N, L>(c, fast_reduce::round_away(t));
-    let mut q = k0.sel(V8::zero(), fast_reduce::mod4(k));
-    let mut r = *c;
-    for i in 0..N {
-        r[i] = k0.sel(c[i], f[i]);
-    }
-    // every lane with k != 0 under the mutation of `reduce`'s pi/2, which the fast reduction does not follow
-    let left = if mutate::on(mutate::REDUCE_PI_SHORT) {
-        !k0.bits()
-    } else {
-        !(ok.bits() | k0.bits())
-    };
-    if left != 0 {
-        scalar_lanes(c, left, &mut q, &mut r, reduce_exact::<N>);
-    }
-    (q, r)
+    // in each of sin, cos, tan and sin_cos: one copy per backend
+    S::hot(
+        #[inline(always)]
+        move || {
+            let t = c[0].mul(V8::splat(tables::TWO_OVER_PI));
+            let k0 = V8::splat(0.5).gt(t.abs());
+            if k0.bits() == 0xff {
+                return (V8::zero(), *c);
+            }
+            // up to three lanes with k != 0 cost less one by one, by the scalar `reduce`
+            if (!k0.bits()).count_ones() <= 3 {
+                let (mut q, mut r) = (V8::zero(), *c);
+                scalar_lanes(c, !k0.bits(), &mut q, &mut r, reduce::<N, L>);
+                return (q, r);
+            }
+            let (k, f, ok) = fast_reduce::fast::<V8<S>, N, L>(c, fast_reduce::round_away(t));
+            let mut q = k0.sel(V8::zero(), fast_reduce::mod4(k));
+            let mut r = *c;
+            for i in 0..N {
+                r[i] = k0.sel(c[i], f[i]);
+            }
+            // every lane with k != 0 under the mutation of `reduce`'s pi/2, which the fast reduction does not follow
+            let left = if mutate::on(mutate::REDUCE_PI_SHORT) {
+                !k0.bits()
+            } else {
+                !(ok.bits() | k0.bits())
+            };
+            if left != 0 {
+                scalar_lanes(c, left, &mut q, &mut r, reduce_exact::<N>);
+            }
+            (q, r)
+        },
+    )
 }
 
 /// the lanes of (q, r) set in m replaced by f, `reduce` or `reduce_exact`, of those of x
