@@ -13,6 +13,8 @@ dependencies = ["numpy>=1.21"]
 
 [project.optional-dependencies]
 test = ["pytest", "mpmath"]
+# rivals for compare/compare.py, kept out of CI
+compare = ["mpmath", "python-flint", "gmpy2", "flamp", "xprec", "numpy-quaddtype; python_version >= '3.12'"]
 
 [project.urls]
 Repository = "https://github.com/nmoinvaz/multidouble"
