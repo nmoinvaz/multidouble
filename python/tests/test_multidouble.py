@@ -337,12 +337,19 @@ def test_dd_dot_against_exact():
     assert abs(Fraction(f) - want) / size > Fraction(1, 2**100)
 
 
+def dot_bound(n):
+    """dd_dot's documented error bound in units of u^2 sum |x_i y_i|: a run of at most 64 lane
+    steps, a double-double add per further run, and the lane sums"""
+    return Fraction(min(n, 512), 8) + Fraction(3 * n, 512) + 12
+
+
 def test_dd_dot_lengths_and_cancellation():
-    """dd_dot within its documented (n / 8 + 12) u^2 of sum |x_i y_i| for every length 0..40 (the last block padded)
-    and for a sum whose second half cancels the first to about 2^-30 per pair; lists are accepted and mismatched
-    lengths are an error. Control: the products of the high parts alone miss the bound."""
+    """dd_dot within its documented bound for every length 0..40 (the last block padded), for
+    lengths of two, three and nine runs, and for a sum whose second half cancels the first to about
+    2^-30 per pair; lists are accepted and mismatched lengths are an error. Control: the products of
+    the high parts alone miss the bound."""
     rng = np.random.default_rng(12)
-    for n in list(range(41)) + [517]:
+    for n in list(range(41)) + [517, 1031, 4099]:
         xh, xl = rand_dd(rng, n)
         yh, yl = rand_dd(rng, n)
         if n >= 4 and n % 2 == 0:
@@ -354,7 +361,7 @@ def test_dd_dot_lengths_and_cancellation():
         xs, ys = exact(xh, xl), exact(yh, yl)
         want = sum((a * b for a, b in zip(xs, ys)), Fraction(0))
         size = sum((abs(a * b) for a, b in zip(xs, ys)), Fraction(0))
-        bound = (Fraction(n, 8) + 12) * U2
+        bound = dot_bound(n) * U2
         s, e = md.dd_dot(list(xh), xl, yh, yl)
         assert s + e == s
         if size == 0:
@@ -367,6 +374,36 @@ def test_dd_dot_lengths_and_cancellation():
             assert abs(Fraction(c) - want) / size > bound, n
     with pytest.raises(ValueError):
         md.dd_dot(np.ones(3), np.ones(3), np.ones(4), np.ones(4))
+
+
+def test_dd_dot_long_sum_stays_near_u2():
+    """a random dot of 2^17 terms within 0.25 u^2 of sum |x_i y_i| (about 0.04 here), the lanes'
+    runs of 64 steps keeping the float64 sum of their error terms short; the exact sum by integers
+    over 2^2300. Control: the lanes in one run each, as numpy, miss it (about 2 u^2)."""
+    rng = np.random.default_rng(1)
+    n = 2**17
+    xh, xl = rand_dd(rng, n, 0)
+    yh, yl = rand_dd(rng, n, 0)
+
+    def ints(a):
+        # v 2^1150 as an integer, for every float here
+        return [p << (1151 - q.bit_length()) for p, q in map(float.as_integer_ratio, a.tolist())]
+
+    xs = [a + b for a, b in zip(ints(xh), ints(xl))]
+    ys = [a + b for a, b in zip(ints(yh), ints(yl))]
+    want = Fraction(sum(a * b for a, b in zip(xs, ys)), 2**2300)
+    size = Fraction(sum(abs(a * b) for a, b in zip(xs, ys)), 2**2300)
+    s, e = md.dd_dot(xh, xl, yh, yl)
+    assert abs(Fraction(s) + Fraction(e) - want) <= size * U2 / 4
+
+    lanes = [v.reshape(-1, 8) for v in (xh, xl, yh, yl)]
+    s, e = np.zeros(8), np.zeros(8)
+    for a, b, c, d in zip(*lanes):
+        p, pe = md.two_prod(a, c)
+        s, t = md.two_sum(s, p)
+        e = e + (t + (pe + a * d + b * c))
+    one_run = sum(map(Fraction, s.tolist() + e.tolist()))
+    assert abs(one_run - want) > size * U2 / 4
 
 
 def test_qd_axpy_exact_to_quad_double():
@@ -400,9 +437,9 @@ def test_qd_axpy_exact_to_quad_double():
 
 
 def test_dd_matvec_within_bound():
-    """A v (A 37 x 1003, so every row has a scalar tail) against exact arithmetic: each row within (m / 8 + 12) u^2 of
-    sum |a_ij v_j|; row i is bitwise dd_dot of that row; controls: one term dropped must miss the bound, and a wrong
-    shape raises"""
+    """A v (A 37 x 1003, so every row has a scalar tail) against exact arithmetic: each row within
+    dd_dot's bound; row i is bitwise dd_dot of that row; controls: one term dropped must miss the
+    bound, and a wrong shape raises"""
     rng = np.random.default_rng(7)
     n, m = 37, N
     ah, al = rand_dd(rng, n * m)
@@ -410,7 +447,7 @@ def test_dd_matvec_within_bound():
     vh, vl = rand_dd(rng, m)
     yh, yl = md.dd_matvec(ah, al, vh, vl)
     v = exact(vh, vl)
-    bound = U2 * (m // 8 + 12)
+    bound = U2 * dot_bound(m)
     for i in range(n):
         row = exact(ah[i], al[i])
         want = sum(r * x for r, x in zip(row, v))
