@@ -47,6 +47,7 @@ inputs give the same bits on every machine with IEEE float64 arithmetic):
 - ``gcr``: x with A x = b in double-double by preconditioned GMRES (its GCR form), given the products A u in
   double-double and a preconditioner, typically an f64 LU of A: the refinement of a mixed-precision solve.
 """
+import sys
 import time
 from collections import namedtuple
 
@@ -62,8 +63,11 @@ __all__ = ["add", "sub", "mul", "div", "dd_op", "dd_matvec", "dd_horner", "dd_so
 
 def _masked(v):
     """v, or an array or element of a sequence or object array v (nested ones included), has a masked value"""
-    if np.ma.isMaskedArray(v):
-        return bool(np.ma.getmaskarray(v).any())
+    # no masked value exists before numpy.ma loads, and loading it fails once a scalar type without
+    # finfo is registered (xprec 1.4.7, numpy 2.5)
+    ma = sys.modules.get("numpy.ma")
+    if ma is not None and ma.isMaskedArray(v):
+        return bool(ma.getmaskarray(v).any())
     if isinstance(v, np.ndarray) and v.dtype == object:
         return any(_masked(x) for x in v.flat)
     if isinstance(v, (list, tuple)):
