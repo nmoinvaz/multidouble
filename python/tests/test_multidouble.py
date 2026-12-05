@@ -978,6 +978,26 @@ def test_non_numeric_inputs_raise(bad):
             getattr(md, name)(*a)
 
 
+def test_calls_leave_numpy_ma_unloaded():
+    """a call with unmasked arguments leaves numpy.ma unloaded, whose import fails once a scalar type
+    without finfo is registered (xprec 1.4.7, numpy 2.5); in a fresh interpreter, as this one has it
+    loaded, and skipped where import numpy loads it (numpy 1.x). Control: an access to np.ma loads it
+    and is seen"""
+    import subprocess
+    import sys
+    code = ("import sys, multidouble as md\n"
+            "before = 'numpy.ma' in sys.modules\n"
+            "md.add([1.0, 2.0], [0.0, 0.0], [3.0, 4.0], [0.0, 0.0])\n"
+            "md.dd_solve([[2.0]], [[0.0]], [1.0], [0.0])\n"
+            "{}print(before, 'numpy.ma' in sys.modules)")
+    run = [subprocess.run([sys.executable, "-c", code.format(extra)], capture_output=True, text=True, check=True)
+           for extra in ("", "import numpy as np; np.ma\n")]
+    out = [r.stdout.strip() for r in run]
+    if out[0].startswith("True"):
+        pytest.skip("import numpy loads numpy.ma")
+    assert out == ["False False", "False True"], [r.stderr for r in run]
+
+
 def test_masked_values_raise():
     """a masked array with a masked value raises TypeError, where np.asarray would pass the hidden value on, and so
     does a list holding one (a 2-D argument as a list of rows, one of them masked, or a 1-D one with np.ma.masked as
