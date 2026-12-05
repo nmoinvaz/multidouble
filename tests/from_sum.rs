@@ -2,6 +2,7 @@
 //! against exact dyadic arithmetic (`exact::Dy`), bitwise `QD::new` on normalized parts, and the 8 lanes bitwise the
 //! scalar on every backend this CPU runs. Control: `renorm4`, which assumes ordered parts (and was `QD::new` before it
 //! took parts in any order), must fail the exactness check on unordered ones.
+//! The lanes' fast path is checked against the scalar too, with controls that drop its tests.
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
@@ -201,4 +202,119 @@ fn renorm4_any_lanes_match_scalar() {
         .collect();
     assert_eq!(ran, simd::available());
     println!("checked on {ran:?}");
+}
+
+/// parts on `qv::renorm4_any`'s fast path, each at most 2^-53 of the one before (some exactly, some
+/// with zero or subnormal tails), the lead in [2^-1000, 2^1000)
+fn ladder(r: &mut Rng) -> [f64; 4] {
+    let mut c = [double(r, -1000, 999), 0.0, 0.0, 0.0];
+    for k in 1..4 {
+        let u = match r.next_u64() % 4 {
+            0 => sign(r),
+            1 => 0.0,
+            _ => r.sym(),
+        };
+        c[k] = c[k - 1] * 2f64.powi(-53) * u;
+    }
+    c
+}
+
+/// parts off the fast path: a lead of 2^1000 or more; the largest double with ladder parts whose first
+/// two overflow in the scalar's Grow-Expansion but not in `renorm4`, or that overflow in both; a part
+/// above 2^-53 of the one before; parts not finite
+fn off_ladder(r: &mut Rng) -> [f64; 4] {
+    let t = ladder(r);
+    match r.next_u64() % 6 {
+        0 => [2f64.powi(1000) * (1.0 + r.unit()) * sign(r), 2f64.powi(946), t[2], t[3]],
+        1 => [f64::MAX, 2f64.powi(970), -(2f64.powi(917)), 0.0],
+        5 => [f64::MAX, f64::MAX * 2f64.powi(-53), f64::MAX * 2f64.powi(-106), 0.0],
+        2 => [t[0], t[0] * 2f64.powi(-52) * (1.0 + r.unit()), t[2], t[3]],
+        3 => [f64::INFINITY, 1.0, 0.0, 0.0],
+        _ => [1.0, f64::NAN, 0.0, 0.0],
+    }
+}
+
+/// a block of lanes all on the fast path (normalized parts among them), all unordered, or all but one
+/// on it
+fn fast_path_block(r: &mut Rng, round: usize) -> [[f64; 4]; 8] {
+    let odd = (r.next_u64() % 8) as usize;
+    std::array::from_fn(|j| match round % 4 {
+        0 | 1 if j % 3 == 2 => normalized(r),
+        0 | 1 => ladder(r),
+        2 => unordered(r, j),
+        _ if j == odd => off_ladder(r),
+        _ => ladder(r),
+    })
+}
+
+/// `qv::renorm4_any`, or for a control its fast path without one test: 1 the ladder, 2 the result's
+/// normalization, 3 the lead's bound
+#[derive(Clone, Copy)]
+struct FastPath(u8);
+
+impl Kernel for FastPath {
+    /// lanes that differ from the scalar `renorm4_any`, and blocks wholly on the fast path
+    type Output = (usize, usize);
+    #[inline(always)]
+    fn run<S: Simd>(self) -> (usize, usize) {
+        let mut r = Rng(29);
+        let (mut differ, mut fast) = (0, 0);
+        for round in 0..N / 8 {
+            let c = fast_path_block(&mut r, round);
+            let part = |k: usize| V8::<S>::load(&std::array::from_fn::<f64, 8, _>(|j| c[j][k]));
+            let (c0, c1, c2, c3) = (part(0), part(1), part(2), part(3));
+            let rn = qv::renorm4(c0, c1, c2, c3);
+            let h = V8::splat(2f64.powi(-53));
+            let below = |a: V8<S>, b: V8<S>| a.abs().ge(b.abs().mul(V8::splat(2f64.powi(53))));
+            let tests = [
+                below(c0, c1).and(below(c1, c2)).and(below(c2, c3)),
+                (0..3).fold(c0.eq(c0).or(c0.ne(c0)), |m, k| {
+                    m.and(h.mul(rn[k].abs()).ge(rn[k + 1].abs()))
+                }),
+                V8::splat(2f64.powi(1000)).gt(c0.abs()),
+            ];
+            let on = |skip: usize| {
+                (0..3)
+                    .filter(|&k| k + 1 != skip)
+                    .fold(tests[0].or(tests[0].not()), |m, k| m.and(tests[k]))
+            };
+            fast += (on(0).bits() == 0xff) as usize;
+            let v = if self.0 > 0 && on(self.0 as usize).bits() == 0xff {
+                rn
+            } else {
+                qv::renorm4_any(c0, c1, c2, c3)
+            };
+            let mut out = [[0.0f64; 8]; 4];
+            for k in 0..4 {
+                v[k].store(&mut out[k]);
+            }
+            for (j, cj) in c.iter().enumerate() {
+                let want = renorm4_any(cj[0], cj[1], cj[2], cj[3]);
+                differ += (0..4).any(|k| {
+                    let (a, b) = (out[k][j], want[k]);
+                    a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan())
+                }) as usize;
+            }
+        }
+        (differ, fast)
+    }
+}
+
+/// `qv::renorm4_any` bitwise the scalar on blocks on, off and partly off its fast path, on every
+/// backend this CPU runs, a third of the blocks on it at least. Controls: dropping the ladder test or
+/// the lead's bound changes bits. Dropping the normalization test changes none here; it stays so that
+/// the fast path rests on exactness alone.
+#[test]
+fn renorm4_any_fast_path_matches_scalar() {
+    for (b, (differ, fast)) in simd::for_each_available(FastPath(0)) {
+        println!("{b}: {fast} of {} blocks on the fast path", N / 8);
+        assert_eq!(differ, 0, "{b}");
+        assert!(fast >= N / 8 / 3, "{b}: {fast} blocks on the fast path");
+    }
+    for skip in [1, 3] {
+        for (b, (differ, _)) in simd::for_each_available(FastPath(skip)) {
+            println!("{b}: test {skip} dropped, {differ} lanes differ");
+            assert!(differ > 0, "{b}: test {skip} dropped and no lane differs");
+        }
+    }
 }

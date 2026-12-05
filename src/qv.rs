@@ -120,13 +120,28 @@ fn grow_expansion<S: Simd>(e: &mut [V8<S>; 8], m: usize, b: V8<S>) {
 #[inline(always)]
 pub fn renorm4_any<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S>; 4] {
     let r = renorm4(c0, c1, c2, c3);
+    let z = V8::zero();
+    let h = V8::splat(0.5 * f64::EPSILON);
+    let normal = (0..3).fold(z.eq(z), |m, k| m.and(h.mul(r[k].abs()).ge(r[k + 1].abs())));
+    // |c_(k+1)| 2^53 <= |c_k|: exact, where 2^-53 |c_k| may round as a subnormal; NaN fails it
+    let p53 = V8::splat(f64::from_bits((1023 + 53) << 52));
+    let below = |a: V8<S>, b: V8<S>| a.abs().ge(b.abs().mul(p53));
+    // Grow-Expansion adds c0 + c1 first, which can overflow near f64::MAX where renorm4 does not
+    let ladder = V8::splat(f64::from_bits((1023 + 1000) << 52))
+        .gt(c0.abs())
+        .and(below(c0, c1))
+        .and(below(c1, c2))
+        .and(below(c2, c3));
+    // on the ladder renorm4's quick two-sums are exact (any_order's module doc): no Grow-Expansion
+    if ladder.and(normal).bits() == 0xff {
+        return r;
+    }
     let inf = V8::splat(f64::INFINITY);
     let finite = inf
         .gt(c0.abs())
         .and(inf.gt(c1.abs()))
         .and(inf.gt(c2.abs()))
         .and(inf.gt(c3.abs()));
-    let z = V8::zero();
     let mut e = [z; 8];
     e[0] = c0;
     for (m, c) in [c1, c2, c3].into_iter().enumerate() {
@@ -136,8 +151,6 @@ pub fn renorm4_any<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S
     for (k, x) in r.into_iter().enumerate() {
         grow_expansion(&mut e, 4 + k, x.neg());
     }
-    let h = V8::splat(0.5 * f64::EPSILON);
-    let normal = (0..3).fold(z.eq(z), |m, k| m.and(h.mul(r[k].abs()).ge(r[k + 1].abs())));
     let exact = e.iter().fold(normal, |m, x| m.and(x.eq(z)));
     let keep = exact.or(finite.not());
     std::array::from_fn(|k| keep.sel(r[k], g[k]))
