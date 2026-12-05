@@ -264,15 +264,56 @@ fn lane_inputs() -> Vec<[DD; 8]> {
         .collect()
 }
 
+/// 8 lanes of inputs over the whole range of f64, subnormals included, with full low parts where they stay normal: a
+/// third of them within 2^24 of either end, where the scaling takes factors of 2^1000 and the powers of `PQ_ENDS`
+/// overflow or underflow; and a special value now and then
+fn end_inputs() -> Vec<[DD; 8]> {
+    let mut r = Rng(0x7e1d_0a55);
+    (0..500)
+        .map(|i| {
+            std::array::from_fn(|_| {
+                let e = match r.next_u64() % 3 {
+                    0 => 1023 - (r.next_u64() % 24) as i32,
+                    1 => -1074 + (r.next_u64() % 60) as i32,
+                    _ => (r.next_u64() % 2098) as i32 - 1074,
+                };
+                if i % 8 == 0 && r.next_u64().is_multiple_of(4) {
+                    return DD::from_f64([0.0, f64::INFINITY, f64::NAN, -2.0][(r.next_u64() % 4) as usize]);
+                }
+                let hi = (1.0 + r.unit()) * 2f64.powi(e.max(-1022)) * 2f64.powi((e + 1022).min(0));
+                DD::new(hi, r.sym() * hi * 2f64.powi(-53))
+            })
+        })
+        .collect()
+}
+
+/// exponents that send `end_inputs` past both ends of the range, and the scaling past 2^1000
+const PQ_ENDS: [(i32, u32); 8] = [(1, 1), (-1, 1), (3, 2), (-5, 3), (7, 4), (2, 7), (-2, 9), (1, 1000)];
+
+/// Pass, written before the first run: on every backend this CPU has, every lane of `DV::powr`, `QV::powr`, `OV::powr`
+/// and `V8::powr` is the scalar's power of its value, as in `vector_powers_are_the_scalar_on_every_lane`, over 4000
+/// lanes of `end_inputs` and the exponents of `PQ_ENDS`: overflowing and underflowing results, subnormal values and
+/// the scaling's steps of 2^1000, which some lanes take and others do not. The control: the power p + 1 differs from
+/// the scalar's power p on some lanes.
+#[test]
+fn vector_powers_are_the_scalar_at_the_range_ends() {
+    for (name, (bad, control)) in simd::for_each_available(VecVsScalar(end_inputs(), &PQ_ENDS)) {
+        println!("{name}: {bad} lanes differ, the power p + 1 {control}");
+        assert_eq!(bad, 0, "{name}");
+        assert!(control > 0, "{name}: control did not fire");
+    }
+}
+
 fn dv_of<S: Simd>(x: &[DD; 8]) -> DV<S> {
     let (h, l): (Vec<f64>, Vec<f64>) = x.iter().map(|d| (d.hi, d.lo)).unzip();
     DV::load(&h, &l)
 }
 
 /// per backend, the count of lanes of `DV::powr`, `QV::powr`, `OV::powr` and `V8::powr` that differ from the scalar
-/// power of their value (bit for bit, NaNs as NaNs), and the count for the vectors' power p + 1 against p
+/// power of their value (bit for bit, NaNs as NaNs) for the exponents given, and the count for the vectors' power p + 1
+/// against p
 #[derive(Clone)]
-struct VecVsScalar(Vec<[DD; 8]>);
+struct VecVsScalar(Vec<[DD; 8]>, &'static [(i32, u32)]);
 
 impl Kernel for VecVsScalar {
     type Output = (usize, usize);
@@ -284,7 +325,7 @@ impl Kernel for VecVsScalar {
             (a.to_f64().is_nan() && b.to_f64().is_nan()) || a.x.map(f64::to_bits) == b.x.map(f64::to_bits)
         };
         for x in &self.0 {
-            for &(p, q) in &PQ {
+            for &(p, q) in self.1 {
                 let v = dv_of::<S>(x);
                 let (d, d1) = (v.powr(p, q), v.powr(p + 1, q));
                 let qv = QV::<S>::from_lanes(&x.map(QD::from_dd));
@@ -311,7 +352,7 @@ impl Kernel for VecVsScalar {
 /// power p + 1 differs from the scalar's power p on some lanes.
 #[test]
 fn vector_powers_are_the_scalar_on_every_lane() {
-    for (name, (bad, control)) in simd::for_each_available(VecVsScalar(lane_inputs())) {
+    for (name, (bad, control)) in simd::for_each_available(VecVsScalar(lane_inputs(), &PQ)) {
         println!("{name}: {bad} lanes differ, the power p + 1 {control}");
         assert_eq!(bad, 0, "{name}");
         assert!(control > 0, "{name}: control did not fire");
