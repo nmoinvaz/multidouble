@@ -34,6 +34,8 @@ const ADD: u8 = 0;
 const MUL: u8 = 1;
 const DIV: u8 = 2;
 const SUB: u8 = 3;
+/// `DD::fast_div`: an op of `fast_div` alone, not of `dd_op`
+const FAST_DIV: u8 = 4;
 
 fn slice<'a>(a: &'a PyReadonlyArray1<f64>, name: &str) -> PyResult<&'a [f64]> {
     a.as_slice()
@@ -73,6 +75,7 @@ impl Kernel for Elementwise<'_> {
                 ADD => x + y,
                 MUL => x * y,
                 DIV => x / y,
+                FAST_DIV => x.fast_div(y),
                 _ => x - y,
             };
             r.store(&mut oh[i..i + 8], &mut ol[i..i + 8]);
@@ -90,6 +93,7 @@ impl Kernel for Elementwise<'_> {
                 ADD => x + y,
                 MUL => x * y,
                 DIV => x / y,
+                FAST_DIV => x.fast_div(y),
                 _ => x - y,
             };
             oh[i] = r.hi;
@@ -106,11 +110,6 @@ fn elementwise<'py>(
     bh: PyReadonlyArray1<'py, f64>,
     bl: PyReadonlyArray1<'py, f64>,
 ) -> PyResult<Pair<'py>> {
-    if op > SUB {
-        return Err(PyValueError::new_err(format!(
-            "op must be 0 (add), 1 (mul), 2 (div) or 3 (sub), not {op}"
-        )));
-    }
     let (a0, a1, b0, b1) = (
         slice(&ah, "ah")?,
         slice(&al, "al")?,
@@ -145,6 +144,11 @@ fn dd_op<'py>(
     bh: PyReadonlyArray1<'py, f64>,
     bl: PyReadonlyArray1<'py, f64>,
 ) -> PyResult<Pair<'py>> {
+    if op > SUB {
+        return Err(PyValueError::new_err(format!(
+            "op must be 0 (add), 1 (mul), 2 (div) or 3 (sub), not {op}"
+        )));
+    }
     elementwise(py, op, ah, al, bh, bl)
 }
 
@@ -194,6 +198,20 @@ fn div<'py>(
     bl: PyReadonlyArray1<'py, f64>,
 ) -> PyResult<Pair<'py>> {
     elementwise(py, DIV, ah, al, bh, bl)
+}
+
+/// a / b in double-double by two quotients (`DD::fast_div`), elementwise: (hi, lo), where `div`
+/// takes three. Within 15 u^2 + 56 u^3 relative, u = 2^-53, for normalized pairs (|lo| at most half
+/// an ulp of hi), a finite nonzero divisor and no underflow or overflow
+#[pyfunction]
+fn fast_div<'py>(
+    py: Python<'py>,
+    ah: PyReadonlyArray1<'py, f64>,
+    al: PyReadonlyArray1<'py, f64>,
+    bh: PyReadonlyArray1<'py, f64>,
+    bl: PyReadonlyArray1<'py, f64>,
+) -> PyResult<Pair<'py>> {
+    elementwise(py, FAST_DIV, ah, al, bh, bl)
 }
 
 /// z + d elementwise for a quad-double z (four parts in any order, summed exactly as `QD::from_sum` does) and a
@@ -1220,6 +1238,7 @@ fn _multidouble(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sub, m)?)?;
     m.add_function(wrap_pyfunction!(mul, m)?)?;
     m.add_function(wrap_pyfunction!(div, m)?)?;
+    m.add_function(wrap_pyfunction!(fast_div, m)?)?;
     m.add_function(wrap_pyfunction!(dd_dot, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matvec, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matmul, m)?)?;
