@@ -343,64 +343,82 @@ struct ScaledLanes<L> {
 
 /// `ldexp` on the lanes, lane j by n_j: each lane takes the scalar's factors, the lanes still above 2^1000 the next
 /// one and the others none
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
-fn ldexp_lanes<L: Lanes>(mut y: L, n: [i64; 8]) -> L {
-    let mut n = n.map(|v| v.clamp(-4000, 4000));
-    loop {
-        let (mut big, mut f) = (0u8, [1.0; 8]);
-        for j in 0..8 {
-            if n[j].abs() > 1000 {
-                let e = n[j].signum() * 1000;
-                (big, f[j], n[j]) = (big | 1 << j, two(e), n[j] - e);
+#[inline]
+fn ldexp_lanes<L: Lanes>(y: L, n: [i64; 8]) -> L {
+    // compiled once per backend with its features rather than into every caller, as are the helpers below
+    L::S::hot(
+        #[inline(always)]
+        move || {
+            let mut y = y;
+            let mut n = n.map(|v| v.clamp(-4000, 4000));
+            loop {
+                let (mut big, mut f) = (0u8, [1.0; 8]);
+                for j in 0..8 {
+                    if n[j].abs() > 1000 {
+                        let e = n[j].signum() * 1000;
+                        (big, f[j], n[j]) = (big | 1 << j, two(e), n[j] - e);
+                    }
+                }
+                if big == 0 {
+                    return y.mul_v(V8::from_array(n.map(two)));
+                }
+                y = L::sel(mask(big), y.mul_v(V8::from_array(f)), y);
             }
-        }
-        if big == 0 {
-            return y.mul_v(V8::from_array(n.map(two)));
-        }
-        y = L::sel(mask(big), y.mul_v(V8::from_array(f)), y);
-    }
+        },
+    )
 }
 
 /// `scaled` on the lanes
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn scaled_lanes<L: Lanes>(y: L, e: [i64; 8]) -> ScaledLanes<L> {
-    let h = y.get();
-    let t: [i64; 8] = std::array::from_fn(|j| floor_log2_rounded(h[j].to_f64()));
-    ScaledLanes {
-        y: ldexp_lanes(y, t.map(|v| -v)),
-        e: std::array::from_fn(|j| e[j] + t[j]),
-    }
+    L::S::hot(
+        #[inline(always)]
+        move || {
+            let h = y.get();
+            let t: [i64; 8] = std::array::from_fn(|j| floor_log2_rounded(h[j].to_f64()));
+            ScaledLanes {
+                y: ldexp_lanes(y, t.map(|v| -v)),
+                e: std::array::from_fn(|j| e[j] + t[j]),
+            }
+        },
+    )
 }
 
 /// `pow_u` on the lanes: the same squarings and products on every lane
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn pow_u_lanes<L: Lanes>(x: ScaledLanes<L>, n: u32) -> ScaledLanes<L> {
-    debug_assert!(n >= 1);
-    let (mut acc, mut b, mut n) = (None::<ScaledLanes<L>>, x, n);
-    loop {
-        if n & 1 == 1 {
-            acc = Some(acc.map_or(b, |a| scaled_lanes(a.y * b.y, std::array::from_fn(|j| a.e[j] + b.e[j]))));
-        }
-        n >>= 1;
-        if n == 0 {
-            return acc.expect("n >= 1");
-        }
-        b = scaled_lanes(b.y * b.y, b.e.map(|e| 2 * e));
-    }
+    L::S::hot(
+        #[inline(always)]
+        move || {
+            debug_assert!(n >= 1);
+            let (mut acc, mut b, mut n) = (None::<ScaledLanes<L>>, x, n);
+            loop {
+                if n & 1 == 1 {
+                    acc = Some(acc.map_or(b, |a| scaled_lanes(a.y * b.y, std::array::from_fn(|j| a.e[j] + b.e[j]))));
+                }
+                n >>= 1;
+                if n == 0 {
+                    return acc.expect("n >= 1");
+                }
+                b = scaled_lanes(b.y * b.y, b.e.map(|e| 2 * e));
+            }
+        },
+    )
 }
 
 /// `root` on the lanes, lane j's t_j
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+#[inline]
 fn root_lanes<L: Lanes>(y: L, t: [i64; 8], q: u32) -> L {
-    let lt = L::splat(L::R::from_f64(2.0).ln()).mul_v(V8::from_array(t.map(|v| v as f64)));
-    let r = ((y.ln() + lt) * L::splat(L::R::recip_int(q as u64))).exp();
-    let rq = pow_u_lanes(scaled_lanes(r, [0; 8]), q - 1);
-    let d = ldexp_lanes(y / rq.y, std::array::from_fn(|j| t[j] - rq.e[j]));
-    r + (d - r) / L::splat(L::R::from_f64(q as f64))
+    L::S::hot(
+        #[inline(always)]
+        move || {
+            let lt = L::splat(L::R::from_f64(2.0).ln()).mul_v(V8::from_array(t.map(|v| v as f64)));
+            let r = ((y.ln() + lt) * L::splat(L::R::recip_int(q as u64))).exp();
+            let rq = pow_u_lanes(scaled_lanes(r, [0; 8]), q - 1);
+            let d = ldexp_lanes(y / rq.y, std::array::from_fn(|j| t[j] - rq.e[j]));
+            r + (d - r) / L::splat(L::R::from_f64(q as f64))
+        },
+    )
 }
 
 /// `powr` on the lanes, each lane bitwise the scalar's power of its value
