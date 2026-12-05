@@ -1040,6 +1040,10 @@ macro_rules! simd {
         }
     };
     (@hot always $feat:literal) => {
+        #[inline(always)]
+        fn shared<T>(f: impl FnOnce() -> T) -> T {
+            f()
+        }
         // f is compiled in a function with the backend's features, so its lane operations inline there; that function
         // is not forced into the caller, so a long f is not copied into every one.
         #[inline(always)]
@@ -1059,6 +1063,10 @@ macro_rules! simd {
     };
     (@hot always) => {
         #[inline(always)]
+        fn shared<T>(f: impl FnOnce() -> T) -> T {
+            f()
+        }
+        #[inline(always)]
         fn hot<T>(f: impl FnOnce() -> T) -> T {
             f()
         }
@@ -1068,6 +1076,10 @@ macro_rules! simd {
         }
     };
     (@hot hint) => {
+        #[inline]
+        fn shared<T>(f: impl FnOnce() -> T) -> T {
+            f()
+        }
         #[inline]
         fn hot<T>(f: impl FnOnce() -> T) -> T {
             f()
