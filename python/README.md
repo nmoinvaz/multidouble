@@ -18,6 +18,8 @@ print(md.isa())                           # the SIMD backend in use, detected at
 - `add`, `sub`, `mul`, `div(ah, al, bh, bl)`: elementwise, any length, 8 lanes at a time on the best SIMD backend the
   CPU has (AVX-512, AVX2, SSE2, NEON or plain), bitwise the same results on every backend; `dd_op(op, ...)` with op 0
   add, 1 mul, 2 div, 3 sub.
+- `fast_div(ah, al, bh, bl)`: elementwise division by two quotients where `div` takes three, in about a quarter of
+  the time, within 15 2^-106 + 56 2^-159 relative.
 - `dd_dot(xh, xl, yh, yl)`: a dot product in double-double, 8 lanes at a time and then the lane sums, to about
   (n / 8 + 12) 2^-106 of sum |x_i y_i|; returns (hi, lo) as floats.
 - `dd_matvec(Ah, Al, vh, vl)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row of the result

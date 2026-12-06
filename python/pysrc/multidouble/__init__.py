@@ -5,6 +5,8 @@ A double-double array is a pair of float64 arrays (hi, lo) with value hi + lo el
 Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``isa()``):
 
 - ``add``, ``sub``, ``mul``, ``div``: elementwise operations; ``dd_op(op, ...)`` with op 0 add, 1 mul, 2 div, 3 sub;
+- ``fast_div``: elementwise division by two quotients where ``div`` takes three, in about a quarter of the time,
+  within 15 2^-106 + 56 2^-159 relative;
 - ``dd_dot``: a dot product in double-double (8 lanes at a time, then the lane sums), to about (n / 8 + 12) 2^-106 of
   sum |x_i y_i|;
 - ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry a ``dd_dot``;
@@ -118,6 +120,15 @@ def mul(ah, al, bh, bl):
 def div(ah, al, bh, bl):
     """a / b in double-double, elementwise: (hi, lo)"""
     return _md.div(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+
+
+def fast_div(ah, al, bh, bl):
+    """a / b in double-double by two quotients, elementwise: (hi, lo), within 15 2^-106 + 56 2^-159
+    relative; div takes three, in about four times the time"""
+    return _md.fast_div(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+
+
+__all__ += ["fast_div"]
 
 
 def dd_matvec(ah, al, vh, vl):
