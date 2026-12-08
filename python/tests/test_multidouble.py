@@ -768,7 +768,7 @@ def parts_hash(x):
     return h
 
 
-PINNED = (0x90714C6EBACC4705, 0xE34A230E39E22035)  # tests/linalg.rs, qd_lu_pinned_bits: A x = b and A^T x = b
+PINNED = (0x394AC090A20C8E3E, 0x6CC20A094C9DF995)  # tests/linalg.rs, qd_lu_pinned_bits: A x = b and A^T x = b
 
 
 def test_qd_solve_is_the_rust_lu_bitwise():

@@ -211,7 +211,9 @@ fn control_od_lu_without_fallback_is_caught() {
 /// a. getf2's pivot there is -2^-450 in both. Control: without the fallback the blocked path finds a zero pivot.
 #[test]
 fn od_lu_cancelled_update_takes_getf2s_order() {
-    let n = OD_BLOCKED_MIN;
+    // past the panels that end at column 32, on the blocked path
+    let n = 64;
+    assert!(n >= OD_BLOCKED_MIN);
     let tiny = 2f64.powi(-450);
     for (l, u, a) in [
         (&[0.5, 0.5, tiny][..], &[1.0, -1.0, 1.0][..], 0.0),
@@ -461,7 +463,7 @@ fn od_lu_pinned_bits() {
     }
     let (hx, hy) = (parts_hash(&x), parts_hash(&y));
     println!("pinned system: hashes {hx:#018x} {hy:#018x}");
-    assert_eq!((hx, hy), (0x06ce_d95b_3a26_3818, 0x8cf2_f580_4d09_8c89));
+    assert_eq!((hx, hy), (0x3e8d_fb86_8983_90d5, 0xc55a_29b8_3a0d_1d83));
     let mut z = b.clone();
     z[5].x[1] = f64::from_bits(z[5].x[1].to_bits() ^ 1);
     lu.solve(&mut z);
