@@ -889,7 +889,9 @@ fn control_qd_lu_without_fallback_is_caught() {
 /// a. getf2's pivot there is -2^-230 in both. Control: without the fallback the blocked path finds a zero pivot.
 #[test]
 fn qd_lu_cancelled_update_takes_getf2s_order() {
-    let n = QD_BLOCKED_MIN;
+    // past the panels that end at column 32, on the blocked path
+    let n = 64;
+    assert!(n >= QD_BLOCKED_MIN);
     let tiny = 2f64.powi(-230);
     for (l, u, a) in [
         (&[0.5, 0.5, tiny][..], &[1.0, -1.0, 1.0][..], 0.0),
@@ -1087,7 +1089,7 @@ fn qd_lu_pinned_bits() {
     }
     let (hx, hy) = (parts_hash(&x), parts_hash(&y));
     println!("pinned system: hashes {hx:#018x} {hy:#018x}");
-    assert_eq!((hx, hy), (0x90714c6ebacc4705, 0xe34a230e39e22035));
+    assert_eq!((hx, hy), (0x394ac090a20c8e3e, 0x6cc20a094c9df995));
     let mut z = b.clone();
     z[5].x[1] = f64::from_bits(z[5].x[1].to_bits() ^ 1);
     lu.solve(&mut z);

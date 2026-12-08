@@ -149,7 +149,7 @@ def parts_hash(x):
     return h
 
 
-PINNED = (0x06CED95B3A263818, 0x8CF2F5804D098C89)  # tests/odlu.rs, od_lu_pinned_bits: A x = b and A^T x = b
+PINNED = (0x3E8DFB86898390D5, 0xC55A29B83A0D1D83)  # tests/odlu.rs, od_lu_pinned_bits: A x = b and A^T x = b
 
 
 def test_od_solve_is_the_rust_lu_bitwise():

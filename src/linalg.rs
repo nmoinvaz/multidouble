@@ -2478,7 +2478,17 @@ fn join(x: &mut [DD], h: &[f64], l: &[f64]) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Quad-double LU: matrices at least this large take `QDLu::factor_blocked`.
-pub const QD_BLOCKED_MIN: usize = 64;
+pub const QD_BLOCKED_MIN: usize = 32;
+
+/// The panel width of `QDLu::factor_blocked` at order n: 16 columns below n = 208, which leaves fewer updates to
+/// quad-double and more to the trailing products, and the products' largest inner dimension from there
+fn qd_panel(n: usize) -> usize {
+    if n < 208 {
+        16
+    } else {
+        crate::ozaki::KMAX
+    }
+}
 
 /// The blocked quad- and octo-double LUs of at least this order form their trailing sums by SME's outer products
 /// where the CPU has them (`crate::sme`). On Apple M5 smaller orders gain at most 5%, and those below 128 lose
@@ -2688,7 +2698,8 @@ impl QDLu {
         )
     }
 
-    /// Blocked LU with partial pivoting (LAPACK getrf's right-looking order), panels of 32 columns:
+    /// Blocked LU with partial pivoting (LAPACK getrf's right-looking order), panels of 16 or 32 columns
+    /// (`qd_panel`):
     ///  1. the panel is factored as in getf2 (pivot search, row swaps across the matrix, updates of the later panel
     ///     columns);
     ///  2. every column right of the panel gets the panel's updates on the panel's rows, k = j0, j0 + 1, ... in order
@@ -2699,8 +2710,8 @@ impl QDLu {
     ///
     /// An entry of the product errs by at most 2^-216 T_ij, T_ij = max_h |l_ih| sum_h |u_hj| + max_h |u_hj| sum_h
     /// |l_ih|, plus a quad-double rounding: a normwise bound, which keeps the partitioned LU backward stable (Demmel
-    /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's 32 updates in
-    /// quad-double err by about 32 2^-209 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij (rows or
+    /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's at most 32 updates
+    /// in quad-double err by about 32 2^-209 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij (rows or
     /// columns whose parts differ widely in scale, where the normwise bound would lose bits against getf2), the entry
     /// takes the panel's updates in quad-double in order instead, so every entry errs by at most about 2^-206 S_ij.
     /// So does an entry that the product, or its subtraction, cancels to exactly zero with S_ij > 0. The product still
@@ -2722,7 +2733,7 @@ impl QDLu {
         ctl: QdLuControl,
     ) -> Result<QDLu, String> {
         use crate::ozaki::Qd;
-        const QNB: usize = crate::ozaki::KMAX;
+        let qnb = qd_panel(n);
         const QCW: usize = 8;
         S::vectorize(
             #[inline(always)]
@@ -2732,7 +2743,7 @@ impl QDLu {
                 let mut m: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0f64; ld]);
                 let mut j0 = 0;
                 while j0 < n {
-                    let jb = QNB.min(n - j0);
+                    let jb = qnb.min(n - j0);
                     let je = j0 + jb;
                     // 1. the panel, as getf2 on its columns
                     for k in j0..je {
@@ -3274,7 +3285,16 @@ impl Kernel for SolveQd<'_> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Octo-double LU: matrices at least this large take `ODLu::factor_blocked`.
-pub const OD_BLOCKED_MIN: usize = 40;
+pub const OD_BLOCKED_MIN: usize = 24;
+
+/// The panel width of `ODLu::factor_blocked` at order n: 16 columns below n = 384, as `qd_panel`
+fn od_panel(n: usize) -> usize {
+    if n < 384 {
+        16
+    } else {
+        crate::ozaki::KMAX
+    }
+}
 
 /// Variants of `ODLu::factor_control`: the scalar reference of the lanes, and deliberate breakage for the controls of
 /// the accuracy tests.
@@ -3501,8 +3521,8 @@ impl ODLu {
         )
     }
 
-    /// Blocked LU with partial pivoting (LAPACK getrf's right-looking order), panels of 32 columns, as
-    /// `QDLu::factor_blocked`:
+    /// Blocked LU with partial pivoting (LAPACK getrf's right-looking order), panels of 16 or 32 columns
+    /// (`od_panel`), as `QDLu::factor_blocked`:
     ///  1. the panel is factored as in getf2;
     ///  2. every column right of the panel gets the panel's updates on the panel's rows in order (U12);
     ///  3. the rows below take the trailing product L21 U12 at once, by Ozaki scheme II in f64 (`crate::ozaki`): each
@@ -3511,8 +3531,8 @@ impl ODLu {
     ///
     /// An entry of the product errs by at most 2^-435.9 T_ij, T_ij = max_h |l_ih| sum_h |u_hj| + max_h |u_hj| sum_h
     /// |l_ih|, plus an octo-double rounding: a normwise bound, which keeps the partitioned LU backward stable (Demmel
-    /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's 32 updates in
-    /// octo-double err by about 32 2^-418 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij, or either
+    /// and Higham, Stability of block algorithms with fast level-3 BLAS, ACM TOMS 18, 1992). getf2's at most 32 updates
+    /// in octo-double err by about 32 2^-418 S_ij, S_ij = sum_h |l_ih u_hj|. Where T_ij exceeds 2^10 S_ij, or either
     /// overflows, the entry takes the panel's updates in octo-double in order instead, so every entry errs by at most
     /// about 2^-423.7 S_ij, most of it the rounding to octo-double. So does an entry that the product, or its
     /// subtraction, cancels to exactly zero with S_ij > 0. The product still drops terms below 2^-439 of a row's scale,
@@ -3534,7 +3554,7 @@ impl ODLu {
         ctl: OdLuControl,
     ) -> Result<ODLu, String> {
         use crate::ozaki::Od;
-        const QNB: usize = crate::ozaki::KMAX;
+        let qnb = od_panel(n);
         const QCW: usize = 8;
         S::vectorize(
             #[inline(always)]
@@ -3544,7 +3564,7 @@ impl ODLu {
                 let mut m: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0f64; ld]);
                 let mut j0 = 0;
                 while j0 < n {
-                    let jb = QNB.min(n - j0);
+                    let jb = qnb.min(n - j0);
                     let je = j0 + jb;
                     // 1. the panel, as getf2 on its columns
                     for k in j0..je {

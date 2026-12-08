@@ -20,8 +20,9 @@ from graph_extras import polyline
 
 DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "docs")
 REPO = "https://github.com/nmoinvaz/multidouble"
-# per format: its name, the order from which factor takes the blocked path (linalg::QD_BLOCKED_MIN, OD_BLOCKED_MIN),
-# the time axis's range in ms, and the offsets of the two callouts' labels
+# per format: its name, the order from which factor took the blocked path in 6.4.0 (linalg::QD_BLOCKED_MIN,
+# OD_BLOCKED_MIN), for data whose settings line does not record it as blocked_min, the time axis's range in ms, and
+# the offsets of the two callouts' labels
 FORMATS = {
     "qd": ("quad-double", 64, (0.1, 2000), ((26, 48), (-6, 150))),
     "od": ("octo-double", 40, (1, 10000), ((14, -170), (-6, 150))),
@@ -89,9 +90,10 @@ for left, (meta, rows) in zip(lefts, panels):
     better_hint(svg, left, top, pw, ph, where="right", label="faster", reverse=True)
     # points of interest: the order from which factor takes the blocked path, and the largest order
     by_n = {r["n"]: r for r in rows}
-    for n, (dx, dy) in zip((BLOCKED_MIN, rows[-1]["n"]), OFFSETS):
+    blocked_min = meta.get("blocked_min", BLOCKED_MIN)
+    for n, (dx, dy) in zip((blocked_min, rows[-1]["n"]), OFFSETS):
         x, y = dodged["blocked_ms"][n]
-        what = "blocked from here" if n == BLOCKED_MIN else f"n = {n}"
+        what = "blocked from here" if n == blocked_min else f"n = {n}"
         callout(svg, x, y, f"{what}: {fmt_pct(change(by_n[n])).replace('-', '−')}", dx=dx, dy=dy)
 
 body_bottom = top + ph + 44

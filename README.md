@@ -117,15 +117,16 @@ On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves kee
 
 ![The error of Hilbert solves in f64, double-double, quad-double and octo-double as the matrix size grows, animated](docs/hilbert.svg)
 
-From n = 64 `QDLu` is blocked. It factors panels of 32 columns as getf2 does, and forms each trailing product exactly
-in `f64` by Ozaki scheme II [[11]](#ref-oui26), from residues modulo 18 primes. Entries where that product could lose
-bits against the quad-double updates take those updates instead. At n = 512 it factors in 24% of getf2's time on an
-Apple M5 and in 31% on an Intel Core i7-7700, with errors of the same size:
+From n = 32 `QDLu` is blocked. It factors panels of 16 columns below n = 208 and of 32 from there as getf2 does, and
+forms each trailing product exactly in `f64` by Ozaki scheme II [[11]](#ref-oui26), from residues modulo 18 primes.
+Entries where that product could lose bits against the quad-double updates take those updates instead. At n = 512 it
+factors in 24% of getf2's time on an Apple M5 and in 31% on an Intel Core i7-7700, with errors of the same size:
 
 ![Time to factor a quad-double matrix by getf2 and by the blocked order with Ozaki II trailing products against n, on ARM64 and x86-64](docs/qd-lu.svg)
 
-`ODLu` is blocked the same way from n = 40, from residues modulo 36 primes. Its updates cost more than `QDLu`'s, so
-the exact products save more: at n = 512 it factors in 17% of getf2's time on both machines, with the same errors:
+`ODLu` is blocked the same way from n = 24, its panels 16 columns wide below n = 384, from residues modulo 36 primes.
+Its updates cost more than `QDLu`'s, so the exact products save more: at n = 512 it factors in 17% of getf2's time on
+both machines, with the same errors:
 
 ![Time to factor an octo-double matrix by getf2 and by the blocked order with Ozaki II trailing products against n, on ARM64 and x86-64](docs/od-lu.svg)
 

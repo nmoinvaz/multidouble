@@ -12,13 +12,13 @@
 
 use std::hint::black_box;
 
-use multidouble::linalg::{ld_for, ODLu, QDLu};
+use multidouble::linalg::{self, ld_for, ODLu, QDLu};
 use multidouble::od::{OdAcc, OD};
 use multidouble::qd::{QdAcc, QD};
 
 /// the orders timed, per format: each from below the order at which `factor` takes the blocked path
-const NS_QD: [usize; 9] = [32, 48, 64, 96, 128, 192, 256, 384, 512];
-const NS_OD: [usize; 10] = [32, 40, 48, 64, 96, 128, 192, 256, 384, 512];
+const NS_QD: [usize; 10] = [24, 32, 48, 64, 96, 128, 192, 256, 384, 512];
+const NS_OD: [usize; 11] = [16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512];
 const RUNS: usize = 7;
 
 /// splitmix64
@@ -237,12 +237,23 @@ fn main() {
     performance_core();
     let od = std::env::args().nth(1).as_deref() == Some("od");
     // the run's settings first, for the graph's subtitle and footnote: a commit hash would not survive a rebase merge,
-    // so the crate's version and the date name what was measured
+    // so the crate's version and the date name what was measured; the order from which factor takes the blocked path,
+    // for the graph's callout
+    let blocked_min = if od {
+        linalg::OD_BLOCKED_MIN
+    } else {
+        linalg::QD_BLOCKED_MIN
+    };
     println!(
-        r#"{{"format": "{}", "isa": "{}", "arch": "{}", "runs": {RUNS}, "version": "{}", "date": "{}", "machine": "{}"}}"#,
+        concat!(
+            r#"{{"format": "{}", "isa": "{}", "arch": "{}", "runs": {}, "blocked_min": {}, "#,
+            r#""version": "{}", "date": "{}", "machine": "{}"}}"#
+        ),
         if od { "od" } else { "qd" },
         multidouble::simd::isa(),
         std::env::consts::ARCH,
+        RUNS,
+        blocked_min,
         env!("CARGO_PKG_VERSION"),
         utc_date(),
         machine()
