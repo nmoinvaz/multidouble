@@ -5,7 +5,7 @@
 //! octo-double solve and arrays are in `octo`.
 use multidouble::dd::{self, DD};
 use multidouble::dv::{self, DDotAcc, DV};
-use multidouble::linalg::{ld_for, DDLu, DdLuControl, QDLu, QdLuControl};
+use multidouble::linalg::{ld_for, DDLu, DdLuControl, QDLu, QdLuControl, QdRefineControl, QD_REFINE_STEPS};
 use multidouble::qd::QD;
 use multidouble::qv::{axpy_parts, renorm4_any, QV};
 use multidouble::simd::{self, Kernel, Simd};
@@ -779,12 +779,15 @@ fn solve_cols(py: Python<'_>, lu: &QDLu, cols: &mut [Vec<QD>], transpose: bool) 
     });
 }
 
-/// x with A x = b in quad-double, by LU with partial pivoting (the crate's `QDLu`): A as four (n, n) row-major part
-/// arrays, b as four part arrays of shape (n,) or (n, k) (k right-hand sides, the columns of b), each entry the exact
-/// sum of its parts in any order. Returns the four parts of x, of b's shape. Raises ValueError if A is singular, if A
-/// or b has a non-finite entry, or for mismatched shapes.
+/// x with A x = b in quad-double, by LU with partial pivoting (the crate's `QDLu`) refined in octo-double
+/// (`QDLu::solve_refined`, each column on its own): A as four (n, n) row-major part arrays, b as four part arrays of
+/// shape (n,) or (n, k) (k right-hand sides, the columns of b), each entry the exact sum of its parts in any order.
+/// max_steps: the most refinement steps (0 for the LU's solution alone, the bits of `QDLu.solve`). control: "none", or
+/// "resid_qd" (each step's residual in quad-double, a breakage for the tests' controls). Returns the four parts of x,
+/// of b's shape. Raises ValueError if A is singular, if A or b has a non-finite entry, or for mismatched shapes.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
+#[pyo3(signature = (a0, a1, a2, a3, b0, b1, b2, b3, max_steps = QD_REFINE_STEPS, control = "none"))]
 fn qd_solve<'py>(
     py: Python<'py>,
     a0: PyReadonlyArray2<'py, f64>,
@@ -795,14 +798,30 @@ fn qd_solve<'py>(
     b1: PyReadonlyArrayDyn<'py, f64>,
     b2: PyReadonlyArrayDyn<'py, f64>,
     b3: PyReadonlyArrayDyn<'py, f64>,
+    max_steps: usize,
+    control: &str,
 ) -> PyResult<DynParts<'py>> {
+    let ctl = match control {
+        "none" => QdRefineControl::None,
+        "resid_qd" => QdRefineControl::ResidQd,
+        _ => return Err(PyValueError::new_err(format!("unknown control {control:?}"))),
+    };
     let (n, ld, c) = qd_matrix([&a0, &a1, &a2, &a3])?;
     // b is read and checked before the factorization, which costs n^3 / 3 quad-double updates
     let (shape, mut cols) = qd_rhs([&b0, &b1, &b2, &b3], n)?;
+    // the refinement's residuals read A, which the factorization takes
+    let a = (max_steps > 0).then(|| c.clone());
     let lu = py
         .detach(|| QDLu::factor(n, ld, c, false))
         .map_err(PyValueError::new_err)?;
-    solve_cols(py, &lu, &mut cols, false);
+    match &a {
+        Some(a) => py.detach(|| {
+            for x in cols.iter_mut() {
+                lu.solve_refined_control(a, x, max_steps, ctl);
+            }
+        }),
+        None => solve_cols(py, &lu, &mut cols, false),
+    }
     qd_parts(py, &shape, &cols)
 }
 

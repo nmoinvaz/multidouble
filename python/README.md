@@ -41,10 +41,12 @@ print(md.isa())                           # the SIMD backend in use, detected at
   right-hand sides eight to a lane vector, each column bitwise its own solve. With the factors of `DDLu(Ah, Al)`,
   normalized parts and `transpose=False` it gives the bits of `dd_solve` with `max_steps=0`. Both raise `ValueError`
   for a singular A and for entries that are not finite.
-- `qd_solve(a0, a1, a2, a3, b0, b1, b2, b3)`: x with A x = b by LU with partial pivoting in quad-double, A as four
-  (n, n) part arrays and b as four part arrays of shape (n,) or (n, k) (k right-hand sides), each entry the exact sum of
-  its parts in any order; returns the four parts of x, of b's shape, to about cond(A) 2^-209. `QDLu(a0, a1, a2, a3)`
-  factors A once, and its `solve(b0, b1, b2, b3, transpose=False)` gives the bits of `qd_solve` (or solves A^T x = b)
+- `qd_solve(a0, a1, a2, a3, b0, b1, b2, b3, max_steps=10)`: x with A x = b by LU with partial pivoting in quad-double,
+  A as four (n, n) part arrays and b as four part arrays of shape (n,) or (n, k) (k right-hand sides), each entry the
+  exact sum of its parts in any order; returns the four parts of x, of b's shape. With `max_steps=10` (the default)
+  each column is refined with b - A x in octo-double, to x rounded to quad-double after two steps at cond(A) = 10^31,
+  where the LU alone (`max_steps=0`) errs by about cond(A) 2^-209. `QDLu(a0, a1, a2, a3)` factors A once, and its
+  `solve(b0, b1, b2, b3, transpose=False)` gives the bits of `qd_solve` with `max_steps=0` (or solves A^T x = b)
   without factoring again. Both raise `ValueError` for a singular A and for entries that are not finite.
 - `dd_logdet(Ah, Al, par=False, control="none")`, `qd_logdet(a0, a1, a2, a3, par=False, control="none")`: the sign and ln|det A| of a real square
   matrix by the LU of `dd_solve` or `qd_solve`, returned with the smallest and largest pivot magnitude as four floats
