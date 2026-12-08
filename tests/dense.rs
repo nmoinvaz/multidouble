@@ -1,8 +1,9 @@
-//! `dense::inv`, `dense::lstsq` and `dense::eigh` on planted problems whose answers are known exactly, the symmetric
-//! Pascal matrices P_n (p_ij = C(i + j, i)) at cond(P_n) = 2.8e15, 4.2e16 and 6.4e17 for n = 15, 16, 17: integers
-//! with integer inverses and eigenvalues in reciprocal pairs, and D P_n for a diagonal D. Each routine also gives the same bits on every backend
-//! this CPU has, and those bits are pinned, so that CI checks them on every target. Each check has a control: the
-//! routine's breakage (`InvControl::ResidDd`, `QrControl::TauSign`, `EighControl::SkipPair`) must fail it.
+//! `dense::inv`, `dense::solve`, `dense::lstsq` and `dense::eigh` on planted problems whose answers are known exactly,
+//! the symmetric Pascal matrices P_n (p_ij = C(i + j, i)) at cond(P_n) = 2.8e15, 4.2e16 and 6.4e17 for n = 15, 16,
+//! 17: integers with integer inverses and eigenvalues in reciprocal pairs, and D P_n for a diagonal D. Each routine
+//! also gives the same bits on every backend this CPU has, and those bits are pinned, so that CI checks them on every
+//! target. Each check has a control: the routine's breakage (`InvControl::ResidDd`, `QrControl::TauSign`,
+//! `EighControl::SkipPair`) must fail it.
 #![allow(clippy::needless_range_loop)]
 mod common;
 use common::Rng;
@@ -120,6 +121,61 @@ fn inverse_rejects_singular_and_non_square() {
     assert!(dense::inv(&DdMat::zeros(3, 2), 4).is_err());
     let e = dense::inv(&DdMat::zeros(0, 0), 4).unwrap();
     assert!(e.converged && e.steps == 0 && e.x.rows == 0);
+}
+
+#[test]
+fn solve_recovers_a_planted_solution() {
+    // A = D P_n as in `inverse_of_scaled_pascal_is_known`, x_i = (-1)^i (i + 1) and b = A x, exact in double-double
+    // (b_i the product of the f64 d_i and the integer (P_n x)_i, below 2^53). Stated before the run: refinement puts
+    // every entry of x within 2^-104 of its integer. The LU's solution alone (max_steps = 0) and the control's
+    // double-double residual leave about cond(A) 2^-104, above that bound for each n.
+    let (mut lu_misses, mut control_misses) = (0, 0);
+    for n in [15, 16, 17] {
+        let d: Vec<f64> = (0..n).map(|i| 1.0 + i as f64 / 7.0).collect();
+        let p = pascal(n);
+        let a = DdMat::from_fn(n, n, |i, j| p.at(i, j) * DD::from_f64(d[i]));
+        let want: Vec<i128> = (0..n)
+            .map(|i| if i % 2 == 0 { i as i128 + 1 } else { -(i as i128) - 1 })
+            .collect();
+        let b: Vec<DD> = (0..n)
+            .map(|i| {
+                let pi: i128 = (0..n).map(|j| comb((i + j) as u64, i as u64) as i128 * want[j]).sum();
+                assert!(pi.unsigned_abs() < 1 << 53);
+                DD::from_f64(d[i]) * DD::from_f64(pi as f64)
+            })
+            .collect();
+        let err = |x: &[DD]| (0..n).map(|i| rel_to_int(x[i], want[i])).fold(0.0, worst);
+        let got = dense::solve(&a, &b, dense::MAX_STEPS).unwrap();
+        let e = err(&got.x);
+        println!(
+            "D P_{n}: steps {}, converged {}, max relative entry error {e:.1e}",
+            got.steps, got.converged
+        );
+        assert!(got.converged && e <= DD::EPS, "D P_{n}: {e:e}");
+        let lu = dense::solve(&a, &b, 0).unwrap();
+        let le = err(&lu.x);
+        let bad = dense::solve_control(&a, &b, dense::MAX_STEPS, InvControl::ResidDd).unwrap();
+        let be = err(&bad.x);
+        println!("  the LU alone: {le:.1e}; control ResidDd: {be:.1e}");
+        assert_eq!(lu.steps, 0);
+        lu_misses += (le > DD::EPS) as usize;
+        control_misses += (be > DD::EPS) as usize;
+    }
+    assert_eq!(
+        lu_misses, 3,
+        "the LU's solution alone met the bound, which then tests nothing"
+    );
+    assert_eq!(control_misses, 3, "control: the double-double residual passed");
+}
+
+#[test]
+fn solve_rejects_singular_non_square_and_a_short_b() {
+    let ones = DdMat::from_fn(3, 3, |_, _| DD::ONE);
+    assert!(dense::solve(&ones, &[DD::ONE; 3], 4).is_err());
+    assert!(dense::solve(&DdMat::zeros(3, 2), &[DD::ONE; 3], 4).is_err());
+    assert!(dense::solve(&DdMat::eye(3), &[DD::ONE; 2], 4).is_err());
+    let e = dense::solve(&DdMat::zeros(0, 0), &[], 4).unwrap();
+    assert!(e.converged && e.steps == 0 && e.x.is_empty());
 }
 
 /// sum_k a_ik x_k - b_i in quad-double: exact for these integer problems up to quad-double rounding
@@ -285,7 +341,7 @@ impl Kernel for Bits {
         };
         let dd = |w: &mut Vec<u64>, v: DD| w.extend([v.hi.to_bits(), v.lo.to_bits()]);
         let mat = |w: &mut Vec<u64>, m: &DdMat| w.extend(m.hi.iter().chain(&m.lo).map(|v| v.to_bits()));
-        let mut out = vec![Vec::new(); 3];
+        let mut out = vec![Vec::new(); 4];
         for n in [13, 17] {
             let mut a = if n == 17 { pascal(n) } else { random(n, n, &mut r) };
             nudge(&mut a);
@@ -320,6 +376,16 @@ impl Kernel for Bits {
             mat(&mut out[2], &e.v);
             out[2].extend([e.sweeps as u64, e.converged as u64]);
         }
+        for n in [13, 17] {
+            let mut a = if n == 17 { pascal(n) } else { random(n, n, &mut r) };
+            nudge(&mut a);
+            let b: Vec<DD> = (0..n).map(|_| DD::new(r.sym(), r.sym() * 1e-17)).collect();
+            let x = dense::solve_on::<S>(&a, &b, dense::MAX_STEPS, InvControl::None).unwrap();
+            for v in &x.x {
+                dd(&mut out[3], *v);
+            }
+            out[3].extend([x.steps as u64, x.converged as u64, x.correction.to_bits()]);
+        }
         out
     }
 }
@@ -336,10 +402,15 @@ fn dense_results_are_the_same_bits_everywhere() {
     println!("backends: {:?}", runs.iter().map(|(n, _)| *n).collect::<Vec<_>>());
     let nudged = simd::dispatch(Bits { nudge: true });
     common::assert_pinned(
-        &["inv", "lstsq", "eigh"],
+        &["inv", "lstsq", "eigh", "solve"],
         &runs[0].1,
         &nudged,
-        &[0x809f_afde_d013_2a7f, 0xb8b9_50bf_1df2_84b7, 0x51db_ac33_3ec7_2d7f],
+        &[
+            0x809f_afde_d013_2a7f,
+            0xb8b9_50bf_1df2_84b7,
+            0x51db_ac33_3ec7_2d7f,
+            0x199f_c0d9_b976_b295,
+        ],
     );
 }
 

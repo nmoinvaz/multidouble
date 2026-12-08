@@ -1,8 +1,8 @@
-//! Dense double-double linear algebra in one fixed order of operations: the inverse (`inv`), least squares with
-//! (A^T A)^-1 (`lstsq`) and the eigensystem of a symmetric matrix (`eigh`). Each works in double-double and corrects
-//! its result with residuals formed in quad-double. A double-double method alone errs by about cond(A) 2^-104, 14
-//! digits at cond(A) = 10^17; the corrections bring the error back to about 2^-104 relative while cond(A) 2^-104 stays
-//! well below one.
+//! Dense double-double linear algebra in one fixed order of operations: the inverse (`inv`), the solution of a square
+//! system (`solve`), least squares with (A^T A)^-1 (`lstsq`) and the eigensystem of a symmetric matrix (`eigh`). Each
+//! works in double-double and corrects its result with residuals formed in quad-double. A double-double method alone
+//! errs by about cond(A) 2^-104, 14 digits at cond(A) = 10^17; the corrections bring the error back to about 2^-104
+//! relative while cond(A) 2^-104 stays well below one.
 //!
 //! The results are the same bits on every machine. Nothing runs on threads. Sums over a column's rows run on 8-row lane
 //! vectors (`DV`, `QV`, `DDotAcc`, `QDotAcc`, each lane bitwise the scalar operation on every backend), and their 8
@@ -163,7 +163,7 @@ impl DdMat {
     }
 }
 
-/// the default limit on refinement steps of `inv` and `lstsq`
+/// the default limit on refinement steps of `inv`, `solve` and `lstsq`
 pub const MAX_STEPS: usize = 10;
 
 /// the default limit on sweeps of `eigh`
@@ -410,33 +410,70 @@ pub fn inv_on<S: Simd>(a: &DdMat, max_steps: usize, ctl: InvControl) -> Result<I
 /// `inv` of s A, a power of two, mapped back to A^-1 = s (s A)^-1, and whether a correction was not finite
 #[inline(always)]
 fn inv_at<S: Simd>(a: &DdMat, s: f64, max_steps: usize, ctl: InvControl) -> Result<(Inverse, bool), String> {
-    let (n, ld) = (a.rows, a.ld);
+    let n = a.rows;
     let sa = scaled(a, s);
-    let a = &sa;
+    let unit = |j: usize, e: &mut [DD]| {
+        e.fill(DD::ZERO);
+        e[j] = DD::ONE;
+    };
+    let r = refine_at::<S>(&sa, n, unit, max_steps, ctl, "inv: A^-1")?;
+    let out = DdMat::from_fn(n, n, |i, j| r.x[j * n + i].to_dd().mul_pwr2(s));
+    if !out.is_finite() {
+        return Err("inv: A^-1 overflows double-double".into());
+    }
+    let inv = Inverse {
+        x: out,
+        steps: r.steps,
+        converged: r.converged,
+        correction: r.correction,
+    };
+    Ok((inv, r.overflowed))
+}
+
+/// X of `refine_at`, column j at j n, and how its refinement went
+struct RefinedCols {
+    x: Vec<QD>,
+    steps: usize,
+    converged: bool,
+    correction: f64,
+    /// whether a correction was not finite
+    overflowed: bool,
+}
+
+/// X with A X = B for B's m columns, `col(j, e)` writing column j into e (ld entries, the padding zero): the LU's solves
+/// refined in quad-double, all columns together (`inv`'s steps and stopping rule, the correction the largest over the
+/// columns). Err, naming `what`, if the LU fails or a first solve overflows.
+#[inline(always)]
+fn refine_at<S: Simd>(
+    a: &DdMat,
+    m: usize,
+    col: impl Fn(usize, &mut [DD]),
+    max_steps: usize,
+    ctl: InvControl,
+    what: &str,
+) -> Result<RefinedCols, String> {
+    let (n, ld) = (a.rows, a.ld);
     let lu = lu_on::<S>(a)?;
-    // X in quad-double, column j at j n
-    let mut x = vec![QD::ZERO; n * n];
+    let mut x = vec![QD::ZERO; n * m];
     let mut d = vec![DD::ZERO; ld];
-    for j in 0..n {
-        d.fill(DD::ZERO);
-        d[j] = DD::ONE;
+    for j in 0..m {
+        col(j, &mut d);
         lu.solve_on::<S>(&mut d);
         if !finite(&d[..n]) {
-            return Err(format!("inv: column {j} of A^-1 overflows double-double"));
+            return Err(format!("{what}, column {j}, overflows double-double"));
         }
         for i in 0..n {
             x[j * n + i] = QD::from_dd(d[i]);
         }
     }
-    let (mut steps, mut converged, mut correction) = (0, n == 0, 0.0);
+    let (mut steps, mut converged, mut correction) = (0, n == 0 || m == 0, 0.0);
     let (mut prev, mut overflowed) = (f64::INFINITY, false);
     let mut e = vec![DD::ZERO; ld];
-    let mut dx = vec![DD::ZERO; n * n];
+    let mut dx = vec![DD::ZERO; n * m];
     while !converged && steps < max_steps {
         let mut c = 0.0f64;
-        for j in 0..n {
-            e.fill(DD::ZERO);
-            e[j] = DD::ONE;
+        for j in 0..m {
+            col(j, &mut e);
             let xj = &x[j * n..(j + 1) * n];
             match ctl {
                 InvControl::None => resid_qd::<S>(a, &e, None, xj, &mut d),
@@ -464,17 +501,13 @@ fn inv_at<S: Simd>(a: &DdMat, s: f64, max_steps: usize, ctl: InvControl) -> Resu
         (prev, correction) = (c, c);
         converged = c <= DD::EPS;
     }
-    let out = DdMat::from_fn(n, n, |i, j| x[j * n + i].to_dd().mul_pwr2(s));
-    if !out.is_finite() {
-        return Err("inv: A^-1 overflows double-double".into());
-    }
-    let inv = Inverse {
-        x: out,
+    Ok(RefinedCols {
+        x,
         steps,
         converged,
         correction,
-    };
-    Ok((inv, overflowed))
+        overflowed,
+    })
 }
 
 struct InvK<'a> {
@@ -488,6 +521,96 @@ impl Kernel for InvK<'_> {
     #[inline(always)]
     fn run<S: Simd>(self) -> Self::Output {
         inv_on::<S>(self.a, self.max_steps, self.ctl)
+    }
+}
+
+/// The solution of `solve` and how its refinement went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solution {
+    /// x, n entries
+    pub x: Vec<DD>,
+    /// the refinement steps taken
+    pub steps: usize,
+    /// whether the last step's correction was at most 2^-104 of x, so that x is A^-1 b rounded to double-double
+    pub converged: bool,
+    /// the last step's correction: max_i |dx_i| / max_i |x_i|
+    pub correction: f64,
+}
+
+/// x with A x = b for a square A by `DDLu` (partial pivoting, serial) and iterative refinement in quad-double, `inv`'s
+/// steps on the one column b: x starts as the LU's solve of b, and each step forms r = b - A x in quad-double, solves
+/// A d = r with the LU and adds d to x, kept in quad-double. A step multiplies x's error by about cond(A) 2^-104, and
+/// refinement stops as `inv`'s does; `max_steps` = 0 gives the LU's solution. A is used as it is unless that meets a
+/// value that is not finite (`inv`). Err if A is not square, b's length is not A's order, the LU meets an exactly zero
+/// pivot, or x overflows.
+pub fn solve(a: &DdMat, b: &[DD], max_steps: usize) -> Result<Solution, String> {
+    solve_control(a, b, max_steps, InvControl::None)
+}
+
+/// `solve` with a control (`InvControl`; None is `solve`), on the same path
+pub fn solve_control(a: &DdMat, b: &[DD], max_steps: usize, ctl: InvControl) -> Result<Solution, String> {
+    simd::dispatch(SolveK { a, b, max_steps, ctl })
+}
+
+/// `solve_control` on the backend S (`solve` takes the best one the CPU has; every backend gives the same bits)
+pub fn solve_on<S: Simd>(a: &DdMat, b: &[DD], max_steps: usize, ctl: InvControl) -> Result<Solution, String> {
+    S::vectorize(
+        #[inline(always)]
+        move || {
+            if a.cols != a.rows {
+                return Err(format!("solve: A must be square, not {} x {}", a.rows, a.cols));
+            }
+            if b.len() != a.rows {
+                return Err(format!("solve: b has {} entries, A {} rows", b.len(), a.rows));
+            }
+            unscaled_first(max_abs(a.hi.iter().copied()), |s| {
+                solve_at::<S>(a, b, s, max_steps, ctl)
+            })
+        },
+    )
+}
+
+/// `solve` on s A, a power of two, mapped back to x = s (s A)^-1 b, and whether a correction was not finite
+#[inline(always)]
+fn solve_at<S: Simd>(
+    a: &DdMat,
+    b: &[DD],
+    s: f64,
+    max_steps: usize,
+    ctl: InvControl,
+) -> Result<(Solution, bool), String> {
+    let n = a.rows;
+    let sa = scaled(a, s);
+    let rhs = |_: usize, e: &mut [DD]| {
+        e[..n].copy_from_slice(b);
+        e[n..].fill(DD::ZERO);
+    };
+    let r = refine_at::<S>(&sa, 1, rhs, max_steps, ctl, "solve: x")?;
+    let x: Vec<DD> = r.x.iter().map(|v| v.to_dd().mul_pwr2(s)).collect();
+    if !finite(&x) {
+        return Err("solve: x overflows double-double".into());
+    }
+    let sol = Solution {
+        x,
+        steps: r.steps,
+        converged: r.converged,
+        correction: r.correction,
+    };
+    Ok((sol, r.overflowed))
+}
+
+struct SolveK<'a> {
+    a: &'a DdMat,
+    b: &'a [DD],
+    max_steps: usize,
+    ctl: InvControl,
+}
+
+impl Kernel for SolveK<'_> {
+    type Output = Result<Solution, String>;
+    #[inline(always)]
+    fn run<S: Simd>(self) -> Self::Output {
+        solve_on::<S>(self.a, self.b, self.max_steps, self.ctl)
     }
 }
 

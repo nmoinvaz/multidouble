@@ -6,6 +6,7 @@
     "dd.powi": "2c5c07bc8b8d4c17049da54408c8cea281988d29659270ed866a6a33fbb58aae",
     "dd.sqrt_tiny": "dd4409ec6c89d9c9e3cef233ec7ec7369bcce1cf5578cce1e9757c42b279d3ba",
     "dense.inv_lstsq_eigh": "03017dbfa978d8005924fc0a11bb95de9b0681b52b7f45725022410846ebf1c3",
+    "dense.solve": "e55fde26a805a9c637c098159a75cc28211f9f19b5a169b9a18b260b351ebb36",
     "jet.dd_qd_od": "36a3feba980ac4f82c8e1fb10e1cdf47da305c85322d4abc66fa4888fe95beb5",
     "lanes.arith_elementary": "cbaf02fa43ebb73ae07a5e2e24cceddf0f958f3bd2c65ae4609c3ca372670857",
     "linalg.clu_one_pivot": "c1b444de6866e1abb422fba281aa489da070a5da4d210ef31c7ec6be026db18d",
