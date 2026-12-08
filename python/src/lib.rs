@@ -634,47 +634,6 @@ fn qd_axpy<'py>(
     ))
 }
 
-/// x with A x = b in double-double, by LU with partial pivoting: A as (n, n) row-major hi and lo arrays, b as hi
-/// and lo arrays of length n. Returns the (hi, lo) arrays of x. Raises ValueError if A is singular.
-#[pyfunction]
-fn dd_solve<'py>(
-    py: Python<'py>,
-    ah: PyReadonlyArray2<'py, f64>,
-    al: PyReadonlyArray2<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
-) -> PyResult<Pair<'py>> {
-    let n = bh.len();
-    if ah.shape() != [n, n] || al.shape() != [n, n] || bl.len() != n {
-        return Err(PyValueError::new_err(
-            "A must be (n, n) and b of length n, in both parts",
-        ));
-    }
-    let (ahs, als) = (rows(&ah, "ah")?, rows(&al, "al")?);
-    let (b0, b1) = (slice(&bh, "bh")?, slice(&bl, "bl")?);
-    let ld = ld_for(n);
-    let mut h = vec![0.0; ld * n];
-    let mut l = vec![0.0; ld * n];
-    // column-major with leading dimension ld, as DDLu stores it
-    for r in 0..n {
-        for c in 0..n {
-            h[c * ld + r] = ahs[r * n + c];
-            l[c * ld + r] = als[r * n + c];
-        }
-    }
-    let mut b: Vec<DD> = b0.iter().zip(b1).map(|(&hi, &lo)| DD { hi, lo }).collect();
-    py.detach(|| -> Result<(), String> {
-        let lu = DDLu::factor(n, ld, h, l, false)?;
-        lu.solve(&mut b);
-        Ok(())
-    })
-    .map_err(PyValueError::new_err)?;
-    Ok((
-        b.iter().map(|v| v.hi).collect::<Vec<_>>().into_pyarray(py),
-        b.iter().map(|v| v.lo).collect::<Vec<_>>().into_pyarray(py),
-    ))
-}
-
 type DynParts<'py> = (
     Bound<'py, PyArrayDyn<f64>>,
     Bound<'py, PyArrayDyn<f64>>,
@@ -1246,7 +1205,6 @@ fn _multidouble(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dd_matvec, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matmul, m)?)?;
     m.add_function(wrap_pyfunction!(dd_horner, m)?)?;
-    m.add_function(wrap_pyfunction!(dd_solve, m)?)?;
     m.add_class::<PyDdLu>()?;
     m.add_function(wrap_pyfunction!(qd_solve, m)?)?;
     m.add_class::<PyQdLu>()?;

@@ -1,5 +1,6 @@
-//! The inverse, least squares and symmetric eigensystem of the crate's `dense` module: `dd_inv`, `dd_lstsq` and
-//! `dd_eigh`, with matrices and vectors as (hi, lo) pairs of float64 arrays, the same bits on every machine.
+//! The solution of a square system, the inverse, least squares and symmetric eigensystem of the crate's `dense` module:
+//! `dd_solve`, `dd_inv`, `dd_lstsq` and `dd_eigh`, with matrices and vectors as (hi, lo) pairs of float64 arrays, the
+//! same bits on every machine.
 use multidouble::dd::DD;
 use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
@@ -63,6 +64,41 @@ fn control_err(name: &str) -> PyErr {
     PyValueError::new_err(format!("unknown control {name:?}"))
 }
 
+/// the `InvControl` named by control
+fn inv_control(control: &str) -> PyResult<InvControl> {
+    match control {
+        "none" => Ok(InvControl::None),
+        "resid_dd" => Ok(InvControl::ResidDd),
+        _ => Err(control_err(control)),
+    }
+}
+
+/// x with A x = b by `dense::solve`: the double-double LU with partial pivoting, refined in quad-double. A as (n, n)
+/// row-major hi and lo arrays, b as hi and lo arrays of length n, each entry the exact sum of its two parts.
+/// max_steps: the most refinement steps (0 for the LU's solution alone, the bits of `DDLu.solve`). control: "none",
+/// or "resid_dd" (each step's residual in double-double, a breakage for the tests' controls). Returns the (hi, lo)
+/// arrays of x. Raises ValueError if A is not square, b's length is not n, A is singular (an exactly zero pivot), an
+/// entry is not finite or x overflows.
+#[pyfunction]
+#[pyo3(signature = (ah, al, bh, bl, max_steps = dense::MAX_STEPS, control = "none"))]
+fn dd_solve<'py>(
+    py: Python<'py>,
+    ah: PyReadonlyArray2<'py, f64>,
+    al: PyReadonlyArray2<'py, f64>,
+    bh: PyReadonlyArray1<'py, f64>,
+    bl: PyReadonlyArray1<'py, f64>,
+    max_steps: usize,
+    control: &str,
+) -> PyResult<Pair<'py>> {
+    let ctl = inv_control(control)?;
+    let a = mat(&ah, &al)?;
+    let b = vector(&bh, &bl)?;
+    let r = py
+        .detach(|| dense::solve_control(&a, &b, max_steps, ctl))
+        .map_err(PyValueError::new_err)?;
+    Ok(vec_parts(py, &r.x))
+}
+
 /// A^-1 of a square matrix by `dense::inv`: the double-double LU with partial pivoting, refined in quad-double. A as
 /// (n, n) row-major hi and lo arrays. max_steps: the most refinement steps (0 for the LU's inverse alone). control:
 /// "none", or "resid_dd" (each step's residual in double-double, a breakage for the tests' controls). Returns ((hi,
@@ -77,11 +113,7 @@ fn dd_inv<'py>(
     max_steps: usize,
     control: &str,
 ) -> PyResult<(Pair2<'py>, usize, bool, f64)> {
-    let ctl = match control {
-        "none" => InvControl::None,
-        "resid_dd" => InvControl::ResidDd,
-        _ => return Err(control_err(control)),
-    };
+    let ctl = inv_control(control)?;
     let a = mat(&ah, &al)?;
     let r = py
         .detach(|| dense::inv_control(&a, max_steps, ctl))
@@ -162,6 +194,7 @@ fn dd_eigh<'py>(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(dd_solve, m)?)?;
     m.add_function(wrap_pyfunction!(dd_inv, m)?)?;
     m.add_function(wrap_pyfunction!(dd_lstsq, m)?)?;
     m.add_function(wrap_pyfunction!(dd_eigh, m)?)?;

@@ -10,8 +10,9 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry a ``dd_dot``;
 - ``dd_horner``: sum_k c_k a^k by Horner's rule in double-double at a float a, each step ``dd_add(c_k, dd_scale(p,
   a))`` bit for bit;
-- ``dd_solve``: x with A x = b by LU with partial pivoting, A and b in double-double; ``DDLu`` factors A once for
-  several solves (and solves with A^T, several right-hand sides at once), or factors a float64 matrix in f64;
+- ``dd_solve``: x with A x = b by LU with partial pivoting, A and b in double-double, refined in quad-double to x
+  rounded to double-double while cond(A) 2^-104 stays well below one; ``DDLu`` factors A once for several solves
+  (and solves with A^T, several right-hand sides at once), or factors a float64 matrix in f64;
 - ``qd_solve``: x with A x = b by LU with partial pivoting in quad-double, A and b as four float64 part arrays each,
   to about cond(A) 2^-209; ``QDLu`` factors A once for several solves (and solves with A^T);
 - ``dd_logdet``, ``qd_logdet``: the sign and ln|det A| of a real square matrix by the LU of ``dd_solve`` or
@@ -149,10 +150,17 @@ def dd_horner(ch, cl, a):
     return _md.dd_horner(h, l, float(a))
 
 
-def dd_solve(ah, al, bh, bl):
-    """x with A x = b in double-double, by LU with partial pivoting: A as (n, n) hi and lo arrays, b as hi and lo
-    arrays of length n. Returns the (hi, lo) arrays of x. Raises ValueError if A is singular."""
-    return _md.dd_solve(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+def dd_solve(ah, al, bh, bl, max_steps=10, control="none"):
+    """x with A x = b in double-double: A as (n, n) hi and lo arrays and b as hi and lo arrays of length n, each entry
+    the exact sum of its two parts. The double-double LU with partial pivoting (serial) gives a first x, which errs by
+    about cond(A) 2^-104, and each refinement step forms b - A x in quad-double, solves for the correction with the LU
+    and adds it to x, kept in quad-double (dd_inv's steps on one column). A step multiplies the error by about cond(A)
+    2^-104, so x is A^-1 b rounded to double-double after two steps at cond(A) = 10^3 or 10^17. Refinement stops as
+    dd_inv's does, or after max_steps steps; max_steps=0 gives the LU's solution, the bits of DDLu(ah, al).solve. The
+    sums run in one fixed order, the same bits on every machine. control: "none", or "resid_dd" (each residual in
+    double-double, a breakage for the tests' controls). Returns the (hi, lo) arrays of x. Raises ValueError if A is
+    not square or singular (an exactly zero pivot), b's length is not n, an entry is not finite or x overflows."""
+    return _md.dd_solve(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"), int(max_steps), str(control))
 
 
 class DDLu:
@@ -185,8 +193,8 @@ class DDLu:
         (k right-hand sides, the columns of b), each entry the exact sum of its two parts. k columns run eight to a
         lane vector (and the groups of eight on rayon's threads when par), each column bitwise its own solve of shape
         (n,). With the factors of DDLu(ah, al) (not factor_f64) and normalized parts (hi the float64 nearest hi + lo),
-        A x = b gives the bits of dd_solve. Returns the (hi, lo) arrays of x, of b's shape. Raises ValueError if b has
-        an entry that is not finite or the wrong shape."""
+        A x = b gives the bits of dd_solve with max_steps=0. Returns the (hi, lo) arrays of x, of b's shape. Raises
+        ValueError if b has an entry that is not finite or the wrong shape."""
         return self._lu.solve(_f64(bh, "bh"), _f64(bl, "bl"), bool(transpose), bool(par))
 
 

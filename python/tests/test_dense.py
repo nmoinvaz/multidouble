@@ -1,4 +1,4 @@
-"""Tests of dd_inv, dd_lstsq and dd_eigh against mpmath at 100 digits on the exact entries of their inputs, on matrices
+"""Tests of dd_inv, dd_solve, dd_lstsq and dd_eigh against mpmath at 100 digits on the exact entries of their inputs, on matrices
 of condition number 1e15 to 1e17 and above: Hilbert and Vandermonde matrices in float64, and matrices with set singular
 values or eigenvalues in double-double. The error bounds below were written before the runs, each with its reason.
 Each routine has a control, a deliberately wrong step, that must fail its bound. The last test hashes the outputs of
@@ -170,6 +170,33 @@ def test_inv_against_mpmath():
         print(f"{name}: cond {c:.2e}, error {float(err):.1e} ({digits(err):.1f} digits), steps {res.steps}, "
               f"LU alone {float(plain):.1e}, control {float(bad):.1e}")
         assert res.converged and err <= REFINED, name
+        assert bad > REFINED, f"control: {name}"
+        if c >= 1e17:
+            worst17 = max(worst17, err)
+    assert 0 < worst17 <= ACCEPT
+
+
+def test_solve_against_mpmath():
+    """dd_solve is A^-1 b within REFINED of x's largest entry on inv_cases' matrices (cond(A) from 5e14 to 2e18) and
+    a b from lcg, and holds at least 15 digits where cond(A) >= 1e17. Control: with the residual in double-double
+    ("resid_dd") the error stays near cond(A) 2^-104 or the LU's own error, above REFINED in every case."""
+    worst17 = 0
+    for k, (name, h, l) in enumerate(inv_cases()):
+        A = mp_mat(h, l)
+        c = cond2(A)
+        g = lcg(10 + k)
+        bh = np.array([next(g) - 0.5 for _ in range(A.rows)])
+        bl = np.zeros_like(bh)
+        with mp.workdps(DPS):
+            w = list(mp.lu_solve(A, mp.matrix(list(bh))))
+        x = md.dd_solve(h, l, bh, bl)
+        assert all(np.isfinite(p).all() for p in x), name
+        err = vec_err(mp_vec(*x), w)
+        plain = vec_err(mp_vec(*md.dd_solve(h, l, bh, bl, max_steps=0)), w)
+        bad = vec_err(mp_vec(*md.dd_solve(h, l, bh, bl, control="resid_dd")), w)
+        print(f"{name}: cond {c:.2e}, error {float(err):.1e} ({digits(err):.1f} digits), LU alone {float(plain):.1e}, "
+              f"control {float(bad):.1e}")
+        assert err <= REFINED, name
         assert bad > REFINED, f"control: {name}"
         if c >= 1e17:
             worst17 = max(worst17, err)
