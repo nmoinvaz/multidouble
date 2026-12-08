@@ -349,14 +349,14 @@ def test_dd_dot_against_exact():
 
 
 def dot_bound(n):
-    """dd_dot's documented error bound in units of u^2 sum |x_i y_i|: a run of at most 64 lane
-    steps, a double-double add per further run, and the lane sums"""
-    return Fraction(min(n, 512), 8) + Fraction(3 * n, 512) + 12
+    """dd_dot's documented error bound in units of u^2 sum |x_i y_i|: a run of at most 8 lane steps,
+    the lane totals' rounding, their float64 last level and the lane sums"""
+    return Fraction(min(n, 64), 8) + 13 + Fraction(n**3, 3 * 2**71)
 
 
 def test_dd_dot_lengths_and_cancellation():
     """dd_dot within its documented bound for every length 0..40 (the last block padded), for
-    lengths of two, three and nine runs, and for a sum whose second half cancels the first to about
+    lengths of 9, 17 and 65 runs, and for a sum whose second half cancels the first to about
     2^-30 per pair; lists are accepted and mismatched lengths are an error. Control: the products of
     the high parts alone miss the bound."""
     rng = np.random.default_rng(12)
@@ -388,9 +388,10 @@ def test_dd_dot_lengths_and_cancellation():
 
 
 def test_dd_dot_long_sum_stays_near_u2():
-    """a random dot of 2^17 terms within 0.25 u^2 of sum |x_i y_i| (about 0.04 here), the lanes'
-    runs of 64 steps keeping the float64 sum of their error terms short; the exact sum by integers
-    over 2^2300. Control: the lanes in one run each, as numpy, miss it (about 2 u^2)."""
+    """a random dot of 2^17 terms within 0.01 u^2 of sum |x_i y_i| (about 0.003 here), the lanes'
+    runs of 8 steps keeping the float64 sum of their error terms short and their totals losing
+    about u^3 per run; the exact sum by integers over 2^2300. Control: runs of 64 steps added in
+    double-double, as numpy with the package's two_sum, two_prod and add, miss it (about 0.035)."""
     rng = np.random.default_rng(1)
     n = 2**17
     xh, xl = rand_dd(rng, n, 0)
@@ -405,16 +406,20 @@ def test_dd_dot_long_sum_stays_near_u2():
     want = Fraction(sum(a * b for a, b in zip(xs, ys)), 2**2300)
     size = Fraction(sum(abs(a * b) for a, b in zip(xs, ys)), 2**2300)
     s, e = md.dd_dot(xh, xl, yh, yl)
-    assert abs(Fraction(s) + Fraction(e) - want) <= size * U2 / 4
+    assert abs(Fraction(s) + Fraction(e) - want) <= size * U2 / 100
 
     lanes = [v.reshape(-1, 8) for v in (xh, xl, yh, yl)]
-    s, e = np.zeros(8), np.zeros(8)
-    for a, b, c, d in zip(*lanes):
-        p, pe = md.two_prod(a, c)
-        s, t = md.two_sum(s, p)
-        e = e + (t + (pe + a * d + b * c))
-    one_run = sum(map(Fraction, s.tolist() + e.tolist()))
-    assert abs(one_run - want) > size * U2 / 4
+    th, tl = None, None
+    for r0 in range(0, n // 8, 64):
+        s, e = np.zeros(8), np.zeros(8)
+        for a, b, c, d in zip(*(v[r0:r0 + 64] for v in lanes)):
+            p, pe = md.two_prod(a, c)
+            s, t = md.two_sum(s, p)
+            e = e + (t + (pe + a * d + b * c))
+        vh, vl = md.two_sum(s, e)
+        th, tl = (vh, vl) if th is None else md.add(th, tl, vh, vl)
+    runs_of_64 = sum(map(Fraction, th.tolist() + tl.tolist()))
+    assert abs(runs_of_64 - want) > size * U2 / 100
 
 
 def test_qd_axpy_exact_to_quad_double():
