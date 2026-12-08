@@ -921,7 +921,7 @@ def conversion_cases():
     two = (ah, al, bh, bl)
     return {
         "add": two, "sub": two, "mul": two, "div": two, "dd_op": (1,) + two, "dd_dot": two,
-        "dd_matvec": (Ah, Al, bh[:7], bl[:7]), "dd_solve": (Sh, Sl, bh[:6], bl[:6]),
+        "dd_matvec": (Ah, Al, bh[:7], bl[:7]), "dd_solve": (Sh, Sl, bh[:6], bl[:6], 10, "none"),
         "qd_add_dd": (*z, bh, bl), "qd_axpy": (0.37, *z, *y), "dd_horner": (Ch, Cl, 0.4341),
         "od_add_dd": (*oz, bh, bl), "od_axpy": (0.37, *oz, *oy),
         "qd_solve": (*Q, *[p[:6] for p in z]), "dd_logdet": (Sh, Sl, False, "none"), "qd_logdet": (*Q, False, "none"),

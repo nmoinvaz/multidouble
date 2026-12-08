@@ -103,11 +103,11 @@ def test_dd_lu_error_follows_the_condition():
 
 
 def test_dd_lu_is_dd_solve_and_solves_many_right_hand_sides():
-    """DDLu factored once, unblocked (n = 37) and blocked (n = 100, at least BLOCKED_MIN): solve gives dd_solve's
-    bits, and k = 11 right-hand sides at once (two lane groups, the second partial; zeros and negative zeros among the
-    entries) give each column the bits of its own solve, for A x = b and A^T x = b, with par and without. Controls:
-    b with one bit changed gives other bits, and the transposed solve's residual taken with A instead of A^T misses
-    the bound."""
+    """DDLu factored once, unblocked (n = 37) and blocked (n = 100, at least BLOCKED_MIN): solve gives the bits of
+    dd_solve without refinement (max_steps=0), and k = 11 right-hand sides at once (two lane groups, the second
+    partial; zeros and negative zeros among the entries) give each column the bits of its own solve, for A x = b and
+    A^T x = b, with par and without. Controls: b with one bit changed gives other bits, and the transposed solve's
+    residual taken with A instead of A^T misses the bound."""
     mp.mp.dps = 60
     rng = np.random.default_rng(11)
     for n in (37, 100):
@@ -115,7 +115,7 @@ def test_dd_lu_is_dd_solve_and_solves_many_right_hand_sides():
         Ah, Al = md.two_sum(A, rng.uniform(-1, 1, (n, n)) * 2.0**-55)
         bh, bl = md.two_sum(rng.uniform(-1, 1, n), rng.uniform(-1, 1, n) * 2.0**-55)
         lu = md.DDLu(Ah, Al)
-        X = md.dd_solve(Ah, Al, bh, bl)
+        X = md.dd_solve(Ah, Al, bh, bl, max_steps=0)
         assert same(lu.solve(bh, bl), X)
         assert same(md.DDLu(Ah, Al, par=True).solve(bh, bl), X)
         assert not same(lu.solve(flip(bh, 3), bl), X)
