@@ -763,6 +763,26 @@ impl Item for Dense {
     }
 }
 
+/// `dense::solve` on a random matrix and a Hilbert matrix, with a random b
+#[derive(Clone)]
+struct DenseSolve;
+
+impl Item for DenseSolve {
+    fn words<S: Simd>(&self) -> Vec<u64> {
+        let mut r = Rng(5);
+        let mut w = Words::default();
+        let hilbert = DdMat::from_fn(12, 12, |i, j| DD::from_f64(1.0 / (i + j + 1) as f64));
+        let a = DdMat::from_fn(15, 15, |_, _| r.dd());
+        for m in [&hilbert, &a] {
+            let b: Vec<DD> = (0..m.rows).map(|_| r.dd()).collect();
+            let x = dense::solve_on::<S>(m, &b, dense::MAX_STEPS, InvControl::None).unwrap();
+            x.x.iter().for_each(|&v| w.dd(v));
+            w.0.extend([x.steps as u64, x.converged as u64]);
+        }
+        w.0
+    }
+}
+
 /// a lane vector of 8 random values of the expansion E, from its parts
 fn random_exp<S: Simd, E: Expansion<S>>(r: &mut Rng, parts: usize, scale: f64) -> E {
     let p: Vec<V8<S>> = (0..parts)
@@ -975,6 +995,7 @@ fn main() {
     fft_twiddle_item(&mut items, &cfg);
     items.insert("lanes.arith_elementary".into(), every_backend("lanes", Lanes));
     items.insert("dense.inv_lstsq_eigh".into(), every_backend("dense", Dense));
+    items.insert("dense.solve".into(), every_backend("dense solve", DenseSolve));
     items.insert("series.mullow".into(), every_backend("mullow", Mullow));
     items.insert("series.relaxed".into(), every_backend("relaxed", RelaxedItem));
     items.insert(

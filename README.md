@@ -110,7 +110,7 @@ differences at their best step lose about a third of the digits:
 | `linalg::clu_logdet`, `linalg::clu_pivots` | ln\|det\|, arg det and the pivots of a complex double-double matrix |
 | `linalg::QDLu`, `linalg::ODLu` | dense LU in quad-double and octo-double on 8-row lanes, for systems too ill-conditioned for the precision below (an `ODLu` solve errs by about cond(A) 2⁻⁴¹⁸); `QDLu` is blocked from n = 64 and `ODLu` from n = 40, with their trailing products formed exactly in `f64` by Ozaki scheme II, and `QDLu` also gives the sign and ln\|det\| |
 | `linalg::lu_rect_f64`, `linalg::StaircaseLu` | the `f64` LU of a block of columns, and of a staircase system with one global parameter, as multiple shooting gives |
-| `dense::inv`, `dense::lstsq`, `dense::eigh` | the inverse, least squares with (AᵀA)⁻¹ by Householder QR, and the eigensystem of a symmetric matrix by cyclic Jacobi, in double-double corrected by quad-double residuals, serial in one order, so the same bits on every machine |
+| `dense::inv`, `dense::solve`, `dense::lstsq`, `dense::eigh` | the inverse, the solution of A x = b, least squares with (AᵀA)⁻¹ by Householder QR, and the eigensystem of a symmetric matrix by cyclic Jacobi, in double-double corrected by quad-double residuals, serial in one order, so the same bits on every machine |
 
 On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves keep a correct digit up to n = 12 in
 `f64`, 22 in double-double, 44 in quad-double and 87 in octo-double:
@@ -143,7 +143,8 @@ the ordered sums' time on an Apple M5 and 62% on the i7-7700, and one octo-doubl
 `dense` is for matrices too ill-conditioned for a double-double method alone, which errs by about cond(A) 2⁻¹⁰⁴, 14
 digits at cond(A) = 10¹⁷:
 
-- `inv` factors A by `DDLu` and refines the inverse with I − AX formed in quad-double [[12]](#ref-mol67).
+- `inv` factors A by `DDLu` and refines the inverse with I − AX formed in quad-double [[12]](#ref-mol67). `solve` takes
+  the same steps on one column, with b − Ax.
 - `lstsq` factors A by Householder QR in double-double [[13]](#ref-gol65). It refines x and the residual on the
   augmented system [I A; Aᵀ 0], its residuals in quad-double [[14]](#ref-bjo67), and gives (AᵀA)⁻¹ by column from the
   same refined solve.

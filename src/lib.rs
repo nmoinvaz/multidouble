@@ -63,10 +63,10 @@
 //!   ([`linalg::clu_logdet`]); [`linalg::lu_rect_f64`], the f64 LU of the
 //!   first columns of a rectangular block (the step of a block LU), and [`linalg::StaircaseLu`], the LU of a staircase
 //!   system with one global parameter (the Newton system of multiple shooting) built from those steps.
-//! * [`dense`]: the inverse ([`dense::inv`]), least squares by Householder QR with (A^T A)^-1 ([`dense::lstsq`]) and
-//!   the eigensystem of a symmetric matrix by cyclic Jacobi ([`dense::eigh`]) in double-double, corrected with
-//!   quad-double residuals and serial in a fixed order, so that they keep double-double accuracy while cond(A) 2^-104
-//!   is well below one and give the same bits on every machine.
+//! * [`dense`]: the inverse ([`dense::inv`]), the solution of a square system ([`dense::solve`]), least squares by
+//!   Householder QR with (A^T A)^-1 ([`dense::lstsq`]) and the eigensystem of a symmetric matrix by cyclic Jacobi
+//!   ([`dense::eigh`]) in double-double, corrected with quad-double residuals and serial in a fixed order, so that they
+//!   keep double-double accuracy while cond(A) 2^-104 is well below one and give the same bits on every machine.
 //!
 //! All operations are IEEE round-to-nearest with no reassociation, which the error-free transformations need.
 //!
