@@ -317,6 +317,8 @@ def elementwise():
             libs.append(("multidouble", bits, n, (a, b), {"add": lambda a, b: md.add(*a, *b),
                                                           "mul": lambda a, b: md.mul(*a, *b),
                                                           "div": lambda a, b: md.div(*a, *b)}))
+            # the division by two quotients, div's faster and less accurate sibling
+            libs.append(("multidouble fast_div", bits, n, (a, b), {"div": lambda a, b: md.fast_div(*a, *b)}))
         else:
             libs.append(("multidouble QD", bits, n, (a, b), {"add": lambda a, b: md.qd_add(*a, *b),
                                                              "mul": lambda a, b: md.qd_mul(*a, *b),
@@ -341,12 +343,16 @@ def elementwise():
         for name, lbits, count, (x, y), fns in libs:
             times, errs = [], []
             for op in ("add", "mul", "div"):
+                if op not in fns:
+                    times.append("")
+                    errs.append("")
+                    continue
                 # arbs() below leaves python-flint at REF_PREC
                 set_prec(lbits)
                 t, out = timed(lambda: fns[op](x, y))
                 times.append(fmt_ns(t, count))
                 errs.append(fmt_err(max_rel(arbs(out, range(sub)), refs[op], False)))
-                if name.startswith("multidouble") and op == "div":
+                if name in ("multidouble", "multidouble QD") and op == "div":
                     wrong = max_rel(arbs((out[0],), range(sub)), refs[op], False)
                     notes.append(control(wrong, f"{name} div rounded to float64"))
             rows.append((name, lbits, f"{count:.0e}".replace("+0", ""), *times, *errs))
