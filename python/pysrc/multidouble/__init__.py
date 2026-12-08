@@ -344,8 +344,10 @@ def qd_axpy(a, x0, x1, x2, x3, y0, y1, y2, y3):
 def qd_op(op, a0, a1, a2, a3, b0, b1, b2, b3):
     """(a0 + a1 + a2 + a3) op (b0 + b1 + b2 + b3) elementwise in quad-double, any length: op 0 add, 1 mul, 2 div, 3
     sub, each element's four parts in any order (renormalized first, as qd_add_dd takes them), 8 elements at a time on
-    the best SIMD backend and the rest in scalar quad-double, bitwise the same per element on every backend. Returns
-    the four parts of the result, normalized."""
+    the best SIMD backend and the rest in scalar quad-double, bitwise the same per element on every backend. mul and
+    div are the crate's accurate_mul and accurate_div, with a fifth partial-product or quotient term: within 8 u^4 and
+    16 u^4 of the result (u = 2^-53), where the default * and / take 16 u^4 and 32 u^4, for about 1.3 times the
+    arithmetic. Returns the four parts of the result, normalized."""
     a = _parts(("a0", "a1", "a2", "a3"), a0, a1, a2, a3)
     b = _parts(("b0", "b1", "b2", "b3"), b0, b1, b2, b3)
     return _md.qd_op(int(op), *a, *b)
