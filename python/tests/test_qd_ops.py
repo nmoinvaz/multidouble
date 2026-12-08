@@ -10,8 +10,8 @@ import multidouble as md
 
 U4 = Fraction(1, 2**212)
 # the quad-double bounds of the README's accuracy table, in u^4: add and subtract relative to |a| + |b|, multiply to
-# |a b|, divide to |a / b|
-BOUND = {0: 8, 3: 8, 1: 16, 2: 32}
+# |a b|, divide to |a / b|; multiply and divide those of accurate_mul and accurate_div, which qd_op takes
+BOUND = {0: 8, 3: 8, 1: 8, 2: 16}
 
 
 def qd_parts(rng, n, spread=40):

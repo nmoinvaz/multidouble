@@ -241,7 +241,7 @@ impl Kernel for QdAddDd<'_> {
 
 /// out = a op b elementwise for quad-double arrays a and b (four parts in any order each, summed exactly as
 /// `QD::from_sum` does): 8 lanes at a time on the backend S, the remainder in scalar quad-double (bitwise the same per
-/// element)
+/// element). Multiply and divide are the accurate forms (`accurate_mul`, `accurate_div`), not the default `*` and `/`.
 struct QdElementwise<'a> {
     op: u8,
     a: [&'a [f64]; 4],
@@ -267,8 +267,8 @@ impl Kernel for QdElementwise<'_> {
             let (x, y) = (load(a, i), load(b, i));
             let r = match self.op {
                 ADD => x + y,
-                MUL => x * y,
-                DIV => x / y,
+                MUL => x.accurate_mul(y),
+                DIV => x.accurate_div(y),
                 _ => x - y,
             };
             r.store(
@@ -283,8 +283,8 @@ impl Kernel for QdElementwise<'_> {
             let y = QD::from_sum(b[0][i], b[1][i], b[2][i], b[3][i]);
             let r = match self.op {
                 ADD => x + y,
-                MUL => x * y,
-                DIV => x / y,
+                MUL => x.accurate_mul(y),
+                DIV => x.accurate_div(y),
                 _ => x - y,
             };
             (o0[i], o1[i], o2[i], o3[i]) = (r.x[0], r.x[1], r.x[2], r.x[3]);
@@ -293,8 +293,8 @@ impl Kernel for QdElementwise<'_> {
 }
 
 /// (a0 + a1 + a2 + a3) op (b0 + b1 + b2 + b3) elementwise in quad-double, any length: op 0 add, 1 mul, 2 div, 3 sub,
-/// each element's parts in any order (renormalized first, as `qd_add_dd` takes them). Returns the four parts of the
-/// result, normalized.
+/// each element's parts in any order (renormalized first, as `qd_add_dd` takes them); mul and div are the crate's
+/// `accurate_mul` and `accurate_div`. Returns the four parts of the result, normalized.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 fn qd_op<'py>(
