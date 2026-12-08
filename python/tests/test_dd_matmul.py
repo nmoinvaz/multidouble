@@ -22,7 +22,7 @@ def bits(*v):
 
 def test_dd_matmul_is_dd_matvec_and_accurate():
     """A (13 x 37) times B (37 x 11): column j is bitwise dd_matvec(A, B[:, j]), and every entry is
-    within (min(m, 512) / 8 + 3 m / 512 + 12) 2^-106 of sum_l |a_il b_lj| of the exact product.
+    within (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj| of the exact product.
     Controls: the result's lo parts dropped miss the bound, and B with one bit flipped changes that
     column."""
     rng = np.random.default_rng(4)
@@ -34,7 +34,7 @@ def test_dd_matmul_is_dd_matvec_and_accurate():
     for j in range(k):
         vh, vl = md.dd_matvec(Ah, Al, np.ascontiguousarray(Bh[:, j]), np.ascontiguousarray(Bl[:, j]))
         assert np.array_equal(bits(Ch[:, j], Cl[:, j]), bits(vh, vl)), j
-    bound = Fraction(min(m, 512), 8) + Fraction(3 * m, 512) + 12
+    bound = Fraction(min(m, 64), 8) + 13 + Fraction(m**3, 3 * 2**71)
     worst, misses = Fraction(0), 0
     for i in range(n):
         for j in range(k):

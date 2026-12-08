@@ -409,28 +409,67 @@ fn qd_add_dd<'py>(
 
 /// sum_i x_i y_i in double-double: 8 lanes at a time with `DDotAcc` on the backend S (the last
 /// block padded with zeros, whose products add nothing), each run of `DOT_RUN` lane steps folded
-/// into a double-double total per lane, then the 8 lane totals added in double-double in lane
-/// order, so the result is bitwise the same on every backend
+/// into a `DotTotal` per lane, then the 8 lane totals rounded to double-double and added in
+/// double-double in lane order, so the result is bitwise the same on every backend
 struct Dot<'a> {
     x: (&'a [f64], &'a [f64]),
     y: (&'a [f64], &'a [f64]),
 }
 
 /// Lane steps of `DDotAcc` per run of `dot_on`. Its float64 sum of error terms errs by about the
-/// step count times u^2 times the lane's partial sum, so each run's sum goes to a double-double
-/// total.
-const DOT_RUN: usize = 64;
+/// step count times u^2 times the lane's partial sum, so the runs are short and each run's sum
+/// goes to the lane's `DotTotal`.
+const DOT_RUN: usize = 8;
+
+/// A lane total of `dot_on`, s + eh + el: each run's sum is added to s by an error-free sum whose
+/// error goes to eh the same way, and eh's errors go to el in float64. A fold so loses about u^3 of
+/// the total where a double-double add would lose u^2.
+#[derive(Clone, Copy)]
+struct DotTotal<S: Simd> {
+    s: V8<S>,
+    eh: V8<S>,
+    el: V8<S>,
+}
+
+impl<S: Simd> DotTotal<S> {
+    #[inline(always)]
+    fn zero() -> Self {
+        DotTotal {
+            s: V8::zero(),
+            eh: V8::zero(),
+            el: V8::zero(),
+        }
+    }
+    /// self + v
+    #[inline(always)]
+    fn add(&mut self, v: DV<S>) {
+        let (s, t) = dv::two_sum(self.s, v.hi);
+        let (eh, a) = dv::two_sum(self.eh, t);
+        let (eh, b) = dv::two_sum(eh, v.lo);
+        *self = DotTotal {
+            s,
+            eh,
+            el: self.el.add(a.add(b)),
+        };
+    }
+    /// s + eh + el rounded to double-double
+    #[inline(always)]
+    fn finish(self) -> DV<S> {
+        let (h, l) = dv::two_sum(self.s, self.eh);
+        let (hi, lo) = dv::two_sum(h, l.add(self.el));
+        DV { hi, lo }
+    }
+}
 
 /// the dot product of `Dot` on the backend S
 #[inline(always)]
 fn dot_on<S: Simd>(x: (&[f64], &[f64]), y: (&[f64], &[f64])) -> DD {
     let n = x.0.len();
-    let mut tot: Option<DV<S>> = None;
+    let mut tot = DotTotal::<S>::zero();
     let mut acc = DDotAcc::<S>::zero();
     for k in 0..n.div_ceil(8) {
         if k % DOT_RUN == 0 && k > 0 {
-            let v = acc.finish();
-            tot = Some(tot.map_or(v, |t| t + v));
+            tot.add(acc.finish());
             acc = DDotAcc::zero();
         }
         let i = 8 * k;
@@ -445,8 +484,8 @@ fn dot_on<S: Simd>(x: (&[f64], &[f64]), y: (&[f64], &[f64])) -> DD {
         };
         acc = acc.add_prod(xv, yv);
     }
-    let v = acc.finish();
-    let v = tot.map_or(v, |t| t + v);
+    tot.add(acc.finish());
+    let v = tot.finish();
     let mut sum = DD::ZERO;
     for j in 0..8 {
         sum = sum + v.lane(j);
@@ -486,10 +525,10 @@ impl Kernel for MatVec<'_> {
 
 /// sum_i (xh + xl)_i (yh + yl)_i in double-double, 8 lanes at a time on the best SIMD backend: each
 /// lane sums its products with an error-free sum of their leading parts and the rest in float64, in
-/// runs of 64 steps whose sums it adds in double-double, then the 8 lane sums are added in
-/// double-double. Within about (min(n, 512) / 8 + 3 n / 512 + 12) u^2 of sum |x_i y_i|,
-/// u^2 = 2^-106, barring underflow and overflow, and bitwise the same on every backend. Returns
-/// (hi, lo) as floats.
+/// runs of 8 steps whose sums it adds to a total of three floats by error-free sums but the last,
+/// then the 8 lane totals are added in double-double. Within about (min(n, 64) / 8 + 13 + n^3 2^-71
+/// / 3) u^2 of sum |x_i y_i|, u^2 = 2^-106, the last term below 1 up to n = 2^24, barring underflow
+/// and overflow, and bitwise the same on every backend. Returns (hi, lo) as floats.
 #[pyfunction]
 fn dd_dot(
     xh: PyReadonlyArray1<'_, f64>,
@@ -517,7 +556,7 @@ fn dd_dot(
 
 /// A v in double-double: A as (n, m) row-major hi and lo arrays, v as hi and lo arrays of length m;
 /// each row of the result is the dot product of `dd_dot` (8 lanes at a time, then the lane sums),
-/// so within about (min(m, 512) / 8 + 3 m / 512 + 12) u^2 of sum_j |a_ij v_j|, u^2 = 2^-106,
+/// so within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_j |a_ij v_j|, u^2 = 2^-106,
 /// barring underflow and overflow, and bitwise the same on every backend. Returns the (hi, lo)
 /// arrays of A v.
 #[pyfunction]
@@ -583,8 +622,8 @@ impl Kernel for MatMul<'_> {
 
 /// A B in double-double: A as (n, m) and B as (m, k) row-major hi and lo arrays; each entry of the
 /// result is the dot product of `dd_dot` of a row of A and a column of B (8 lanes at a time, then
-/// the lane sums), so column j is bitwise `dd_matvec(A, B[:, j])`, within about (min(m, 512) / 8 +
-/// 3 m / 512 + 12) u^2 of sum_l |a_il b_lj|, u^2 = 2^-106, barring underflow and overflow. Returns
+/// the lane sums), so column j is bitwise `dd_matvec(A, B[:, j])`, within about (min(m, 64) / 8 +
+/// 13 + m^3 2^-71 / 3) u^2 of sum_l |a_il b_lj|, u^2 = 2^-106, barring underflow and overflow. Returns
 /// the (hi, lo) arrays of A B, (n, k).
 #[pyfunction]
 fn dd_matmul<'py>(
