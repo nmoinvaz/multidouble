@@ -482,11 +482,13 @@ def xprec_qr_solve(a, b):
 
 def solve():
     sizes = (20, 40) if ARGS.quick else (100, 200, 500)
-    blocks = ((DD, 2, lambda a, b: md.dd_solve(*a, *b)), (QD, 4, lambda a, b: md.qd_solve(*a, *b)),
-              (OD, 8, lambda a, b: md.od_solve(*a, *b)))
+    # each with its LU alone, where the solve refines it (max_steps=0)
+    blocks = ((DD, 2, lambda a, b: md.dd_solve(*a, *b), lambda a, b: md.dd_solve(*a, *b, max_steps=0)),
+              (QD, 4, lambda a, b: md.qd_solve(*a, *b), lambda a, b: md.qd_solve(*a, *b, max_steps=0)),
+              (OD, 8, lambda a, b: md.od_solve(*a, *b), None))
     out_tables = []
     conds = {}
-    for bits, nparts, md_solve in blocks:
+    for bits, nparts, md_solve, md_lu in blocks:
         scale = Scaled(3)
         res, notes, md_last = {}, [], None
         for n in sizes:
@@ -499,6 +501,8 @@ def solve():
             ref = arb_mat(n, n, ra).solve(arb_mat(n, 1, rb)).entries()
             check_ref(ref, f"solve at n = {n}")
             libs = [("multidouble", bits, (a, b), md_solve)]
+            if md_lu:
+                libs.append(("multidouble LU alone", bits, (a, b), md_lu))
             if bits == DD:
                 libs.append(("numpy float64", 53, (a[0], b[0]), np.linalg.solve))
                 if xprec:
