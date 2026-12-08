@@ -119,19 +119,24 @@ fn grow_expansion<S: Simd>(e: &mut [V8<S>; 8], m: usize, b: V8<S>) {
 /// or the parts are not all finite, `renorm4` of their Grow-Expansion elsewhere
 #[inline(always)]
 pub fn renorm4_any<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S>; 4] {
-    let r = renorm4(c0, c1, c2, c3);
     let z = V8::zero();
+    let c = [c0, c1, c2, c3];
+    // Grow-Expansion adds c0 + c1 first, which can overflow near f64::MAX where renorm4 does not
+    let lead = V8::splat(f64::from_bits((1023 + 1000) << 52)).gt(c0.abs());
+    // parts below 2^1000 that each absorb the next, the lower three nonzero: then |c_(k+1)| <= ulp(c_k) / 2 <= 2^-53
+    // |c_k|, so they pass the ladder and normalization tests below, and every quick two-sum of renorm4's two passes
+    // returns its operands, so renorm4 would return c bit for bit
+    let fixed = (0..3).fold(lead, |m, k| m.and(c[k].add(c[k + 1]).eq(c[k])).and(c[k + 1].ne(z)));
+    if !mutate::on(mutate::RENORM_P1) && fixed.bits() == 0xff {
+        return c;
+    }
+    let r = renorm4(c0, c1, c2, c3);
     let h = V8::splat(0.5 * f64::EPSILON);
     let normal = (0..3).fold(z.eq(z), |m, k| m.and(h.mul(r[k].abs()).ge(r[k + 1].abs())));
     // |c_(k+1)| 2^53 <= |c_k|: exact, where 2^-53 |c_k| may round as a subnormal; NaN fails it
     let p53 = V8::splat(f64::from_bits((1023 + 53) << 52));
     let below = |a: V8<S>, b: V8<S>| a.abs().ge(b.abs().mul(p53));
-    // Grow-Expansion adds c0 + c1 first, which can overflow near f64::MAX where renorm4 does not
-    let ladder = V8::splat(f64::from_bits((1023 + 1000) << 52))
-        .gt(c0.abs())
-        .and(below(c0, c1))
-        .and(below(c1, c2))
-        .and(below(c2, c3));
+    let ladder = lead.and(below(c0, c1)).and(below(c1, c2)).and(below(c2, c3));
     // on the ladder renorm4's quick two-sums are exact (any_order's module doc): no Grow-Expansion
     if ladder.and(normal).bits() == 0xff {
         return r;

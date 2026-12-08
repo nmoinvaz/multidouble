@@ -2,7 +2,8 @@
 //! against exact dyadic arithmetic (`exact::Dy`), bitwise `QD::new` on normalized parts, and the 8 lanes bitwise the
 //! scalar on every backend this CPU runs. Control: `renorm4`, which assumes ordered parts (and was `QD::new` before it
 //! took parts in any order), must fail the exactness check on unordered ones.
-//! The lanes' fast path is checked against the scalar too, with controls that drop its tests.
+//! The lanes' fast path and their pass-through of parts already normalized are checked against the scalar too, with
+//! controls that drop their tests.
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
@@ -316,5 +317,87 @@ fn renorm4_any_fast_path_matches_scalar() {
             println!("{b}: test {skip} dropped, {differ} lanes differ");
             assert!(differ > 0, "{b}: test {skip} dropped and no lane differs");
         }
+    }
+}
+
+/// normalized parts that `qv::renorm4_any` passes through as they are: from quad-double arithmetic, and parts that each
+/// tie with half the ulp of the one before (round-to-even keeps it), with a random sign
+fn absorbing(r: &mut Rng, tie: bool) -> [f64; 4] {
+    if tie {
+        let s = sign(r);
+        [s, s * 2f64.powi(-53), s * 2f64.powi(-106), s * 2f64.powi(-159)]
+    } else {
+        normalized(r)
+    }
+}
+
+/// a block of lanes all absorbing (round % 5 of 0 or 3, a tie in lane 0 for 3), or all but one, whose parts are
+/// normalized with signed zero tails (1), are above 2^1000 (2), or do not absorb the next (4)
+fn absorbing_block(r: &mut Rng, round: usize) -> [[f64; 4]; 8] {
+    let odd = (r.next_u64() % 8) as usize;
+    std::array::from_fn(|j| {
+        let x = absorbing(r, round % 5 == 3 && j == 0);
+        match round % 5 {
+            1 if j == odd => [x[0], x[1], -0.0, 0.0],
+            2 if j == odd => x.map(|v| v * 2f64.powi(1000)),
+            4 if j == odd => [1.0, 1.5 * 2f64.powi(-53), 2f64.powi(-110), 2f64.powi(-170)],
+            _ => x,
+        }
+    })
+}
+
+/// `qv::renorm4_any`, or for the control parts that absorb the next passed through without the test that the lower
+/// three are nonzero
+#[derive(Clone, Copy)]
+struct Absorbing(bool);
+
+impl Kernel for Absorbing {
+    /// lanes that differ from the scalar `renorm4_any`, and blocks passed through
+    type Output = (usize, usize);
+    #[inline(always)]
+    fn run<S: Simd>(self) -> (usize, usize) {
+        let mut r = Rng(31);
+        let (mut differ, mut through) = (0, 0);
+        for round in 0..N / 8 {
+            let c = absorbing_block(&mut r, round);
+            let part = |k: usize| V8::<S>::load(&std::array::from_fn::<f64, 8, _>(|j| c[j][k]));
+            let p = [part(0), part(1), part(2), part(3)];
+            let z = V8::<S>::zero();
+            let lead = V8::splat(2f64.powi(1000)).gt(p[0].abs());
+            let absorb = (0..3).fold(lead, |m, k| m.and(p[k].add(p[k + 1]).eq(p[k])));
+            let nonzero = p[1].ne(z).and(p[2].ne(z)).and(p[3].ne(z));
+            through += (absorb.and(nonzero).bits() == 0xff) as usize;
+            let v = if self.0 && absorb.bits() == 0xff {
+                p
+            } else {
+                qv::renorm4_any(p[0], p[1], p[2], p[3])
+            };
+            let mut out = [[0.0f64; 8]; 4];
+            for k in 0..4 {
+                v[k].store(&mut out[k]);
+            }
+            for (j, cj) in c.iter().enumerate() {
+                let want = renorm4_any(cj[0], cj[1], cj[2], cj[3]);
+                differ += (0..4).any(|k| out[k][j].to_bits() != want[k].to_bits()) as usize;
+            }
+        }
+        (differ, through)
+    }
+}
+
+/// `qv::renorm4_any` bitwise the scalar on blocks of normalized parts it passes through as they are, ties included,
+/// and on blocks with one lane it must not pass through, on every backend this CPU runs, two blocks in five passed
+/// through. Control: passing parts through without the test that the lower three are nonzero turns -0 tails into +0
+/// in the scalar's result only.
+#[test]
+fn renorm4_any_passes_absorbing_parts_through() {
+    for (b, (differ, through)) in simd::for_each_available(Absorbing(false)) {
+        println!("{b}: {through} of {} blocks passed through", N / 8);
+        assert_eq!(differ, 0, "{b}");
+        assert!(through >= N / 8 * 2 / 5, "{b}: {through} blocks passed through");
+    }
+    for (b, (differ, _)) in simd::for_each_available(Absorbing(true)) {
+        println!("{b}: nonzero test dropped, {differ} lanes differ");
+        assert!(differ > 0, "{b}: nonzero test dropped and no lane differs");
     }
 }
