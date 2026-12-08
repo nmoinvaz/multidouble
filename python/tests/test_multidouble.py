@@ -678,6 +678,24 @@ def test_qd_solve_error_scales_with_the_condition(n, cond):
     assert fc > n * cond * UQ, fc / (cond * UQ)
 
 
+@pytest.mark.parametrize("cond", [1e20, 1e30])
+def test_qd_solve_refines_to_quad_double(cond):
+    """qd_solve's default refinement in octo-double: x of a planted system (n = 37, a partial last row block) at
+    condition 1e20 and 1e30 within 2^-209 of x*, relative to its largest entry, against mpmath at 150 digits, where the
+    LU's solution alone (max_steps=0) errs by about cond 2^-209. Control: the residual in quad-double ("resid_qd")
+    leaves about cond 2^-209 too, above the bound."""
+    n = 37
+    parts = ill_conditioned(n, cond, seed=40 + int(np.log10(cond)))
+    b = planted_rhs(parts, np.random.default_rng(41))
+    fwd, bwd = qd_errors(parts, b, md.qd_solve(*parts, *b))
+    plain, _ = qd_errors(parts, b, md.qd_solve(*parts, *b, max_steps=0))
+    bad, _ = qd_errors(parts, b, md.qd_solve(*parts, *b, control="resid_qd"))
+    print(f"cond {cond:.0e}: refined {fwd:.2e} ({fwd / UQ:.3f} u), backward {bwd / UQ:.3f} u; LU alone {plain:.2e}; "
+          f"control {bad:.2e}")
+    assert fwd <= UQ, fwd / UQ
+    assert plain > UQ and bad > UQ, (plain / UQ, bad / UQ)
+
+
 def test_qd_solve_residual_control():
     """control for the backward error check: a solution off by 2^-190 of its size in one entry misses n 2^-209"""
     n = 24
@@ -690,7 +708,7 @@ def test_qd_solve_residual_control():
 
 
 def test_qd_lu_solves_many_right_hand_sides_and_the_transpose():
-    """QDLu factored once: solve gives qd_solve's bits for one right-hand side and for k = 3 at once (each column the
+    """QDLu factored once: solve gives the bits of qd_solve without refinement (max_steps=0) for one right-hand side and for k = 3 at once (each column the
     bits of its own solve), and A x = b and A^T x = b at cond 1e20 to the bounds of the single solve. Controls: a solve
     of a b with one bit changed gives other bits, and the transposed solve graded as A x = b misses the bound."""
     n, cond = 37, 1e20
@@ -701,11 +719,11 @@ def test_qd_lu_solves_many_right_hand_sides_and_the_transpose():
     assert lu.n == n
     X = lu.solve(*B)
     assert [p.shape for p in X] == [(n, 3)] * 4
-    assert same_bits(X, md.qd_solve(*parts, *B))
+    assert same_bits(X, md.qd_solve(*parts, *B, max_steps=0))
     for c in range(3):
         col = [np.ascontiguousarray(p[:, c]) for p in B]
         assert same_bits(lu.solve(*col), [p[:, c] for p in X]), c
-        assert same_bits(md.qd_solve(*parts, *col), [p[:, c] for p in X]), c
+        assert same_bits(md.qd_solve(*parts, *col, max_steps=0), [p[:, c] for p in X]), c
     fwd, bwd = qd_errors(parts, B, X)
     assert bwd <= n * UQ and fwd <= n * cond * UQ, (bwd / UQ, fwd / (cond * UQ))
     T = lu.solve(*B, transpose=True)
@@ -749,18 +767,18 @@ PINNED = (0x90714C6EBACC4705, 0xE34A230E39E22035)  # tests/linalg.rs, qd_lu_pinn
 
 
 def test_qd_solve_is_the_rust_lu_bitwise():
-    """qd_solve and QDLu.solve (and its transpose) of the pinned system give the bits of the Rust QDLu called directly
+    """qd_solve without refinement and QDLu.solve (and its transpose) of the pinned system give the bits of the Rust QDLu called directly
     (tests/linalg.rs pins the same hashes), with the parts renormalized as QD::new does. Control: b with one bit
     changed in a second part gives another hash."""
     A, b = pinned_system()
-    x = md.qd_solve(*A, *b)
+    x = md.qd_solve(*A, *b, max_steps=0)
     assert parts_hash(x) == PINNED[0], hex(parts_hash(x))
     lu = md.QDLu(*A)
     assert parts_hash(lu.solve(*b)) == PINNED[0]
     assert parts_hash(lu.solve(*b, transpose=True)) == PINNED[1]
     c = [p.copy() for p in b]
     c[1][5] = np.nextafter(c[1][5], np.inf)
-    assert parts_hash(md.qd_solve(*A, *c)) != PINNED[0]
+    assert parts_hash(md.qd_solve(*A, *c, max_steps=0)) != PINNED[0]
 
 
 def test_qd_solve_renormalizes_its_inputs():
@@ -935,7 +953,7 @@ def conversion_cases():
         "dd_matvec": (Ah, Al, bh[:7], bl[:7]), "dd_solve": (Sh, Sl, bh[:6], bl[:6], 10, "none"),
         "qd_add_dd": (*z, bh, bl), "qd_axpy": (0.37, *z, *y), "dd_horner": (Ch, Cl, 0.4341),
         "od_add_dd": (*oz, bh, bl), "od_axpy": (0.37, *oz, *oy),
-        "qd_solve": (*Q, *[p[:6] for p in z]), "dd_logdet": (Sh, Sl, False, "none"), "qd_logdet": (*Q, False, "none"),
+        "qd_solve": (*Q, *[p[:6] for p in z], 10, "none"), "dd_logdet": (Sh, Sl, False, "none"), "qd_logdet": (*Q, False, "none"),
     }
 
 
