@@ -1197,8 +1197,8 @@ fn scale_dv<S: Simd>(x: DV<S>, a: V8<S>) -> DV<S> {
 
 /// sum_k c_k a^k by Horner's rule: p = c_N, then p = c_k + `scale_dd`(p, a) for k = N - 1, ..., 0, which is the
 /// numpy `dd_add(c_k, dd_scale(p, a))` bit for bit. The coefficients are the rows of (N + 1) n row-major arrays. 8
-/// values at a time on the backend S, the remainder in scalar double-double with the same operations (bitwise the
-/// same per value).
+/// values at a time on the backend S, two such blocks interleaved, the remainder in scalar double-double with the same
+/// operations (bitwise the same per value).
 struct Horner<'a> {
     n: usize,
     c: (&'a [f64], &'a [f64]),
@@ -1213,6 +1213,28 @@ fn row_dv<S: Simd>(c: (&[f64], &[f64]), n: usize, k: usize, i: usize) -> DV<S> {
     DV::<S>::load(&c.0[o..o + 8], &c.1[o..o + 8])
 }
 
+/// the Horner sums of the W blocks of 8 values from i, their chains interleaved step by step
+#[inline(always)]
+fn horner_blocks<S: Simd, const W: usize>(
+    c: (&[f64], &[f64]),
+    n: usize,
+    nc: usize,
+    i: usize,
+    a: V8<S>,
+    out: (&mut [f64], &mut [f64]),
+) {
+    let mut p: [DV<S>; W] = std::array::from_fn(|w| row_dv::<S>(c, n, nc - 1, i + 8 * w));
+    for k in (0..nc - 1).rev() {
+        for (w, pw) in p.iter_mut().enumerate() {
+            *pw = row_dv::<S>(c, n, k, i + 8 * w) + scale_dv(*pw, a);
+        }
+    }
+    for (w, pw) in p.iter().enumerate() {
+        let o = i + 8 * w;
+        pw.store(&mut out.0[o..o + 8], &mut out.1[o..o + 8]);
+    }
+}
+
 impl Kernel for Horner<'_> {
     type Output = ();
     #[inline(always)]
@@ -1222,12 +1244,14 @@ impl Kernel for Horner<'_> {
         let full = n / 8 * 8;
         let (oh, ol) = self.out;
         let a = V8::<S>::splat(self.a);
-        for i in (0..full).step_by(8) {
-            let mut p = row_dv::<S>(c, n, nc - 1, i);
-            for k in (0..nc - 1).rev() {
-                p = row_dv::<S>(c, n, k, i) + scale_dv(p, a);
-            }
-            p.store(&mut oh[i..i + 8], &mut ol[i..i + 8]);
+        // two blocks at a time, so that one block's chain of dependent steps runs while the other's waits
+        let mut i = 0;
+        while i + 16 <= full {
+            horner_blocks::<S, 2>(c, n, nc, i, a, (&mut *oh, &mut *ol));
+            i += 16;
+        }
+        if i < full {
+            horner_blocks::<S, 1>(c, n, nc, i, a, (&mut *oh, &mut *ol));
         }
         for i in full..n {
             let mut p = DD {
