@@ -2,17 +2,18 @@
 //! padded to a multiple of 8 so the trailing update runs on 8-row lane vectors, columns updated in parallel (rayon)
 //! for large matrices; the same factorization blocked in plain f64 (LAPACK's right-looking getrf) for
 //! mixed-precision use, solves and transpose solves in double-double with either set of factors, solves refined to
-//! quad-double (`DDLu::solve_refine_qd`), Gram matrices, and the same unblocked LU in quad-double (`QDLu`) and
-//! octo-double (`ODLu`) for systems too ill-conditioned for the precision below. Also the f64 LU of a block of columns
+//! quad-double (`DDLu::solve_refine_qd`), Gram matrices, and the same unblocked LU in quad-double (`QDLu`, its solves
+//! refinable in octo-double by `QDLu::solve_refined`) and octo-double (`ODLu`) for systems too ill-conditioned for the
+//! precision below. Also the f64 LU of a block of columns
 //! (`lu_rect_f64`) and of a staircase system (`StaircaseLu`), the sign and log-determinant of a real matrix in
 //! double-double and quad-double (`DDLu::logdet`, `QDLu::logdet`), and the log-determinant and pivots of a complex
 //! double-double matrix (`clu_logdet`, `clu_pivots`).
 use crate::dd::{pow2_near, pow2i, two_prod, two_sum, DD};
 use crate::dv::{self, DDotAcc, DV};
 use crate::od::OD;
-use crate::ov::OV;
+use crate::ov::{ODotAcc, OV};
 use crate::qd::QD;
-use crate::qv::QV;
+use crate::qv::{QDotAcc, QV};
 use crate::real::{atan2, hypot};
 #[cfg(test)]
 use crate::real::{atan2_dd, hypot_dd, scale_exp};
@@ -3081,6 +3082,177 @@ impl Kernel for FactorQdBlocked {
     #[inline(always)]
     fn run<S: Simd>(self) -> Self::Output {
         QDLu::factor_blocked_on::<S>(self.n, self.ld, self.c, self.par, self.ctl)
+    }
+}
+
+/// Deliberate breakage of `QDLu::solve_refined_control`, for the controls of its tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QdRefineControl {
+    None,
+    /// each step's residual b - A x formed in quad-double (x rounded to it), not in octo-double
+    ResidQd,
+}
+
+/// How `QDLu::solve_refined` went.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QdRefined {
+    /// the refinement steps taken
+    pub steps: usize,
+    /// whether the last step's correction was at most 2^-209 of x, so that x is A^-1 b rounded to quad-double
+    pub converged: bool,
+    /// the last step's correction: max_i |dx_i| / max_i |x_i|
+    pub correction: f64,
+}
+
+/// the default limit on refinement steps of `QDLu::solve_refined`
+pub const QD_REFINE_STEPS: usize = 10;
+
+impl QDLu {
+    /// Solve A x = b in place as `solve` does, then refine x in octo-double (C. B. Moler, "Iterative refinement in
+    /// floating point", J. ACM 14(2), 316–321, 1967): each step forms r = b - A x in octo-double, from A's own entries
+    /// (`a`, the parts `factor` took: part q of entry (i, j) at a[q][j * ld + i]) and x kept in octo-double, solves A d
+    /// = r with the factors and adds d to x. The LU's x errs by about cond(A) 2^-209, and a step multiplies the error
+    /// by about that much again, so x is A^-1 b rounded to quad-double after two steps while cond(A) 2^-209 is well
+    /// below one. Refinement stops when a correction is at most 2^-209 of x (`converged`), when it is more than half the
+    /// previous one or not finite, which is then left out, or after `max_steps` steps; 0 gives `solve`'s bits. The
+    /// residual's rows run 8 at a time on `ODotAcc`, b first and then the columns in order, the same bits on every
+    /// backend. b: n values.
+    pub fn solve_refined(&self, a: &[Vec<f64>; 4], b: &mut [QD], max_steps: usize) -> QdRefined {
+        self.solve_refined_control(a, b, max_steps, QdRefineControl::None)
+    }
+
+    /// `solve_refined` with a control (`QdRefineControl`; None is `solve_refined`), on the same path
+    pub fn solve_refined_control(
+        &self,
+        a: &[Vec<f64>; 4],
+        b: &mut [QD],
+        max_steps: usize,
+        ctl: QdRefineControl,
+    ) -> QdRefined {
+        simd::dispatch(SolveRefinedQd {
+            lu: self,
+            a,
+            b,
+            max_steps,
+            ctl,
+        })
+    }
+
+    fn solve_refined_on<S: Simd>(
+        &self,
+        a: &[Vec<f64>; 4],
+        b: &mut [QD],
+        max_steps: usize,
+        ctl: QdRefineControl,
+    ) -> QdRefined {
+        S::vectorize(
+            #[inline(always)]
+            move || {
+                let n = self.n;
+                assert!(b.len() >= n && a.iter().all(|p| p.len() >= n * self.ld));
+                let rhs = b[..n].to_vec();
+                self.solve_on::<S>(b);
+                let mut x: Vec<OD> = b[..n].iter().map(|&v| OD::from_qd(v)).collect();
+                let (mut steps, mut converged, mut correction) = (0, n == 0, 0.0);
+                let mut prev = f64::INFINITY;
+                let mut d = vec![QD::ZERO; n];
+                while !converged && steps < max_steps {
+                    match ctl {
+                        QdRefineControl::None => resid_od::<S>(self.ld, a, &rhs, &x, &mut d),
+                        QdRefineControl::ResidQd => resid_qd::<S>(self.ld, a, &rhs, &x, &mut d),
+                    }
+                    self.solve_on::<S>(&mut d);
+                    let max_abs = |v: &mut dyn Iterator<Item = f64>| v.fold(0.0f64, |m, t| m.max(t.abs()));
+                    let fin = d.iter().all(|v| v.x.iter().all(|p| p.is_finite()));
+                    let dm = max_abs(&mut d.iter().map(|v| v.x[0]));
+                    let c = match (fin, dm) {
+                        (false, _) => f64::INFINITY,
+                        (true, 0.0) => 0.0,
+                        (true, _) => dm / max_abs(&mut x.iter().map(|v| v.x[0])),
+                    };
+                    // a correction that does not contract, or is not finite, is left out
+                    if c > prev / 2.0 || c == f64::INFINITY {
+                        break;
+                    }
+                    for (xi, di) in x.iter_mut().zip(&d) {
+                        *xi = *xi + OD::from_qd(*di);
+                    }
+                    steps += 1;
+                    (prev, correction) = (c, c);
+                    converged = c <= QD::EPS;
+                }
+                for (bi, xi) in b.iter_mut().zip(&x) {
+                    *bi = xi.to_qd();
+                }
+                QdRefined {
+                    steps,
+                    converged,
+                    correction,
+                }
+            },
+        )
+    }
+}
+
+/// 8 rows of a quad-double vector of n entries from row i on, as lanes, zero past n
+#[inline(always)]
+fn qd_rows<S: Simd>(v: &[QD], i: usize) -> QV<S> {
+    QV::from_lanes(&std::array::from_fn(|t| v.get(i + t).copied().unwrap_or(QD::ZERO)))
+}
+
+/// out_i = b_i - sum_k a_ik x_k for the n rows of A, in octo-double and rounded to quad-double: 8 rows at a time on
+/// `ODotAcc`, b first and then the columns in order (A's parts column-major with leading dimension ld, the padding
+/// rows zero)
+#[inline(always)]
+fn resid_od<S: Simd>(ld: usize, a: &[Vec<f64>; 4], b: &[QD], x: &[OD], out: &mut [QD]) {
+    let n = b.len();
+    let nx: Vec<OV<S>> = x.iter().map(|&v| OV::splat(-v)).collect();
+    for i in (0..n).step_by(8) {
+        let mut acc = ODotAcc::<S>::zero().add(OV::from_qv(qd_rows(b, i)));
+        for (k, xk) in nx.iter().enumerate() {
+            let o = k * ld + i;
+            let col = QV::<S>::load(&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]);
+            acc.add_prod_mut(&OV::from_qv(col), xk);
+        }
+        let v = acc.finish();
+        for t in 0..8.min(n - i) {
+            out[i + t] = v.lane(t).to_qd();
+        }
+    }
+}
+
+/// `resid_od` in quad-double, x rounded to it: the control `QdRefineControl::ResidQd`
+#[inline(always)]
+fn resid_qd<S: Simd>(ld: usize, a: &[Vec<f64>; 4], b: &[QD], x: &[OD], out: &mut [QD]) {
+    let n = b.len();
+    let nx: Vec<QV<S>> = x.iter().map(|&v| QV::splat(-v.to_qd())).collect();
+    for i in (0..n).step_by(8) {
+        let mut acc = QDotAcc::<S>::zero().add(qd_rows(b, i));
+        for (k, xk) in nx.iter().enumerate() {
+            let o = k * ld + i;
+            let col = QV::<S>::load(&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]);
+            acc.add_prod_mut(&col, xk);
+        }
+        let v = acc.finish();
+        for t in 0..8.min(n - i) {
+            out[i + t] = v.lane(t);
+        }
+    }
+}
+
+struct SolveRefinedQd<'a> {
+    lu: &'a QDLu,
+    a: &'a [Vec<f64>; 4],
+    b: &'a mut [QD],
+    max_steps: usize,
+    ctl: QdRefineControl,
+}
+
+impl Kernel for SolveRefinedQd<'_> {
+    type Output = QdRefined;
+    #[inline(always)]
+    fn run<S: Simd>(self) -> QdRefined {
+        self.lu.solve_refined_on::<S>(self.a, self.b, self.max_steps, self.ctl)
     }
 }
 

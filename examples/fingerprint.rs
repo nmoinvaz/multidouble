@@ -21,7 +21,7 @@ use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
 use multidouble::dv::DV;
 use multidouble::field::Fl;
 use multidouble::jet::{Jet, OJet, QJet};
-use multidouble::linalg::{clu_pivots_control, ld_for, CluControl, DDLu, ODLu, QDLu};
+use multidouble::linalg::{clu_pivots_control, ld_for, CluControl, DDLu, ODLu, QDLu, QD_REFINE_STEPS};
 use multidouble::od::OD;
 use multidouble::ov::OV;
 use multidouble::powr::powr;
@@ -230,6 +230,35 @@ fn scalar_items(out: &mut BTreeMap<String, Vec<u64>>) {
     out.insert("od.elementary".into(), w.0);
 }
 
+/// `QDLu::solve_refined` of a random system and a Hilbert one, refined in octo-double, through `simd::dispatch`'s
+/// backend
+fn qd_refined_item(out: &mut BTreeMap<String, Vec<u64>>) {
+    let mut r = Rng(6);
+    let mut w = Words::default();
+    for (n, hilbert) in [(21, false), (16, true)] {
+        let ld = ld_for(n);
+        let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for j in 0..n {
+            for i in 0..n {
+                let v = if hilbert {
+                    QD::ONE / QD::from_f64((i + j + 1) as f64)
+                } else {
+                    r.qd()
+                };
+                for k in 0..4 {
+                    c[k][j * ld + i] = v.x[k];
+                }
+            }
+        }
+        let lu = QDLu::factor(n, ld, c.clone(), false).unwrap();
+        let mut x: Vec<QD> = (0..n).map(|_| r.qd()).collect();
+        let rf = lu.solve_refined(&c, &mut x, QD_REFINE_STEPS);
+        x.iter().for_each(|&v| w.qd(v));
+        w.0.extend([rf.steps as u64, rf.converged as u64, rf.correction.to_bits()]);
+    }
+    out.insert("linalg.qd_solve_refined".into(), w.0);
+}
+
 /// the LU solves (A x = b and A^T x = b), the determinant's sign and the pivot range of random matrices, below and above
 /// the blocked LU's order, in double-, quad- and octo-double, each through `simd::dispatch`'s backend
 fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>, clu: CluControl) {
@@ -296,6 +325,7 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>, clu: CluControl) {
         x.iter().for_each(|&v| w.od(v));
     }
     out.insert("linalg.od_lu".into(), w.0);
+    qd_refined_item(out);
     logdet_items(out);
     clu_one_pivot_item(out, clu);
     clu_items(out, clu);

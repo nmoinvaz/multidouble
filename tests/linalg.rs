@@ -569,7 +569,7 @@ fn staircase_rejects_bad_partitions() {
 // quad-double LU
 // ---------------------------------------------------------------------------------------------------------------
 
-use multidouble::linalg::{QDLu, QdLuControl, QD_BLOCKED_MIN};
+use multidouble::linalg::{ODLu, QDLu, QdLuControl, QdRefineControl, QD_BLOCKED_MIN, QD_REFINE_STEPS};
 use multidouble::qd::QdAcc;
 
 fn rand_qd(r: &mut Rng) -> QD {
@@ -669,6 +669,157 @@ fn control_qd_lu_dropped_modulus_is_caught() {
     let e = qd_solve_errors(QD_BLOCKED_MIN, 126, false, QdLuControl::DropModulus);
     println!("QDLu with a residue dropped: worst relative error {e:.1e}");
     assert!(e > 1e-40, "{e:e}");
+}
+
+/// D P_n in quad-double, D = diag(1 + i / 7) rounded to f64 and P_n the symmetric Pascal matrix (p_ij = C(i + j, i),
+/// below 2^53 for n <= 28), with x_i = (-1)^i (i + 1) and b = D P_n x: every entry of A and b exact in quad-double
+/// (an f64 times an integer below 2^64), so that A^-1 b is x exactly. Returns ld, A's parts, b and x.
+fn planted_qd(n: usize) -> (usize, [Vec<f64>; 4], Vec<QD>, Vec<i128>) {
+    let comb = |n: u64, k: u64| (0..k).fold(1u64, |c, i| c * (n - i) / (i + 1));
+    let exact = |d: f64, v: i128| {
+        // d times v = h + l (v's f64 head and the rest), each product split exactly
+        let h = v as f64;
+        let l = (v - h as i128) as f64;
+        let (p0, e0) = (d * h, d.mul_add(h, -(d * h)));
+        let (p1, e1) = (d * l, d.mul_add(l, -(d * l)));
+        QD::from_sum(p0, e0, p1, e1)
+    };
+    let ld = ld_for(n);
+    let d: Vec<f64> = (0..n).map(|i| 1.0 + i as f64 / 7.0).collect();
+    let x: Vec<i128> = (0..n)
+        .map(|i| if i % 2 == 0 { i as i128 + 1 } else { -(i as i128) - 1 })
+        .collect();
+    let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+    for j in 0..n {
+        for i in 0..n {
+            let v = exact(d[i], comb((i + j) as u64, i as u64) as i128);
+            for q in 0..4 {
+                c[q][j * ld + i] = v.x[q];
+            }
+        }
+    }
+    let b = (0..n)
+        .map(|i| {
+            exact(
+                d[i],
+                (0..n).map(|j| comb((i + j) as u64, i as u64) as i128 * x[j]).sum(),
+            )
+        })
+        .collect();
+    (ld, c, b, x)
+}
+
+/// `QDLu::solve_refined` on A x = b: the error of x refined, of the LU's x alone (max_steps = 0, which must give
+/// `solve`'s bits) and of x refined with the control's quad-double residual, by err; and the refinement's report
+fn qd_refined_errors(
+    n: usize,
+    ld: usize,
+    c: &[Vec<f64>; 4],
+    b: &[QD],
+    err: impl Fn(&[QD]) -> f64,
+) -> (f64, f64, f64, multidouble::linalg::QdRefined) {
+    let lu = QDLu::factor(n, ld, c.clone(), false).expect("factor");
+    let mut x = b.to_vec();
+    let r = lu.solve_refined(c, &mut x, QD_REFINE_STEPS);
+    let mut y = b.to_vec();
+    let r0 = lu.solve_refined(c, &mut y, 0);
+    assert!(r0.steps == 0 && !r0.converged);
+    let mut z = b.to_vec();
+    lu.solve(&mut z);
+    assert!(
+        z.iter().zip(&y).all(|(p, q)| p.x == q.x),
+        "max_steps = 0 is not solve's bits"
+    );
+    let mut z = b.to_vec();
+    lu.solve_refined_control(c, &mut z, QD_REFINE_STEPS, QdRefineControl::ResidQd);
+    (err(&x), err(&y), err(&z), r)
+}
+
+/// the larger of two errors, NaN if either is
+fn worst(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
+}
+
+#[test]
+fn qd_solve_refined_recovers_a_planted_solution() {
+    // Stated before the run: refinement in octo-double puts every entry of x within 2^-209 of its integer, at
+    // cond_1(D P_n) = 7.1e21, 4.0e26 and 2.3e31 for n = 20, 24, 28, where the LU's solution alone leaves about cond(A)
+    // 2^-209. (The control's quad-double residual is exact here, each entry of A and b an f64 times an integer, so it
+    // is checked on the Hilbert matrices below.)
+    let mut lu_misses = 0;
+    for n in [20, 24, 28] {
+        let (ld, c, b, want) = planted_qd(n);
+        let err = |x: &[QD]| {
+            (0..n)
+                .map(|i| {
+                    let w = QD::from_f64(want[i] as f64);
+                    ((x[i] - w) / w).to_f64().abs()
+                })
+                .fold(0.0, worst)
+        };
+        let (e, le, _, r) = qd_refined_errors(n, ld, &c, &b, err);
+        println!(
+            "D P_{n}: steps {}, converged {}, error {e:.1e}; the LU alone {le:.1e}",
+            r.steps, r.converged
+        );
+        assert!(r.converged && e <= QD::EPS, "D P_{n}: {e:e}");
+        lu_misses += (le > QD::EPS) as usize;
+    }
+    assert_eq!(
+        lu_misses, 3,
+        "the LU's solution alone met the bound, which then tests nothing"
+    );
+}
+
+#[test]
+fn qd_solve_refined_matches_the_octo_double_solve() {
+    // The Hilbert matrices H_n (h_ij = 1 / (i + j + 1) rounded to quad-double, so every entry uses its four parts) at
+    // cond_1(H_n) = 4.5e19, 5.8e25 and 7.3e31 for n = 14, 18, 22, with a random b. Reference: ODLu's solve of the same
+    // entries, which errs by about cond(A) 2^-418. Stated before the run: refinement puts x within 2^-209 of the
+    // reference, relative to its largest entry. The LU alone and the control's quad-double residual leave about
+    // cond(A) 2^-209, above that bound for each n.
+    let (mut lu_misses, mut control_misses) = (0, 0);
+    let mut r = Rng(1302);
+    for n in [14, 18, 22] {
+        let ld = ld_for(n);
+        let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        let mut co: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for j in 0..n {
+            for i in 0..n {
+                let v = QD::ONE / QD::from_f64((i + j + 1) as f64);
+                for q in 0..4 {
+                    c[q][j * ld + i] = v.x[q];
+                    co[q][j * ld + i] = v.x[q];
+                }
+            }
+        }
+        let b: Vec<QD> = (0..n).map(|_| rand_qd(&mut r)).collect();
+        let mut w: Vec<OD> = b.iter().map(|&v| OD::from_qd(v)).collect();
+        ODLu::factor(n, ld, co, false).expect("factor").solve(&mut w);
+        let scale = w.iter().fold(0.0f64, |m, v| m.max(v.x[0].abs()));
+        let err = |x: &[QD]| {
+            (0..n)
+                .map(|i| (OD::from_qd(x[i]) - w[i]).to_f64().abs() / scale)
+                .fold(0.0, worst)
+        };
+        let (e, le, be, rf) = qd_refined_errors(n, ld, &c, &b, err);
+        println!(
+            "H_{n}: steps {}, converged {}, error {e:.1e}; the LU alone {le:.1e}; control ResidQd {be:.1e}",
+            rf.steps, rf.converged
+        );
+        assert!(rf.converged && e <= QD::EPS, "H_{n}: {e:e}");
+        lu_misses += (le > QD::EPS) as usize;
+        control_misses += (be > QD::EPS) as usize;
+    }
+    assert_eq!(
+        lu_misses, 3,
+        "the LU's solution alone met the bound, which then tests nothing"
+    );
+    assert_eq!(control_misses, 3, "control: the quad-double residual passed");
 }
 
 /// The worst componentwise backward error max_i |b - A x|_i / (|A| |x| + |b|)_i (Oettli and Prager) of the solve of
