@@ -1,11 +1,11 @@
-//! Dense double-double LU with partial pivoting (LAPACK getf2 order), column-major with the leading dimension
-//! padded to a multiple of 8 so the trailing update runs on 8-row lane vectors, columns updated in parallel (rayon)
-//! for large matrices; the same factorization blocked in plain f64 (LAPACK's right-looking getrf) for
-//! mixed-precision use, solves and transpose solves in double-double with either set of factors, solves refined to
-//! quad-double (`DDLu::solve_refine_qd`), Gram matrices, and the same unblocked LU in quad-double (`QDLu`, its solves
-//! refinable in octo-double by `QDLu::solve_refined`) and octo-double (`ODLu`) for systems too ill-conditioned for the
-//! precision below. Also the f64 LU of a block of columns
-//! (`lu_rect_f64`) and of a staircase system (`StaircaseLu`), the sign and log-determinant of a real matrix in
+//! Dense double-double LU with partial pivoting (LAPACK getf2 order), column-major with the leading dimension padded to
+//! a multiple of 8 so the trailing update runs on 8-row lane vectors, columns updated in parallel (rayon) for large
+//! matrices; the same factorization blocked in plain f64 (LAPACK's right-looking getrf) for mixed-precision use, solves
+//! and transpose solves in double-double with either set of factors, solves refined to quad-double
+//! (`DDLu::solve_refine_qd`), Gram matrices, and the same unblocked LU in quad-double (`QDLu`, its solves refinable in
+//! octo-double by `QDLu::solve_refined`) and octo-double (`ODLu`) for systems too ill-conditioned for the precision
+//! below, octo-double solves by a quad-double LU refined in octo-double (`ODMixedLu`). Also the f64 LU of a block of
+//! columns (`lu_rect_f64`) and of a staircase system (`StaircaseLu`), the sign and log-determinant of a real matrix in
 //! double-double and quad-double (`DDLu::logdet`, `QDLu::logdet`), and the log-determinant and pivots of a complex
 //! double-double matrix (`clu_logdet`, `clu_pivots`).
 use crate::dd::{pow2_near, pow2i, two_prod, two_sum, DD};
@@ -3895,6 +3895,279 @@ impl Kernel for SolveOd<'_> {
     #[inline(always)]
     fn run<S: Simd>(self) {
         self.lu.solve_on::<S>(self.b)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Octo-double solves by a quad-double LU refined in octo-double
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Deliberate breakage of `ODMixedLu::solve_control`, for the controls of its tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OdMixedControl {
+    None,
+    /// each step's residual b - A x formed in quad-double (A and x rounded to it), not in octo-double
+    ResidQd,
+    /// no fall back to `ODLu` during refinement, where the corrections do not contract or contract too slowly to reach
+    /// its accuracy within max_steps (nor do the other controls); a quad-double LU with a zero pivot still takes `ODLu`
+    NoFallback,
+}
+
+/// How `ODMixedLu::solve` went.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OdMixed {
+    /// the refinement steps taken
+    pub steps: usize,
+    /// whether a correction was at most 2^-418 of x, or predicted the next one to be (itself times its ratio to the one
+    /// before): no further step would move x by more
+    pub converged: bool,
+    /// the last step's correction: max_i |dx_i| / max_i |x_i|
+    pub correction: f64,
+    /// whether x is `ODLu`'s solve instead: the quad-double LU had a zero pivot, a correction did not contract before
+    /// two had, or two contracted too slowly to reach `ODLu`'s accuracy within max_steps
+    pub fallback: bool,
+}
+
+/// the default limit on refinement steps of `ODMixedLu::solve`
+pub const OD_REFINE_STEPS: usize = 10;
+
+/// An octo-double solver in mixed precision: A factored in quad-double (`QDLu`, of A's entries rounded to quad-double),
+/// each solve refined in octo-double (Moler's iterative refinement, as `QDLu::solve_refined`), and `ODLu` factored
+/// only where the refinement cannot reach its accuracy. The quad-double LU takes about a quarter of `ODLu`'s time and a
+/// step costs about n^2 octo-double products, so that a well-conditioned solve (two steps) takes about a third of
+/// `ODLu`'s time. Its x is more accurate than `ODLu`'s: the residual on `ODotAcc` errs far less than `ODLu`'s factors,
+/// each update of which rounds to octo-double. Where the refinement falls back, the solve costs about a third more
+/// than `ODLu`'s.
+pub struct ODMixedLu {
+    /// the order
+    pub n: usize,
+    /// the leading dimension, a multiple of 8
+    pub ld: usize,
+    /// A's parts, part q of entry (i, j) at a[q][j * ld + i]: the residuals read them, and `ODLu` factors them on a
+    /// fall back
+    a: [Vec<f64>; 8],
+    /// the quad-double LU, None where it had a zero pivot
+    qd: Option<QDLu>,
+    /// `ODLu`, factored on the first fall back
+    od: std::sync::OnceLock<Result<ODLu, String>>,
+    par: bool,
+}
+
+impl ODMixedLu {
+    /// Factor the n x n matrix as `ODLu::factor` takes it (column-major, part q of entry (i, j) at c[q][j * ld + i],
+    /// each entry's parts normalized), in quad-double: each entry rounded to quad-double, then `QDLu::factor`. par:
+    /// update the trailing columns in parallel. Where that LU has a zero pivot, `ODLu` factors A at once, and a zero
+    /// or non-finite pivot there is an error naming its column.
+    pub fn factor(n: usize, ld: usize, c: [Vec<f64>; 8], par: bool) -> Result<ODMixedLu, String> {
+        assert!(ld.is_multiple_of(8) && ld >= n && c.iter().all(|p| p.len() >= n * ld));
+        let mut q: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for j in 0..n {
+            for i in 0..n {
+                let o = j * ld + i;
+                let v = OD {
+                    x: std::array::from_fn(|p| c[p][o]),
+                }
+                .to_qd();
+                for (p, part) in q.iter_mut().enumerate() {
+                    part[o] = v.x[p];
+                }
+            }
+        }
+        let lu = ODMixedLu {
+            n,
+            ld,
+            a: c,
+            qd: QDLu::factor(n, ld, q, par).ok(),
+            od: std::sync::OnceLock::new(),
+            par,
+        };
+        if lu.qd.is_none() {
+            lu.od()?;
+        }
+        Ok(lu)
+    }
+
+    /// `ODLu` of A, factored on first use
+    fn od(&self) -> Result<&ODLu, String> {
+        self.od
+            .get_or_init(|| ODLu::factor(self.n, self.ld, self.a.clone(), self.par))
+            .as_ref()
+            .map_err(|e| e.clone())
+    }
+
+    /// Solve A x = b in place (b: n values): x from the quad-double LU, then refined. Each step forms r = b - A x in
+    /// octo-double from A's entries and x, 8 rows at a time on `ODotAcc` (b first, then the columns in order), solves A
+    /// d = r with the quad-double LU and adds d to x. The LU's x errs by about cond(A) 2^-209 and a step multiplies the
+    /// error by about that much again, so at cond(A) = 10^3 two steps take x to the accuracy of its octo-double
+    /// rounding. Refinement stops when a correction is at most 2^-418 of x, or predicts the next one to be (itself
+    /// times its ratio to the one before; `converged`), when it is more than half the one before or not finite, which
+    /// is then left out, or after `max_steps` steps; 0 gives the quad-double LU's x. Past cond(A) of about 10^20 the
+    /// corrections stop contracting at the octo-double residual's error times cond(A), which stays below `ODLu`'s
+    /// error. x is `ODLu`'s solve instead (`fallback`) where the quad-double LU had a zero pivot, where the first
+    /// correction is not finite or the second does not contract, or where, from the second step on, the ratio of the
+    /// last two says that the steps left leave x above both 2^-418 and `ODLu`'s error, estimated as the first
+    /// correction (the quad-double LU's error) times 2^-209 (the ratio of the precisions). So max_steps = 1 falls back
+    /// only on a first correction that is not finite, and after two steps a correction that does not contract ends the
+    /// refinement and keeps x. The same bits on every backend. An error is `ODLu::factor`'s, on a fall back.
+    pub fn solve(&self, b: &mut [OD], max_steps: usize) -> Result<OdMixed, String> {
+        self.solve_control(b, max_steps, OdMixedControl::None)
+    }
+
+    /// `solve` with a control (`OdMixedControl`; None is `solve`), on the same path
+    pub fn solve_control(&self, b: &mut [OD], max_steps: usize, ctl: OdMixedControl) -> Result<OdMixed, String> {
+        let r = match &self.qd {
+            Some(qd) => simd::dispatch(SolveMixedOd {
+                lu: self,
+                qd,
+                b: &mut *b,
+                max_steps,
+                ctl,
+            }),
+            None => OdMixed {
+                steps: 0,
+                converged: false,
+                correction: 0.0,
+                fallback: true,
+            },
+        };
+        if r.fallback {
+            self.od()?.solve(b);
+        }
+        Ok(r)
+    }
+
+    /// `solve`'s refinement on the backend S: b keeps its values on a fall back
+    fn refine_on<S: Simd>(&self, qd: &QDLu, b: &mut [OD], max_steps: usize, ctl: OdMixedControl) -> OdMixed {
+        S::vectorize(
+            #[inline(always)]
+            move || {
+                let n = self.n;
+                assert!(b.len() >= n);
+                let rhs = b[..n].to_vec();
+                let mut d: Vec<QD> = rhs.iter().map(|v| v.to_qd()).collect();
+                qd.solve_on::<S>(&mut d);
+                let mut x: Vec<OD> = d.iter().map(|&v| OD::from_qd(v)).collect();
+                let (mut steps, mut converged, mut correction, mut fallback) = (0, n == 0, 0.0, false);
+                let (mut prev, mut first) = (f64::INFINITY, 0.0);
+                while !converged && steps < max_steps {
+                    match ctl {
+                        OdMixedControl::ResidQd => resid_mixed_qd::<S>(self.ld, &self.a, &rhs, &x, &mut d),
+                        _ => resid_mixed::<S>(self.ld, &self.a, &rhs, &x, &mut d),
+                    }
+                    qd.solve_on::<S>(&mut d);
+                    let max_abs = |v: &mut dyn Iterator<Item = f64>| v.fold(0.0f64, |m, t| m.max(t.abs()));
+                    let fin = d.iter().all(|v| v.x.iter().all(|p| p.is_finite()));
+                    let dm = max_abs(&mut d.iter().map(|v| v.x[0]));
+                    let c = match (fin, dm) {
+                        (false, _) => f64::INFINITY,
+                        (true, 0.0) => 0.0,
+                        (true, _) => dm / max_abs(&mut x.iter().map(|v| v.x[0])),
+                    };
+                    // a correction that does not contract, or is not finite, is left out; before two corrections
+                    // have shown a contraction, ODLu solves instead
+                    if c > prev / 2.0 || c == f64::INFINITY {
+                        fallback = steps < 2 && ctl == OdMixedControl::None;
+                        break;
+                    }
+                    for (xi, di) in x.iter_mut().zip(&d) {
+                        *xi = *xi + OD::from_qd(*di);
+                    }
+                    steps += 1;
+                    correction = c;
+                    if steps == 1 {
+                        first = c;
+                    }
+                    // the next correction, at the contraction c / prev, is about c (c / prev)
+                    let rho = c / prev;
+                    converged = c <= OD::EPS || (prev.is_finite() && c * rho <= OD::EPS);
+                    if !converged && prev.is_finite() && ctl == OdMixedControl::None {
+                        // ODLu's error: the quad-double LU's (the first correction) times the ratio of the precisions
+                        let goal = OD::EPS.max(first * (OD::EPS / QD::EPS));
+                        // x's error after the steps left at that contraction, which only falls (rho <= 1/2)
+                        let (mut e, mut k) = (c * rho, steps);
+                        while e > goal && k < max_steps {
+                            e *= rho;
+                            k += 1;
+                        }
+                        if e > goal {
+                            fallback = true;
+                            break;
+                        }
+                    }
+                    prev = c;
+                }
+                if !fallback {
+                    b[..n].copy_from_slice(&x);
+                }
+                OdMixed {
+                    steps,
+                    converged,
+                    correction,
+                    fallback,
+                }
+            },
+        )
+    }
+}
+
+/// 8 rows of an octo-double vector of n entries from row i on, as lanes, zero past n
+#[inline(always)]
+fn od_rows<S: Simd>(v: &[OD], i: usize) -> OV<S> {
+    OV::from_lanes(&std::array::from_fn(|t| v.get(i + t).copied().unwrap_or(OD::ZERO)))
+}
+
+/// out_i = b_i - sum_k a_ik x_k for the n rows of A, in octo-double and rounded to quad-double: 8 rows at a time on
+/// `ODotAcc`, b first and then the columns in order (A's parts column-major with leading dimension ld, the padding
+/// rows zero)
+#[inline(always)]
+fn resid_mixed<S: Simd>(ld: usize, a: &[Vec<f64>; 8], b: &[OD], x: &[OD], out: &mut [QD]) {
+    let n = b.len();
+    let nx: Vec<OV<S>> = x.iter().map(|&v| OV::splat(-v)).collect();
+    for i in (0..n).step_by(8) {
+        let mut acc = ODotAcc::<S>::zero().add(od_rows(b, i));
+        for (k, xk) in nx.iter().enumerate() {
+            let o = k * ld;
+            acc.add_prod_mut(&load_ov::<S>(std::array::from_fn(|q| &a[q][o..]), i), xk);
+        }
+        let v = acc.finish();
+        for t in 0..8.min(n - i) {
+            out[i + t] = v.lane(t).to_qd();
+        }
+    }
+}
+
+/// `resid_mixed` in quad-double, A and x rounded to it: the control `OdMixedControl::ResidQd`
+#[inline(always)]
+fn resid_mixed_qd<S: Simd>(ld: usize, a: &[Vec<f64>; 8], b: &[OD], x: &[OD], out: &mut [QD]) {
+    let n = b.len();
+    let nx: Vec<QV<S>> = x.iter().map(|&v| QV::splat(-v.to_qd())).collect();
+    for i in (0..n).step_by(8) {
+        let mut acc = QDotAcc::<S>::zero().add(od_rows(b, i).to_qv());
+        for (k, xk) in nx.iter().enumerate() {
+            let o = k * ld;
+            acc.add_prod_mut(&load_ov::<S>(std::array::from_fn(|q| &a[q][o..]), i).to_qv(), xk);
+        }
+        let v = acc.finish();
+        for t in 0..8.min(n - i) {
+            out[i + t] = v.lane(t);
+        }
+    }
+}
+
+struct SolveMixedOd<'a> {
+    lu: &'a ODMixedLu,
+    qd: &'a QDLu,
+    b: &'a mut [OD],
+    max_steps: usize,
+    ctl: OdMixedControl,
+}
+
+impl Kernel for SolveMixedOd<'_> {
+    type Output = OdMixed;
+    /// ODMixedLu's refinement on the backend S
+    #[inline(always)]
+    fn run<S: Simd>(self) -> OdMixed {
+        self.lu.refine_on::<S>(self.qd, self.b, self.max_steps, self.ctl)
     }
 }
 

@@ -21,7 +21,9 @@ use multidouble::dense::{self, DdMat, EighControl, InvControl, QrControl};
 use multidouble::dv::DV;
 use multidouble::field::Fl;
 use multidouble::jet::{Jet, OJet, QJet};
-use multidouble::linalg::{clu_pivots_control, ld_for, CluControl, DDLu, ODLu, QDLu, QD_REFINE_STEPS};
+use multidouble::linalg::{
+    clu_pivots_control, ld_for, CluControl, DDLu, ODLu, ODMixedLu, QDLu, OD_REFINE_STEPS, QD_REFINE_STEPS,
+};
 use multidouble::od::OD;
 use multidouble::ov::OV;
 use multidouble::powr::powr;
@@ -259,6 +261,40 @@ fn qd_refined_item(out: &mut BTreeMap<String, Vec<u64>>) {
     out.insert("linalg.qd_solve_refined".into(), w.0);
 }
 
+/// `ODMixedLu::solve` of a random system and Hilbert ones (cond about 1e24, refined, and 1e66, past the refinement's
+/// reach, solved by `ODLu`), through `simd::dispatch`'s backend
+fn od_mixed_item(out: &mut BTreeMap<String, Vec<u64>>) {
+    let mut r = Rng(7);
+    let mut w = Words::default();
+    for (n, hilbert) in [(21, false), (16, true), (44, true)] {
+        let ld = ld_for(n);
+        let mut c: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0; ld * n]);
+        for j in 0..n {
+            for i in 0..n {
+                let v = if hilbert {
+                    OD::ONE / OD::from_f64((i + j + 1) as f64)
+                } else {
+                    r.od()
+                };
+                for k in 0..8 {
+                    c[k][j * ld + i] = v.x[k];
+                }
+            }
+        }
+        let lu = ODMixedLu::factor(n, ld, c, false).unwrap();
+        let mut x: Vec<OD> = (0..n).map(|_| r.od()).collect();
+        let rf = lu.solve(&mut x, OD_REFINE_STEPS).unwrap();
+        x.iter().for_each(|&v| w.od(v));
+        w.0.extend([
+            rf.steps as u64,
+            rf.converged as u64,
+            rf.fallback as u64,
+            rf.correction.to_bits(),
+        ]);
+    }
+    out.insert("linalg.od_mixed_solve".into(), w.0);
+}
+
 /// the LU solves (A x = b and A^T x = b), the determinant's sign and the pivot range of random matrices, below and above
 /// the blocked LU's order, in double-, quad- and octo-double, each through `simd::dispatch`'s backend
 fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>, clu: CluControl) {
@@ -326,6 +362,7 @@ fn linalg_items(out: &mut BTreeMap<String, Vec<u64>>, clu: CluControl) {
     }
     out.insert("linalg.od_lu".into(), w.0);
     qd_refined_item(out);
+    od_mixed_item(out);
     logdet_items(out);
     clu_one_pivot_item(out, clu);
     clu_items(out, clu);
