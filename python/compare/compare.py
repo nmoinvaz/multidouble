@@ -488,10 +488,10 @@ def xprec_qr_solve(a, b):
 
 def solve():
     sizes = (20, 40) if ARGS.quick else (100, 200, 500)
-    # each with its LU alone, where the solve refines it (max_steps=0)
+    # each with its LU alone: the LU it refines (max_steps=0), or at 424 bits the octo-double LU, od_solve
     blocks = ((DD, 2, lambda a, b: md.dd_solve(*a, *b), lambda a, b: md.dd_solve(*a, *b, max_steps=0)),
               (QD, 4, lambda a, b: md.qd_solve(*a, *b), lambda a, b: md.qd_solve(*a, *b, max_steps=0)),
-              (OD, 8, lambda a, b: md.od_solve(*a, *b), None))
+              (OD, 8, lambda a, b: md.od_solve_mixed(*a, *b), lambda a, b: md.od_solve(*a, *b)))
     out_tables = []
     conds = {}
     for bits, nparts, md_solve, md_lu in blocks:

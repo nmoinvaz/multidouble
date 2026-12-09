@@ -57,8 +57,8 @@ What each row runs:
 | Row | Call |
 |---|---|
 | multidouble solve, 106 and 212 bits | `dd_solve`, `qd_solve`: the LU, then refinement with each residual in quad-double or octo-double, at most 10 steps (the default) |
-| multidouble LU alone | `dd_solve`, `qd_solve` with `max_steps=0`: the LU's solution, unrefined |
-| multidouble solve, 424 bits | `od_solve`: the LU, unrefined |
+| multidouble LU alone | `dd_solve`, `qd_solve` with `max_steps=0`: the LU's solution, unrefined; at 424 bits `od_solve`, the octo-double LU |
+| multidouble solve, 424 bits | `od_solve_mixed`: a quad-double LU of A rounded to quad-double, then refinement with each residual in octo-double, at most 10 steps (the default) |
 | multidouble fast_div | `fast_div`: double-double division by two quotients, where `div` takes three |
 | mpmath, gmpy2, python-flint elementwise | numpy object arrays of their scalars, 10^5 elements instead of 10^6 |
 | xprec dot, matmul | `np.dot`, `np.matmul` on `ddouble` arrays |
@@ -77,12 +77,12 @@ What each row runs:
 
 ## Results
 
-Measured on 2026-12-08. The load rose to 8 during the first run's 424-bit solves, so the solve and Horner sections were
-run again at 1-minute load averages of 2.3 to 3.2; the other sections ran at 2.2 to 3.9. The loads are given below
-each section's tables. The 106-bit solves, measured at low load in both runs, agreed within 1% for multidouble, numpy,
-xprec and python-flint and within 8% for mpmath and flamp. An earlier session saw the libraries driven element by
-element from Python vary by up to 24% between runs at load 3 to 4. So compare libraries within a section, and read a
-difference under 10% between compiled routines, or under 25% for those driven from Python, as a tie.
+Measured on 2026-12-08. The solve section ran last, for `od_solve_mixed`, at 1-minute load averages of 1.5 to 2.8. Its
+106- and 212-bit rows agree with a run before it, at load 2.3 to 3.2, within 3% for the compiled routines and within 7%
+for mpmath and flamp. The Horner section ran at 2.3 to 3.2 and the others at 2.2 to 3.9; the loads are given below each
+section's tables. An earlier session saw the libraries driven element by element from Python vary by up to 24% between
+runs at load 3 to 4. So compare libraries within a section, and read a difference under 10% between compiled routines,
+or under 25% for those driven from Python, as a tie.
 
 ### Environment
 
@@ -172,14 +172,14 @@ Random normal A and b; cond(A) in the 2-norm: 465 at n = 100, 876 at n = 200, 10
 
 | Library | Bits | 100 ms | 200 ms | 500 ms | 100 err | 200 err | 500 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 106 | 0.387 | 2.25 | 29.6 | 1.7e-33 | 3.0e-33 | 2.3e-33 |
-| multidouble LU alone | 106 | 0.276 | 1.82 | 26.7 | 1.2e-30 | 1.3e-30 | 4.1e-30 |
-| numpy float64 | 53 | 0.0379 | 0.126 | 0.936 | 2.0e-14 | 3.4e-14 | 6.2e-14 |
-| xprec QR | 106 | 2.47 | 18.6 | 286 | 8.0e-31 | 9.4e-31 | 1.9e-30 |
-| mpmath lu_solve | 106 | 624 | 4,878 | (76,218) | 3.3e-33 | 1.4e-33 |  |
-| flamp lu_solve | 106 | 81.8 | 648 | 10,500 | 8.1e-31 | 5.0e-30 | 6.4e-30 |
-| python-flint approx | 106 | 2.43 | 16.1 | 145 | 1.2e-30 | 2.4e-30 | 1.1e-30 |
-| python-flint certified | 106 | 11.7 | 76.5 | 780 | 4.8e-32 | 6.3e-32 | 9.0e-32 |
+| multidouble | 106 | 0.377 | 2.25 | 29.6 | 1.7e-33 | 3.0e-33 | 2.3e-33 |
+| multidouble LU alone | 106 | 0.271 | 1.82 | 26.7 | 1.2e-30 | 1.3e-30 | 4.1e-30 |
+| numpy float64 | 53 | 0.0379 | 0.124 | 0.959 | 2.0e-14 | 3.4e-14 | 6.2e-14 |
+| xprec QR | 106 | 2.48 | 18.3 | 285 | 8.0e-31 | 9.4e-31 | 1.9e-30 |
+| mpmath lu_solve | 106 | 630 | 4,933 | (77,078) | 3.3e-33 | 1.4e-33 |  |
+| flamp lu_solve | 106 | 82.4 | 629 | 9,861 | 8.1e-31 | 5.0e-30 | 6.4e-30 |
+| python-flint approx | 106 | 2.45 | 16.3 | 144 | 1.2e-30 | 2.4e-30 | 1.1e-30 |
+| python-flint certified | 106 | 11.6 | 76.3 | 776 | 4.8e-32 | 6.3e-32 | 9.0e-32 |
 
 Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
@@ -187,12 +187,12 @@ Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 | Library | Bits | 100 ms | 200 ms | 500 ms | 100 err | 200 err | 500 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 212 | 3.92 | 18.7 | 170 | 4.6e-66 | 5.2e-66 | 8.0e-66 |
-| multidouble LU alone | 212 | 2.63 | 13.9 | 139 | 2.9e-63 | 1.6e-63 | 1.5e-62 |
-| mpmath lu_solve | 212 | 666 | 5,198 | (81,217) | 8.2e-66 | 2.7e-65 |  |
-| flamp lu_solve | 212 | 93.6 | 726 | 11,645 | 1.1e-62 | 7.8e-62 | 6.6e-62 |
-| python-flint approx | 212 | 5.44 | 31.4 | 287 | 4.8e-63 | 9.7e-63 | 1.6e-62 |
-| python-flint certified | 212 | 25.9 | 156 | 1,497 | 5.3e-64 | 1.1e-63 | 8.5e-64 |
+| multidouble | 212 | 3.91 | 18.7 | 169 | 4.6e-66 | 5.2e-66 | 8.0e-66 |
+| multidouble LU alone | 212 | 2.63 | 13.8 | 139 | 2.9e-63 | 1.6e-63 | 1.5e-62 |
+| mpmath lu_solve | 212 | 635 | 4,966 | (77,596) | 8.2e-66 | 2.7e-65 |  |
+| flamp lu_solve | 212 | 90.4 | 696 | 11,166 | 1.1e-62 | 7.8e-62 | 6.6e-62 |
+| python-flint approx | 212 | 5.45 | 31.3 | 283 | 4.8e-63 | 9.7e-63 | 1.6e-62 |
+| python-flint certified | 212 | 25.8 | 155 | 1,483 | 5.3e-64 | 1.1e-63 | 8.5e-64 |
 
 Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
@@ -200,18 +200,19 @@ Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 | Library | Bits | 100 ms | 200 ms | 500 ms | 100 err | 200 err | 500 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 424 | 12.5 | 59.9 | 573 | 1.4e-129 | 3.1e-129 | 4.8e-129 |
-| mpmath lu_solve | 424 | 677 | 5,300 | (82,808) | 3.2e-129 | 3.1e-129 |  |
-| flamp lu_solve | 424 | 99.9 | 763 | 12,053 | 3.3e-126 | 6.0e-126 | 1.5e-125 |
-| python-flint approx | 424 | 8.11 | 49.8 | 504 | 2.5e-126 | 1.4e-126 | 2.8e-126 |
-| python-flint certified | 424 | 41 | 262 | 2,751 | 5.9e-128 | 8.7e-128 | 1.5e-127 |
+| multidouble | 424 | 4.16 | 19.7 | 178 | 3.0e-131 | 1.6e-131 | 2.5e-131 |
+| multidouble LU alone | 424 | 12.2 | 57.4 | 562 | 1.4e-129 | 3.1e-129 | 4.8e-129 |
+| mpmath lu_solve | 424 | 661 | 5,194 | (81,151) | 3.2e-129 | 3.1e-129 |  |
+| flamp lu_solve | 424 | 95.5 | 757 | 11,880 | 3.3e-126 | 6.0e-126 | 1.5e-125 |
+| python-flint approx | 424 | 7.96 | 48.7 | 488 | 2.5e-126 | 1.4e-126 | 2.8e-126 |
+| python-flint certified | 424 | 40.1 | 259 | 2,689 | 5.9e-128 | 8.7e-128 | 1.5e-127 |
 
 Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 Error: max |x - ref| / max |ref|. A time in parentheses is extrapolated from the largest measured size as n^3, not
 measured, as it would pass 60 s.
 
-Load average (1, 5, 15 min) before this section: 3.2 7.3 5.6; after: 2.3 4.3 4.7.
+Load average (1, 5, 15 min) before this section: 1.5 3.4 6.1; after: 2.0 2.5 4.8.
 
 ### Horner, degree 15 at a = 0.7
 
@@ -236,13 +237,14 @@ times its error. multidouble's `fast_div` matches that error in 8% less time tha
 
 Its solves refine by default. That costs 11% to 49% more time than the LU alone and brings the error to that of mpmath's
 `lu_solve`, the most accurate of the rest: within a factor of 2 at 106 bits and below it at 212. At 106 bits they take
-80% to 86% less time than python-flint's unverified solve with 480 to 800 times less error, and 96% to 97% less than its
-certified one with 21 to 39 times less. At 212 bits, refined in octo-double, they take 28% to 41% less time than the
+79% to 86% less time than python-flint's unverified solve with 480 to 800 times less error, and 96% to 97% less than its
+certified one with 21 to 39 times less. At 212 bits, refined in octo-double, they take 28% to 40% less time than the
 unverified solve with 1000 to 2000 times less error.
 
-The 424-bit solve does not refine. It takes 14% to 54% more time than python-flint's unverified one, the gap shrinking
-as n grows, with 450 to 1800 times less error. Against the certified solve it takes 70% to 79% less time with 28 to 42
-times less error.
+The 424-bit solve factors in quad-double and refines in octo-double. It takes 66% to 68% less time than the
+octo-double LU alone with 47 to 190 times less error, which puts it 100 to 190 times below mpmath's `lu_solve`. It
+takes 48% to 64% less time than python-flint's unverified solve with 83,000 to 112,000 times less error, and 90% to 93%
+less than its certified one with 2,000 to 6,000 times less.
 
 At n = 256 its matrix multiply takes 54% less time than python-flint's and 87% less than xprec's, with an error of
 2.2e-32 against their 1.8e-32 and 8.2e-32. Its dot product takes 91% less time than either. Its error, 5.9e-32 at
