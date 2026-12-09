@@ -274,3 +274,68 @@ def test_od_solve_mixed_falls_back_to_the_lu():
         md.od_solve_mixed(*Z, *bz)
     with pytest.raises(ValueError, match="unknown control"):
         md.od_solve_mixed(*Ap, *b, control="wrong")
+
+
+PINNED_MIXED_T = 0x2712CBFC01D7C169  # tests/odlu.rs, od_mixed_pinned_bits: A^T x = b
+
+
+def flip_bit(b, q, i):
+    """b's parts with the last bit of part q of entry i flipped"""
+    c = [p.copy() for p in b]
+    c[q][i] = np.frombuffer((np.array([c[q][i]]).view(np.uint64) ^ 1).tobytes(), dtype=np.float64)[0]
+    return c
+
+
+def test_od_mixed_lu_is_the_rust_solver_bitwise():
+    """ODMixedLu factored once: A x = b gives od_solve_mixed's bits for one right-hand side and for k = 3 at once, and
+    A^T x = b gives the bits of the Rust ODMixedLu::solve_t (tests/odlu.rs pins the same hash). Control: b with one bit
+    changed in a second part gives another hash."""
+    A, b = pinned_system()
+    lu = md.ODMixedLu(*A)
+    assert lu.n == 37
+    assert parts_hash(lu.solve(*b)) == PINNED_MIXED
+    B = [np.stack([q, 2 * q, -q], axis=1) for q in b]
+    assert same_bits(lu.solve(*B), md.od_solve_mixed(*A, *B))
+    y = lu.solve(*b, transpose=True)
+    assert parts_hash(y) == PINNED_MIXED_T, hex(parts_hash(y))
+    assert parts_hash(lu.solve(*flip_bit(b, 1, 5), transpose=True)) != PINNED_MIXED_T
+
+
+def test_od_mixed_lu_solves_the_transpose():
+    """ODMixedLu's A^T x = b for A = H1 D H2 (n = 24, condition 10^p for p = 0, 10, 20, 30), errors against A^-T b in
+    mpmath at 150 digits: within cond 2^-418 + 1e-120, and at most the error of ODLu's A^T x = b. Control: the solve of
+    A x = b, judged against A^-T b, misses the bound."""
+    mp.mp.dps = 150
+    n = 24
+    for p in (0, 10, 20, 30):
+        rng = np.random.default_rng(300 + p)
+        A, Ap, _, b = system(rng, n, p)
+        xs = mp.lu_solve(A.T, mp.matrix(from_parts(b)))
+        xm = max(abs(t) for t in xs)
+
+        def err(y):
+            yv = from_parts(y)
+            return float(max(abs(yv[i] - xs[i]) for i in range(n)) / xm)
+
+        lu = md.ODMixedLu(*Ap)
+        e, eo = err(lu.solve(*b, transpose=True)), err(md.ODLu(*Ap).solve(*b, transpose=True))
+        bound = 10.0**p * EPS + 1e-120
+        assert e <= bound and e <= eo, (p, e, eo)
+        ez = err(lu.solve(*b))
+        assert ez > 1e20 * bound, (p, ez)
+
+
+def test_od_mixed_lu_falls_back_for_every_column():
+    """At condition 1e70 (A = H1 D H2, n = 24) the corrections do not contract: for k = 3 right-hand sides at once
+    ODMixedLu gives ODLu's bits for A x = b and A^T x = b, and od_solve_mixed gives od_solve's. Control: max_steps=0,
+    the quad-double LU's solution with no refinement to fall back from, is not ODLu's bits."""
+    mp.mp.dps = 150
+    n = 24
+    rng = np.random.default_rng(270)
+    _, Ap, _, b = system(rng, n, 70)
+    B = [np.stack([q, 2 * q, -q], axis=1) for q in b]
+    lu, od = md.ODMixedLu(*Ap), md.ODLu(*Ap)
+    for t in (False, True):
+        assert same_bits(lu.solve(*B, transpose=t), od.solve(*B, transpose=t)), t
+        assert not same_bits(lu.solve(*B, transpose=t, max_steps=0), od.solve(*B, transpose=t)), t
+    assert same_bits(md.od_solve_mixed(*Ap, *B), md.od_solve(*Ap, *B))

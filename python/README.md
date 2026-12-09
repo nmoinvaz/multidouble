@@ -83,7 +83,11 @@ print(md.isa())                           # the SIMD backend in use, detected at
   does not contract, or where, from the second step on, the last two corrections predict x still above `od_solve`'s
   accuracy after `max_steps` (on the tests' systems, from cond(A) of about 10^60). So `max_steps=1` falls back only on
   a first correction that is not finite, and `max_steps=0` gives the quad-double LU's x wherever that LU factors.
-  After two steps, a correction that does not contract ends the refinement and keeps x.
+  After two steps, a correction that does not contract ends the refinement and keeps x. Once a column of b falls back,
+  the columns after it take `od_solve`'s solve at once. Each column's refinement costs about 1.8 times a solve with
+  `od_solve`'s factors, so past about 15 right-hand sides `od_solve` takes less time. `ODMixedLu(a0, ..., a7)` keeps
+  the factors for several solves, `solve(b0, ..., b7, transpose=False, max_steps=10)`; a column of A^T x = b costs
+  about what `ODLu`'s does.
 - `od_add_dd(z0, ..., z7, dh, dl)`: an octo-double array (eight float64 arrays, each element the exact sum of its
   parts in any order) plus a double-double one, elementwise in octo-double; returns the eight parts of the sum.
 - `od_axpy(a, x0, ..., x7, y0, ..., y7)`: y + a x for octo-double arrays x and y (normalized parts) and a float a,
