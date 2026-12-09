@@ -970,12 +970,16 @@ def same_bits(x, y):
 
 
 def variants(x):
-    """inputs with x's values (or values derived from them) that are not C-contiguous float64 arrays: a strided view,
-    a view in reverse order, Fortran order (2-D), integers, float32 and a nested list"""
+    """inputs with x's values (or values derived from them) that are not aligned C-contiguous float64 arrays: a
+    strided view, a view in reverse order, Fortran order (2-D), integers, float32, a nested list and a C-contiguous
+    float64 view one byte into a buffer"""
     s = np.zeros(x.shape[:-1] + (2 * x.shape[-1],))
     s[..., ::2] = x
+    m = np.zeros(8 * x.size + 1, dtype=np.uint8)[1:].view(np.float64).reshape(x.shape)
+    m[...] = x
+    assert m.flags.c_contiguous and not m.flags.aligned
     out = {"strided": s[..., ::2], "reversed": x[::-1].copy()[::-1], "int64": np.rint(x * 1024).astype(np.int64),
-           "float32": x.astype(np.float32), "list": x.tolist()}
+           "float32": x.astype(np.float32), "list": x.tolist(), "misaligned": m}
     if x.ndim == 2:
         out["fortran"] = np.asfortranarray(x)
     return out
@@ -987,9 +991,9 @@ NAMES = list(conversion_cases())
 @pytest.mark.parametrize("name", NAMES)
 def test_array_inputs_are_converted(name):
     """each array argument of each function given as a strided or reversed view, in Fortran order, as integers, as
-    float32 or as a list gives the bits of the same call with np.ascontiguousarray(x, dtype=np.float64). Control: the
-    Rust binding itself raises on each of these inputs, a Fortran-ordered matrix included, so the conversion is what
-    makes them pass."""
+    float32, as a list or one byte into a buffer gives the bits of the same call with an aligned C-contiguous float64
+    copy. Control: the Rust binding itself raises on each of these inputs, a Fortran-ordered matrix included, so the
+    conversion is what makes them pass."""
     args = conversion_cases()[name]
     f, raw = getattr(md, name), getattr(md._md, name)
     for i, x in enumerate(args):
@@ -999,7 +1003,7 @@ def test_array_inputs_are_converted(name):
             a = list(args)
             a[i] = v
             want = list(args)
-            want[i] = np.ascontiguousarray(v, dtype=np.float64)
+            want[i] = np.require(v, np.float64, ["C", "A"])
             assert same_bits(f(*a), f(*want)), (name, i, kind)
             with pytest.raises((TypeError, ValueError)):
                 raw(*a)
