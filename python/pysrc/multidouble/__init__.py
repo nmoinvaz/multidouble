@@ -85,6 +85,9 @@ def _masked(v):
     return False
 
 
+_F64 = np.dtype(np.float64)
+
+
 def _f64(v, name):
     """v as a C-contiguous float64 array for the Rust functions: v itself if it is one (no copy), else a converted
     copy (np.ascontiguousarray, copied again if its memory is not aligned for float64, as in a view at an odd byte
@@ -92,6 +95,13 @@ def _f64(v, name):
     dtypes, and objects that float() converts). Complex, string and other dtypes, None and masked values raise
     TypeError naming the argument, where numpy's conversion would drop an imaginary part or a mask, parse a string or
     give nan."""
+    # the common case first, in a third of the time of the checks below: an aligned C-contiguous float64 array, not a
+    # subclass such as a masked array, of one dimension or more (np.ascontiguousarray makes a 0-d one 1-d); numpy's
+    # float64 dtype is one object
+    if type(v) is np.ndarray and v.dtype is _F64 and v.ndim:
+        f = v.flags
+        if f.c_contiguous and f.aligned:
+            return v
     # np.asarray drops the masks, also of masked arrays in a list, and passes the hidden values on
     if _masked(v):
         raise TypeError(f"{name} must not have masked values")

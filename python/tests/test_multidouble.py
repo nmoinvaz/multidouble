@@ -1140,6 +1140,14 @@ def test_array_inputs_are_converted(name):
                 raw(*a)
 
 
+def test_zero_d_arrays_are_one_element():
+    """a 0-d float64 array, which is C-contiguous, is taken as an array of one element, as np.ascontiguousarray makes
+    it, and not passed to Rust as it is"""
+    vals = (1.5, 2.0**-60, 3.0, -(2.0**-58))
+    for f in (md.add, md.sub, md.mul, md.div, md.fast_div):
+        assert same_bits(f(*(np.array(v) for v in vals)), f(*(np.array([v]) for v in vals))), f.__name__
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_contiguous_float64_inputs_pass_through(name, monkeypatch):
     """a C-contiguous float64 array reaches the Rust binding as the same object, not a copy, and the result is the
