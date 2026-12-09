@@ -379,6 +379,7 @@ def dot():
     check_ref([ref], "dot")
     cond = sum(abs(float(u) * float(v)) for u, v in zip(rx, ry)) / abs(float(ref))
     libs = [("multidouble", DD, (x, y), lambda a, b: md.dd_dot(*a, *b)),
+            ("multidouble fast", DD, (x, y), lambda a, b: md.dd_dot(*a, *b, fast=True)),
             ("numpy float64", 53, (x[0], y[0]), np.dot)]
     if xprec:
         libs.append(("xprec ddouble", DD, (to_xprec(x), to_xprec(y)), np.dot))
@@ -392,18 +393,26 @@ def dot():
                      lambda a, b: gmpy2.fsum(a * b)))
     libs.append(("python-flint arb_mat", DD, (arb_mat(1, n, list(obj(x, arb))), arb_mat(n, 1, list(obj(y, arb)))),
                  lambda a, b: a * b))
-    rows, note = [], ""
+    floor = tuple(float(p[0]) for p in nearest_parts([ref], 2))
+    rows, note, on_floor = [], "", {}
     for name, bits, (a, b), fn in libs:
         set_prec(bits)
         t, out = timed(lambda: fn(a, b))
         err = max_rel(arbs(out), [ref], False)
         rows.append((name, bits, fmt_ns(t, n), fmt_ms(t), fmt_err(err)))
+        if name.startswith("multidouble"):
+            on_floor[name] = "is" if tuple(map(float, out)) == floor else "is not"
         if name == "multidouble":
             note = control(max_rel(arbs(out[:1]), [ref], False), "multidouble's dot rounded to float64")
+            if (float(out[0]), 0.0) == floor:
+                raise SystemExit("control failed: multidouble's dot rounded to float64 is the floor")
+    floor_err = max_rel(arbs(floor), [ref], False)
     print(f"## Dot product, n = {n:.0e}\n".replace("+0", ""))
     print(table(("Library", "Bits", "ns per element", "ms", "error"), rows))
     print(para(f"\nError: |s - ref| / |ref|. The sum's condition number sum |x_i y_i| / |sum x_i y_i| is {cond:.0f}. "
-               f"{note}\n"))
+               f"Floor: the exact sum rounded to double-double, each part the float nearest the rest, errs "
+               f"{fmt_err(floor_err)}; multidouble's sum {on_floor['multidouble']} that rounding, and multidouble "
+               f"fast's {on_floor['multidouble fast']}. {note}\n"))
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -416,6 +425,7 @@ def matmul():
     res = {}
     notes = []
     md_last = None
+    floors, on_floor = {}, {}
     for n in sizes:
         rng = np.random.default_rng(SEED + 2)
         a = expansion(rng, rng.uniform(-1, 1, (n, n)), 2)
@@ -425,6 +435,7 @@ def matmul():
         ref = (arb_mat(n, n, ra) * arb_mat(n, n, rb)).entries()
         check_ref(ref, f"matmul at n = {n}")
         libs = [("multidouble", DD, (a, b), lambda a, b: md.dd_matmul(*a, *b)),
+                ("multidouble fast", DD, (a, b), lambda a, b: md.dd_matmul(*a, *b, fast=True)),
                 ("numpy float64", 53, (a[0], b[0]), np.matmul)]
         if xprec:
             libs.append(("xprec ddouble", DD, (to_xprec(a), to_xprec(b)), np.matmul))
@@ -450,8 +461,27 @@ def matmul():
             t, out = timed(lambda: fn(x, y))
             scale.record(name, n, t)
             row[n] = (fmt_ms(t), fmt_err(max_rel(arbs(out), ref, True)))
+            if name.startswith("multidouble"):
+                if n not in floors:
+                    fl = nearest_parts(ref, 2)
+                    floors[n] = (fl, max_rel(arbs(fl), ref, True))
+                fl = floors[n][0]
+                hit = (np.ravel(out[0]) == fl[0]) & (np.ravel(out[1]) == fl[1])
+                on_floor.setdefault(name, {})[n] = int(hit.sum())
             if name == "multidouble":
                 md_last = (n, out[:1], ref)
+                if ((np.ravel(out[0]) == fl[0]) & (fl[1] == 0.0)).all():
+                    raise SystemExit(f"control failed: multidouble at n = {n} rounded to float64 is the floor")
+    def where(name):
+        hits = on_floor[name]
+        if all(v == n * n for n, v in hits.items()):
+            return "every entry"
+        return ", ".join(f"{v} of {n * n} entries at n = {n}" for n, v in hits.items())
+
+    notes.append(f"Floor: A B rounded to double-double entrywise, each part the float nearest the rest, errs "
+                 + ", ".join(f"{fmt_err(e)} at n = {n}" for n, (_, e) in floors.items())
+                 + f"; multidouble's product is that rounding in {where('multidouble')}, and multidouble fast's in "
+                 f"{where('multidouble fast')}.")
     # on the largest size multidouble ran, which the extrapolation may stop short of the last
     n, out, ref = md_last
     notes.append(control(max_rel(arbs(out), ref, True), f"multidouble at n = {n} rounded to float64"))
