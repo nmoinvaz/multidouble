@@ -1,5 +1,5 @@
 //! The octo-double LU solve: `od_solve` and the class `ODLu`, with A and b as eight float64 part arrays each, and
-//! `od_solve_mixed`, a quad-double LU refined in octo-double; and
+//! `od_solve_mixed` and the class `ODMixedLu`, a quad-double LU refined in octo-double; and
 //! octo-double arrays as eight part arrays, plus a double-double one (`od_add_dd`) or a multiple of another
 //! (`od_axpy`).
 use multidouble::dd::DD;
@@ -181,8 +181,9 @@ fn od_solve<'py>(
     od_parts(py, &shape, &cols)
 }
 
-/// x with A x = b in octo-double by a quad-double LU refined in octo-double (the crate's `ODMixedLu`, each column on
-/// its own), falling back to `ODLu` where the refinement cannot reach its accuracy: A and b as `od_solve` takes them.
+/// x with A x = b in octo-double by a quad-double LU refined in octo-double (the crate's `ODMixedLu::solve_many`: each
+/// column on its own until one falls back to `ODLu`, the columns after it by `ODLu` at once), falling back where the
+/// refinement cannot reach its accuracy: A and b as `od_solve` takes them.
 /// max_steps: the most refinement steps (0 for the quad-double LU's solution alone). control: "none", "resid_qd" (each
 /// step's residual in quad-double) or "no_fallback", breakages for the tests' controls. Returns the eight parts of x,
 /// of b's shape. Raises ValueError as `od_solve` does.
@@ -223,10 +224,7 @@ fn od_solve_mixed<'py>(
     let (shape, mut cols) = od_rhs(&[b0, b1, b2, b3, b4, b5, b6, b7], n)?;
     py.detach(|| {
         let lu = ODMixedLu::factor(n, ld, c, false)?;
-        for x in cols.iter_mut() {
-            lu.solve_control(x, max_steps, ctl)?;
-        }
-        Ok::<_, String>(())
+        lu.solve_many_control(cols.iter_mut().map(|x| x.as_mut_slice()), max_steps, ctl, false)
     })
     .map_err(PyValueError::new_err)?;
     od_parts(py, &shape, &cols)
@@ -290,6 +288,75 @@ impl PyOdLu {
     ) -> PyResult<Parts8<'py>> {
         let (shape, mut cols) = od_rhs(&[b0, b1, b2, b3, b4, b5, b6, b7], self.lu.n)?;
         solve_cols(py, &self.lu, &mut cols, transpose);
+        od_parts(py, &shape, &cols)
+    }
+}
+
+/// The octo-double solver of `od_solve_mixed` (the crate's `ODMixedLu`), factored once for several solves:
+/// ODMixedLu(a0, ..., a7) with A as `ODLu` takes it. `ODLu` is factored on the first solve that falls back to it, or
+/// at once where A is singular once rounded to quad-double. Raises ValueError if A has a non-finite entry or is
+/// singular in quad-double and in octo-double.
+#[pyclass(name = "ODMixedLu", module = "multidouble._multidouble", frozen)]
+struct PyOdMixedLu {
+    lu: ODMixedLu,
+}
+
+#[pymethods]
+impl PyOdMixedLu {
+    /// factor A, given as eight (n, n) row-major part arrays
+    #[new]
+    #[pyo3(signature = (a0, a1, a2, a3, a4, a5, a6, a7))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        a0: PyReadonlyArray2<'_, f64>,
+        a1: PyReadonlyArray2<'_, f64>,
+        a2: PyReadonlyArray2<'_, f64>,
+        a3: PyReadonlyArray2<'_, f64>,
+        a4: PyReadonlyArray2<'_, f64>,
+        a5: PyReadonlyArray2<'_, f64>,
+        a6: PyReadonlyArray2<'_, f64>,
+        a7: PyReadonlyArray2<'_, f64>,
+    ) -> PyResult<Self> {
+        let (n, ld, c) = od_matrix(&[a0, a1, a2, a3, a4, a5, a6, a7])?;
+        let lu = py
+            .detach(|| ODMixedLu::factor(n, ld, c, false))
+            .map_err(PyValueError::new_err)?;
+        Ok(PyOdMixedLu { lu })
+    }
+
+    /// the order n of A
+    #[getter]
+    fn n(&self) -> usize {
+        self.lu.n
+    }
+
+    /// x with A x = b (A^T x = b when transpose) by `ODMixedLu::solve_many`: b as eight part arrays of shape (n,) or
+    /// (n, k), each entry renormalized first. Returns the eight parts of x, of b's shape; with transpose false,
+    /// bitwise those of od_solve_mixed. Raises ValueError if b has a non-finite entry or the wrong shape, or if a
+    /// solve falls back to `ODLu` and A is singular in octo-double.
+    #[pyo3(signature = (b0, b1, b2, b3, b4, b5, b6, b7, transpose = false, max_steps = OD_REFINE_STEPS))]
+    #[allow(clippy::too_many_arguments)]
+    fn solve<'py>(
+        &self,
+        py: Python<'py>,
+        b0: PyReadonlyArrayDyn<'py, f64>,
+        b1: PyReadonlyArrayDyn<'py, f64>,
+        b2: PyReadonlyArrayDyn<'py, f64>,
+        b3: PyReadonlyArrayDyn<'py, f64>,
+        b4: PyReadonlyArrayDyn<'py, f64>,
+        b5: PyReadonlyArrayDyn<'py, f64>,
+        b6: PyReadonlyArrayDyn<'py, f64>,
+        b7: PyReadonlyArrayDyn<'py, f64>,
+        transpose: bool,
+        max_steps: usize,
+    ) -> PyResult<Parts8<'py>> {
+        let (shape, mut cols) = od_rhs(&[b0, b1, b2, b3, b4, b5, b6, b7], self.lu.n)?;
+        py.detach(|| {
+            self.lu
+                .solve_many(cols.iter_mut().map(|x| x.as_mut_slice()), max_steps, transpose)
+        })
+        .map_err(PyValueError::new_err)?;
         od_parts(py, &shape, &cols)
     }
 }
@@ -434,6 +501,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(od_solve, m)?)?;
     m.add_function(wrap_pyfunction!(od_solve_mixed, m)?)?;
     m.add_class::<PyOdLu>()?;
+    m.add_class::<PyOdMixedLu>()?;
     m.add_function(wrap_pyfunction!(od_add_dd, m)?)?;
     m.add_function(wrap_pyfunction!(od_axpy, m)?)?;
     Ok(())
