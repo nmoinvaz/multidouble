@@ -189,7 +189,7 @@ from side 512 in double-double, 64 in quad-double and 16 in octo-double, and at 
 
 | Type | What it is |
 |---|---|
-| `precision::Precision`, `precision::Double`, `precision::Quad`, `precision::Octo` | one trait over double-double, quad-double and octo-double |
+| `precision::Precision`, `precision::Double`, `precision::Quad`, `precision::Octo` | one trait over double-double, quad-double and octo-double; octo-double's LU is `ODMixedLu`, with NaN for x where a solve fails |
 | `real::Real` | one number trait over `f64`, double-double, quad-double and octo-double |
 | `exact` | exact dyadic and decimal arithmetic, the reference the tests compare against |
 
