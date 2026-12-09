@@ -418,10 +418,35 @@ def od_solve(a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7):
     first, so any eight parts summing to the value will do. The error is about cond(A) 2^-418 relative (partial
     pivoting is backward stable). Returns the eight parts of x, of b's shape. Raises ValueError if A is singular (an
     exactly zero pivot), if A or b has an entry that is not finite, or for mismatched shapes. ODLu(a0, ...,
-    a7).solve(b0, ..., b7) gives the same bits and keeps the factors."""
+    a7).solve(b0, ..., b7) gives the same bits and keeps the factors. od_solve_mixed takes about a third of the time
+    and errs less where its refinement converges (on the tests' systems, to cond(A) of about 10^60)."""
     a = [_f64(v, f"a{q}") for q, v in enumerate((a0, a1, a2, a3, a4, a5, a6, a7))]
     b = [_f64(v, f"b{q}") for q, v in enumerate((b0, b1, b2, b3, b4, b5, b6, b7))]
     return _md.od_solve(*a, *b)
+
+
+
+def od_solve_mixed(a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, max_steps=10, control="none"):
+    """x with A x = b in octo-double, as od_solve takes A and b, by a quad-double LU refined in octo-double (the Rust
+    crate's ODMixedLu): A's entries rounded to quad-double and factored (QDLu), then each step forms b - A x in
+    octo-double from A's entries and x, solves for the correction with the LU and adds it to x (Moler's iterative
+    refinement, each column on its own). A step multiplies the error by about cond(A) 2^-209, so a well-conditioned
+    solve takes two steps and about a third of od_solve's time, and its x is more accurate than od_solve's: the
+    residual's error is far below that of the octo-double LU's factors, each update of which rounds to octo-double.
+    Refinement stops when a correction is at most 2^-418 of x or predicts the next one to be (itself times its ratio to
+    the one before), when it is more than half the one before or not finite, which is then left out, or after
+    max_steps steps. x is od_solve's instead, at about a third more time, where A is singular once rounded to
+    quad-double, where the first correction is not finite or the second does not contract, or where, from the second
+    step on, the last two corrections predict x still above od_solve's accuracy after max_steps (on the tests'
+    systems, from cond(A) of about 10^60). These checks follow the corrections, not cond(A): max_steps=1 falls back
+    only on a first correction that is not finite, and max_steps=0 gives the quad-double LU's solution wherever that LU
+    factors. After two steps, a correction that does not contract ends the refinement and keeps x. control: "none",
+    "resid_qd" (each residual in quad-double) or "no_fallback" (no fall back to od_solve during refinement; A singular
+    once rounded to quad-double still takes it), breakages for the tests' controls. Returns the eight parts of x, of
+    b's shape. Raises ValueError as od_solve does."""
+    a = [_f64(v, f"a{q}") for q, v in enumerate((a0, a1, a2, a3, a4, a5, a6, a7))]
+    b = [_f64(v, f"b{q}") for q, v in enumerate((b0, b1, b2, b3, b4, b5, b6, b7))]
+    return _md.od_solve_mixed(*a, *b, int(max_steps), str(control))
 
 
 class ODLu:
@@ -465,7 +490,7 @@ def od_axpy(a, x0, x1, x2, x3, x4, x5, x6, x7, y0, y1, y2, y3, y4, y5, y6, y7):
     return _md.od_axpy(a, *x, *y)
 
 
-__all__ += ["od_solve", "ODLu", "od_add_dd", "od_axpy"]
+__all__ += ["od_solve", "od_solve_mixed", "ODLu", "od_add_dd", "od_axpy"]
 
 
 def _dd_pair(v, name, ndim):

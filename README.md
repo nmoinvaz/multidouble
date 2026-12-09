@@ -299,7 +299,7 @@ rounded.
 
 [`python/`](python/README.md) is a Python package of the same arithmetic on numpy arrays: elementwise double-double add,
 subtract, multiply and divide on (hi, lo) array pairs on the best backend the CPU has, double-double, quad-double and
-octo-double LU solves (`od_solve` takes eight part arrays), the sign and ln|det| of a real matrix in double-double and
+octo-double LU solves (`od_solve` takes eight part arrays, and `od_solve_mixed` refines a quad-double LU), the sign and ln|det| of a real matrix in double-double and
 quad-double (`dd_logdet`, `qd_logdet`), the inverse, least squares and symmetric eigensystem of `dense` (`dd_inv`,
 `dd_lstsq`, `dd_eigh`), quad-double and octo-double arrays plus a double-double one or a multiple of
 another (`qd_add_dd`, `qd_axpy`, `od_add_dd`, `od_axpy`), and numpy versions of the error-free transformations (`pip

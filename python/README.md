@@ -76,6 +76,14 @@ print(md.isa())                           # the SIMD backend in use, detected at
   about 126 digits), A as eight (n, n) part arrays and b as eight of shape (n,) or (n, k), each entry the exact sum of
   its parts in any order; returns the eight parts of x, to about cond(A) 2^-418. `ODLu(a0, ..., a7)` keeps the factors for several solves, `solve(b0, ..., b7,
   transpose=False)`.
+- `od_solve_mixed(a0, ..., a7, b0, ..., b7, max_steps=10)`: x with A x = b in octo-double, A and b as `od_solve` takes
+  them, by a quad-double LU of A refined in octo-double. A well-conditioned solve takes two steps and about a third of
+  `od_solve`'s time, and errs less: about 10^-131 against 10^-129. It gives `od_solve`'s x instead, at about a third
+  more time, where A is singular once rounded to quad-double, where the first correction is not finite or the second
+  does not contract, or where, from the second step on, the last two corrections predict x still above `od_solve`'s
+  accuracy after `max_steps` (on the tests' systems, from cond(A) of about 10^60). So `max_steps=1` falls back only on
+  a first correction that is not finite, and `max_steps=0` gives the quad-double LU's x wherever that LU factors.
+  After two steps, a correction that does not contract ends the refinement and keeps x.
 - `od_add_dd(z0, ..., z7, dh, dl)`: an octo-double array (eight float64 arrays, each element the exact sum of its
   parts in any order) plus a double-double one, elementwise in octo-double; returns the eight parts of the sum.
 - `od_axpy(a, x0, ..., x7, y0, ..., y7)`: y + a x for octo-double arrays x and y (normalized parts) and a float a,

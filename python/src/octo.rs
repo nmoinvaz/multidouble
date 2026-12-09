@@ -1,9 +1,10 @@
-//! The octo-double LU solve: `od_solve` and the class `ODLu`, with A and b as eight float64 part arrays each; and
+//! The octo-double LU solve: `od_solve` and the class `ODLu`, with A and b as eight float64 part arrays each, and
+//! `od_solve_mixed`, a quad-double LU refined in octo-double; and
 //! octo-double arrays as eight part arrays, plus a double-double one (`od_add_dd`) or a multiple of another
 //! (`od_axpy`).
 use multidouble::dd::DD;
 use multidouble::dv::DV;
-use multidouble::linalg::{ld_for, ODLu};
+use multidouble::linalg::{ld_for, ODLu, ODMixedLu, OdMixedControl, OD_REFINE_STEPS};
 use multidouble::od::OD;
 use multidouble::ov::{axpy_parts, OV};
 use multidouble::simd::{self, Kernel, Simd};
@@ -177,6 +178,57 @@ fn od_solve<'py>(
         .detach(|| ODLu::factor(n, ld, c, false))
         .map_err(PyValueError::new_err)?;
     solve_cols(py, &lu, &mut cols, false);
+    od_parts(py, &shape, &cols)
+}
+
+/// x with A x = b in octo-double by a quad-double LU refined in octo-double (the crate's `ODMixedLu`, each column on
+/// its own), falling back to `ODLu` where the refinement cannot reach its accuracy: A and b as `od_solve` takes them.
+/// max_steps: the most refinement steps (0 for the quad-double LU's solution alone). control: "none", "resid_qd" (each
+/// step's residual in quad-double) or "no_fallback", breakages for the tests' controls. Returns the eight parts of x,
+/// of b's shape. Raises ValueError as `od_solve` does.
+#[pyfunction]
+#[pyo3(signature = (
+    a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, max_steps = OD_REFINE_STEPS, control = "none"
+))]
+#[allow(clippy::too_many_arguments)]
+fn od_solve_mixed<'py>(
+    py: Python<'py>,
+    a0: PyReadonlyArray2<'py, f64>,
+    a1: PyReadonlyArray2<'py, f64>,
+    a2: PyReadonlyArray2<'py, f64>,
+    a3: PyReadonlyArray2<'py, f64>,
+    a4: PyReadonlyArray2<'py, f64>,
+    a5: PyReadonlyArray2<'py, f64>,
+    a6: PyReadonlyArray2<'py, f64>,
+    a7: PyReadonlyArray2<'py, f64>,
+    b0: PyReadonlyArrayDyn<'py, f64>,
+    b1: PyReadonlyArrayDyn<'py, f64>,
+    b2: PyReadonlyArrayDyn<'py, f64>,
+    b3: PyReadonlyArrayDyn<'py, f64>,
+    b4: PyReadonlyArrayDyn<'py, f64>,
+    b5: PyReadonlyArrayDyn<'py, f64>,
+    b6: PyReadonlyArrayDyn<'py, f64>,
+    b7: PyReadonlyArrayDyn<'py, f64>,
+    max_steps: usize,
+    control: &str,
+) -> PyResult<Parts8<'py>> {
+    let ctl = match control {
+        "none" => OdMixedControl::None,
+        "resid_qd" => OdMixedControl::ResidQd,
+        "no_fallback" => OdMixedControl::NoFallback,
+        _ => return Err(PyValueError::new_err(format!("unknown control {control:?}"))),
+    };
+    let (n, ld, c) = od_matrix(&[a0, a1, a2, a3, a4, a5, a6, a7])?;
+    // b is read and checked before the factorization
+    let (shape, mut cols) = od_rhs(&[b0, b1, b2, b3, b4, b5, b6, b7], n)?;
+    py.detach(|| {
+        let lu = ODMixedLu::factor(n, ld, c, false)?;
+        for x in cols.iter_mut() {
+            lu.solve_control(x, max_steps, ctl)?;
+        }
+        Ok::<_, String>(())
+    })
+    .map_err(PyValueError::new_err)?;
     od_parts(py, &shape, &cols)
 }
 
@@ -380,6 +432,7 @@ fn od_axpy<'py>(
 /// od_solve, ODLu, od_add_dd and od_axpy added to the module
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(od_solve, m)?)?;
+    m.add_function(wrap_pyfunction!(od_solve_mixed, m)?)?;
     m.add_class::<PyOdLu>()?;
     m.add_function(wrap_pyfunction!(od_add_dd, m)?)?;
     m.add_function(wrap_pyfunction!(od_axpy, m)?)?;

@@ -199,3 +199,78 @@ def test_od_solve_errors():
     one = [np.array([[v]]) for v in (1.0, 1e16, -1.0, -1e16, 0.0, 0.0, 0.0, 0.0)]
     with pytest.raises(ValueError, match="pivot at column 0"):
         md.od_solve(*one, *[np.array([1.0])] * 8)
+
+
+PINNED_MIXED = 0xD74009C626E73EF4  # tests/odlu.rs, od_mixed_pinned_bits
+
+
+def same_bits(u, v):
+    """whether two lists of part arrays hold the same bits"""
+    return all(np.array_equal(np.asarray(s).view(np.uint64), np.asarray(t).view(np.uint64)) for s, t in zip(u, v))
+
+
+def test_od_solve_mixed_is_more_accurate_than_the_lu():
+    """od_solve_mixed of A = H1 D H2 (n = 24, condition 10^p for p = 0, 10, 20, 30), errors against A^-1 b in mpmath
+    at 150 digits: within cond 2^-418 + 1e-120, and at most od_solve's error (about 1e-131 against 1e-130 to 1e-104
+    seen in the Rust tests). Control: residuals in quad-double (control "resid_qd") miss the bound by more than 1e20."""
+    mp.mp.dps = 150
+    n = 24
+    for p in (0, 10, 20, 30):
+        rng = np.random.default_rng(200 + p)
+        A, Ap, _, b = system(rng, n, p)
+        xs = mp.lu_solve(A, mp.matrix(from_parts(b)))
+        xm = max(abs(t) for t in xs)
+
+        def err(y):
+            yv = from_parts(y)
+            return float(max(abs(yv[i] - xs[i]) for i in range(n)) / xm)
+
+        e, eo = err(md.od_solve_mixed(*Ap, *b)), err(md.od_solve(*Ap, *b))
+        bound = 10.0**p * EPS + 1e-120
+        assert e <= bound and e <= eo, (p, e, eo)
+        ez = err(md.od_solve_mixed(*Ap, *b, control="resid_qd"))
+        assert ez > 1e20 * bound, (p, ez)
+
+
+def test_od_solve_mixed_is_the_rust_solve_bitwise():
+    """od_solve_mixed of the pinned system gives the bits of the Rust ODMixedLu called directly (tests/odlu.rs pins the
+    same hash), and k = 3 right-hand sides at once give each column the bits of its own solve. Control: b with one bit
+    changed in a second part gives another hash."""
+    A, b = pinned_system()
+    x = md.od_solve_mixed(*A, *b)
+    assert parts_hash(x) == PINNED_MIXED, hex(parts_hash(x))
+    B = [np.stack([q, 2 * q, -q], axis=1) for q in b]
+    XB = md.od_solve_mixed(*A, *B)
+    for c, f in enumerate((1.0, 2.0, -1.0)):
+        assert same_bits([q[:, c] for q in XB], md.od_solve_mixed(*A, *[f * q for q in b]))
+    c = [q.copy() for q in b]
+    c[1][5] = np.frombuffer((np.array([c[1][5]]).view(np.uint64) ^ 1).tobytes(), dtype=np.float64)[0]
+    assert parts_hash(md.od_solve_mixed(*A, *c)) != PINNED_MIXED
+
+
+def test_od_solve_mixed_falls_back_to_the_lu():
+    """At condition 1e70 (A = H1 D H2, n = 24) the corrections do not contract, and od_solve_mixed gives od_solve's
+    bits. Control: without the fall back (control "no_fallback") x is off by more than 1e6 times od_solve's error.
+    Singular A and an unknown control raise ValueError."""
+    mp.mp.dps = 150
+    n = 24
+    rng = np.random.default_rng(270)
+    A, Ap, _, b = system(rng, n, 70)
+    y = md.od_solve(*Ap, *b)
+    assert same_bits(md.od_solve_mixed(*Ap, *b), y)
+    xs = mp.lu_solve(A, mp.matrix(from_parts(b)))
+    xm = max(abs(t) for t in xs)
+
+    def err(z):
+        zv = from_parts(z)
+        return float(max(abs(zv[i] - xs[i]) for i in range(n)) / xm)
+
+    ez, eo = err(md.od_solve_mixed(*Ap, *b, control="no_fallback")), err(y)
+    assert ez > 1e6 * eo, (ez, eo)
+    Z, bz = pinned_system(9)
+    for q in Z:
+        q[:, 4] = 0.0
+    with pytest.raises(ValueError, match="pivot at column 4"):
+        md.od_solve_mixed(*Z, *bz)
+    with pytest.raises(ValueError, match="unknown control"):
+        md.od_solve_mixed(*Ap, *b, control="wrong")
