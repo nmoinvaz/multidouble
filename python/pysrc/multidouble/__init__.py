@@ -225,7 +225,7 @@ def _parts(names, *v):
 
 
 def qd_solve(a0, a1, a2, a3, b0, b1, b2, b3, max_steps=10, control="none"):
-    """x with A x = b in quad-double, by LU with partial pivoting (the Rust crate's QDLu: getf2 order below n = 64,
+    """x with A x = b in quad-double, by LU with partial pivoting (the Rust crate's QDLu: getf2 order below n = 32,
     blocked from there with the trailing products by Ozaki scheme II, its updates 8 rows at a time on the best SIMD
     backend, bitwise the same on every backend): A as four (n, n) part arrays (A = a0 + a1 + a2 + a3 entrywise), b as
     four part arrays of shape (n,), or (n, k) for k right-hand sides, the columns of b. Each entry is the exact sum of
@@ -411,7 +411,7 @@ __all__ += ["qd_op", "qd_add", "qd_sub", "qd_mul", "qd_div"]
 
 
 def od_solve(a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7):
-    """x with A x = b in octo-double, by LU with partial pivoting (the Rust crate's ODLu: getf2 order below n = 40,
+    """x with A x = b in octo-double, by LU with partial pivoting (the Rust crate's ODLu: getf2 order below n = 24,
     blocked from there with the trailing products by Ozaki scheme II, its updates 8 rows at a time on the best SIMD
     backend, bitwise the same on every backend): A as eight (n, n) part arrays (A = a0 + ... + a7 entrywise), b as
     eight part arrays of shape (n,), or (n, k) for k right-hand sides, the columns of b. Each entry is renormalized
