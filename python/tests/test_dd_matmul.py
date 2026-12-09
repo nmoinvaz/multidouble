@@ -20,19 +20,31 @@ def bits(*v):
     return np.concatenate([np.ascontiguousarray(a, dtype=np.float64).ravel().view(np.uint64) for a in v])
 
 
+def floor_dd(want):
+    """the exact value rounded to double-double: hi the float nearest it, lo the float nearest the rest"""
+    hi = float(want)
+    return hi, float(want - Fraction(hi))
+
+
+def flip_bit(a, i, j):
+    """a copy of a with the last bit of a[i, j] flipped"""
+    f = a.copy()
+    f[i, j] = np.frombuffer((f[i, j:j + 1].view(np.uint64) ^ 1).tobytes(), dtype=np.float64)[0]
+    return f
+
+
 def test_dd_matmul_is_dd_matvec_and_accurate():
-    """A (13 x 37) times B (37 x 11): column j is bitwise dd_matvec(A, B[:, j]), and every entry is
-    within (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj| of the exact product.
-    Controls: the result's lo parts dropped miss the bound, and B with one bit flipped changes that
-    column."""
+    """A (13 x 37) times B (37 x 11) with fast=True: column j is bitwise dd_matvec(A, B[:, j], fast=True), and
+    every entry is within (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj| of the exact product.
+    Controls: the result's lo parts dropped miss the bound, and B with one bit flipped changes that column."""
     rng = np.random.default_rng(4)
     n, m, k = 13, 37, 11
     Ah, Al = dd(rng, (n, m))
     Bh, Bl = dd(rng, (m, k))
-    Ch, Cl = md.dd_matmul(Ah, Al, Bh, Bl)
+    Ch, Cl = md.dd_matmul(Ah, Al, Bh, Bl, fast=True)
     assert Ch.shape == Cl.shape == (n, k)
     for j in range(k):
-        vh, vl = md.dd_matvec(Ah, Al, np.ascontiguousarray(Bh[:, j]), np.ascontiguousarray(Bl[:, j]))
+        vh, vl = md.dd_matvec(Ah, Al, np.ascontiguousarray(Bh[:, j]), np.ascontiguousarray(Bl[:, j]), fast=True)
         assert np.array_equal(bits(Ch[:, j], Cl[:, j]), bits(vh, vl)), j
     bound = Fraction(min(m, 64), 8) + 13 + Fraction(m**3, 3 * 2**71)
     worst, misses = Fraction(0), 0
@@ -47,22 +59,49 @@ def test_dd_matmul_is_dd_matvec_and_accurate():
     print(f"worst error {float(worst / U2):.3g} 2^-106 of sum |a b| (bound {float(bound):.3g})")
     assert worst <= bound * U2
     assert misses == n * k, "control: the hi parts alone met the bound"
-    Bf = Bh.copy()
-    Bf[5, 3] = np.frombuffer((np.array([Bf[5, 3]]).view(np.uint64) ^ 1).tobytes(), dtype=np.float64)[0]
-    Fh, Fl = md.dd_matmul(Ah, Al, Bf, Bl)
+    Fh, Fl = md.dd_matmul(Ah, Al, flip_bit(Bh, 5, 3), Bl, fast=True)
     assert not np.array_equal(bits(Fh[:, 3], Fl[:, 3]), bits(Ch[:, 3], Cl[:, 3]))
     rest = lambda h, l: bits(np.delete(h, 3, 1), np.delete(l, 3, 1))
     assert np.array_equal(rest(Fh, Fl), rest(Ch, Cl))
 
 
-def test_dd_matmul_shapes():
+def test_dd_matmul_is_the_exact_product_rounded():
+    """A (13 x 70) times B (70 x 11) by default, entries spanning 2^+-20 (13 columns of C^T: a block of 8 and one of
+    5 padded; 70 terms: two runs of 32 and one of 6): column j is bitwise dd_matvec(A, B[:, j]), and every entry is
+    the exact sum rounded to double-double (floor_dd). Controls: with fast=True most entries miss that, and A with
+    one bit flipped changes that row of C alone."""
+    rng = np.random.default_rng(5)
+    n, m, k = 13, 70, 11
+    Ah, Al = dd(rng, (n, m))
+    Bh, Bl = dd(rng, (m, k))
+    Ch, Cl = md.dd_matmul(Ah, Al, Bh, Bl)
+    Fh, Fl = md.dd_matmul(Ah, Al, Bh, Bl, fast=True)
+    for j in range(k):
+        vh, vl = md.dd_matvec(Ah, Al, np.ascontiguousarray(Bh[:, j]), np.ascontiguousarray(Bl[:, j]))
+        assert np.array_equal(bits(Ch[:, j], Cl[:, j]), bits(vh, vl)), j
+    misses = 0
+    for i in range(n):
+        for j in range(k):
+            want = sum((Fraction(Ah[i, l]) + Fraction(Al[i, l])) * (Fraction(Bh[l, j]) + Fraction(Bl[l, j]))
+                       for l in range(m))
+            assert (Ch[i, j], Cl[i, j]) == floor_dd(want), (i, j)
+            misses += (Fh[i, j], Fl[i, j]) != floor_dd(want)
+    assert misses > n * k // 2, misses
+    Gh, Gl = md.dd_matmul(flip_bit(Ah, 6, 40), Al, Bh, Bl)
+    assert not np.array_equal(bits(Gh[6], Gl[6]), bits(Ch[6], Cl[6]))
+    rest = lambda h, l: bits(np.delete(h, 6, 0), np.delete(l, 6, 0))
+    assert np.array_equal(rest(Gh, Gl), rest(Ch, Cl))
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_dd_matmul_shapes(fast):
     """empty dimensions give empty or zero products; mismatched shapes raise ValueError, and a vector for B a
     TypeError (the binding takes matrices)"""
     z = lambda *s: np.zeros(s)
-    h, l = md.dd_matmul(z(3, 0), z(3, 0), z(0, 2), z(0, 2))
+    h, l = md.dd_matmul(z(3, 0), z(3, 0), z(0, 2), z(0, 2), fast=fast)
     assert h.shape == (3, 2) and not h.any() and not l.any()
-    assert md.dd_matmul(z(0, 4), z(0, 4), z(4, 2), z(4, 2))[0].shape == (0, 2)
-    assert md.dd_matmul(z(3, 4), z(3, 4), z(4, 0), z(4, 0))[0].shape == (3, 0)
+    assert md.dd_matmul(z(0, 4), z(0, 4), z(4, 2), z(4, 2), fast=fast)[0].shape == (0, 2)
+    assert md.dd_matmul(z(3, 4), z(3, 4), z(4, 0), z(4, 0), fast=fast)[0].shape == (3, 0)
     with pytest.raises(ValueError, match=r"\(m, k\)"):
         md.dd_matmul(z(3, 4), z(3, 4), z(5, 2), z(5, 2))
     with pytest.raises(ValueError, match=r"\(m, k\)"):

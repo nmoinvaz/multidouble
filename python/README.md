@@ -21,13 +21,17 @@ print(md.isa())                           # the SIMD backend in use, detected at
 - `fast_div(ah, al, bh, bl)`: elementwise division by two quotients where `div` takes three, in about a quarter of
   the time. Within 15 2^-106 + 56 2^-159 relative for normalized pairs (|lo| at most half an ulp of hi, as every
   result here is), a finite nonzero divisor and no underflow or overflow.
-- `dd_dot(xh, xl, yh, yl)`: a dot product in double-double, 8 lanes at a time and then the lane sums, to about
-  (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24, barring
-  underflow and overflow; returns (hi, lo) as floats.
-- `dd_matvec(Ah, Al, vh, vl)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row of the result
-  a `dd_dot`.
-- `dd_matmul(Ah, Al, Bh, Bl)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays, each entry a
-  `dd_dot` of a row of A and a column of B, so column j is bitwise `dd_matvec(A, B[:, j])`.
+- `dd_dot(xh, xl, yh, yl, fast=False)`: a dot product in double-double, 8 lanes at a time, barring underflow and
+  overflow; returns (hi, lo) as floats. By default it keeps every product's parts and rounds the sum, to within
+  about 2^-142 sum |x_i y_i| for normalized pairs, once to double-double: hi the float nearest it, lo the float
+  nearest the rest. With `fast=True`, in about 40% of the time, the lanes and then their sums in double-double, to
+  about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24.
+- `dd_matvec(Ah, Al, vh, vl, fast=False)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row
+  of the result a `dd_dot` with the same `fast`.
+- `dd_matmul(Ah, Al, Bh, Bl, fast=False)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays, each
+  entry a `dd_dot` of a row of A and a column of B with the same `fast`, column j bitwise `dd_matvec(A, B[:, j])`.
+  By default each entry sits in its own lane, 8 columns at a time; with `fast=True` it takes about half the time at
+  n = 256.
 - `dd_horner(ch, cl, a)`: sum_k c_k a^k by Horner's rule in double-double at a float a, the coefficients c_0, ..., c_N
   as sequences of N + 1 hi and lo arrays of one length n or as (N + 1, n) arrays, each step `dd_add(c_k, dd_scale(p,
   a))` bit for bit, 8 values at a time; returns the (hi, lo) arrays of the n sums. Float64 powers a**k would carry

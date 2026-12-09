@@ -7,9 +7,11 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``add``, ``sub``, ``mul``, ``div``: elementwise operations; ``dd_op(op, ...)`` with op 0 add, 1 mul, 2 div, 3 sub;
 - ``fast_div``: elementwise division by two quotients where ``div`` takes three, in about a quarter of the time,
   within 15 2^-106 + 56 2^-159 relative for normalized pairs and barring underflow and overflow;
-- ``dd_dot``: a dot product in double-double (8 lanes at a time, then the lane sums), to about (min(n, 64) / 8 + 13
-  + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, barring underflow and overflow;
-- ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry a ``dd_dot``;
+- ``dd_dot``: a dot product in double-double, the exact sum rounded to double-double (to within about 2^-142 sum |x_i
+  y_i| before the rounding, for normalized pairs), barring underflow and overflow; with ``fast=True`` in about 40% of
+  the time, to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|;
+- ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry a ``dd_dot``, column j
+  bitwise ``dd_matvec(A, B[:, j])``; both take ``fast`` as ``dd_dot`` does;
 - ``dd_horner``: sum_k c_k a^k by Horner's rule in double-double at a float a, each step ``dd_add(c_k, dd_scale(p,
   a))`` bit for bit;
 - ``dd_solve``: x with A x = b by LU with partial pivoting, A and b in double-double, refined in quad-double to x
@@ -142,18 +144,20 @@ def fast_div(ah, al, bh, bl):
 __all__ += ["fast_div"]
 
 
-def dd_matvec(ah, al, vh, vl):
+def dd_matvec(ah, al, vh, vl, fast=False):
     """A v in double-double: A as (n, m) hi and lo arrays, v as hi and lo arrays of length m, each row of the result
-    the dot product of dd_dot. Returns the (hi, lo) arrays of A v."""
-    return _md.dd_matvec(_f64(ah, "ah"), _f64(al, "al"), _f64(vh, "vh"), _f64(vl, "vl"))
+    the dot product of dd_dot with the same fast: by default the exact sum rounded to double-double, row i bitwise
+    dd_matmul(A, B)[i, j] for B[:, j] = v. Returns the (hi, lo) arrays of A v."""
+    return _md.dd_matvec(_f64(ah, "ah"), _f64(al, "al"), _f64(vh, "vh"), _f64(vl, "vl"), fast)
 
 
-def dd_matmul(ah, al, bh, bl):
-    """A B in double-double: A as (n, m) hi and lo arrays and B as (m, k) ones, each entry the dot
-    product of dd_dot of a row of A and a column of B, so column j is bitwise dd_matvec(A, B[:, j]),
-    within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|, barring
-    underflow and overflow. Returns the (hi, lo) arrays of A B, (n, k)."""
-    return _md.dd_matmul(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+def dd_matmul(ah, al, bh, bl, fast=False):
+    """A B in double-double: A as (n, m) hi and lo arrays and B as (m, k) ones, each entry the dot product of dd_dot
+    with the same fast of a row of A and a column of B, column j bitwise dd_matvec(A, B[:, j], fast), barring underflow
+    and overflow. By default each entry is the exact sum rounded to double-double (to within about 2^-142 sum_l |a_il
+    b_lj| before the rounding, for normalized pairs); with fast=True, in about half the time at n = 256, to within about
+    (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|. Returns the (hi, lo) arrays of A B, (n, k)."""
+    return _md.dd_matmul(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"), fast)
 
 
 __all__ += ["dd_matmul"]
@@ -742,12 +746,14 @@ def od_from_mp(v):
 __all__ += ["qd_from_mp", "od_from_mp", "parts_from_mp", "mp_from_parts"]
 
 
-def dd_dot(xh, xl, yh, yl):
-    """sum_i (xh + xl)_i (yh + yl)_i in double-double, as (hi, lo) floats: the Rust dot product (8
-    lanes at a time on the best SIMD backend, bitwise the same on every backend), to about
-    (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to
-    n = 2^24, barring underflow and overflow. Any sequences of numbers of one length."""
-    return _md.dd_dot(_f64(xh, "xh"), _f64(xl, "xl"), _f64(yh, "yh"), _f64(yl, "yl"))
+def dd_dot(xh, xl, yh, yl, fast=False):
+    """sum_i (xh + xl)_i (yh + yl)_i in double-double, as (hi, lo) floats: the Rust dot product (8 lanes at a time on
+    the best SIMD backend, bitwise the same on every backend), barring underflow and overflow. By default every
+    product's parts are kept and the sum, to within about 2^-142 sum |x_i y_i| for normalized pairs, is rounded once to
+    double-double: hi the float nearest it, lo the float nearest the rest. With fast=True, in about 40% of the time, to
+    about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24. Any
+    sequences of numbers of one length."""
+    return _md.dd_dot(_f64(xh, "xh"), _f64(xl, "xl"), _f64(yh, "yh"), _f64(yl, "yl"), fast)
 
 
 def _dd_div(a, b):
@@ -788,12 +794,13 @@ def gcr(apply, precond, bh, bl, max_products=30, step_tol=1e-28, confirm=1, ref=
     GMRES stagnates: there c = 0, r does not change, and its next direction's image lies in the span of the earlier w's.
     The Krylov vector extends the span there, so in exact arithmetic the iterates are GMRES's. nu = inf gives the
     residual directions only.
-    coef: the coefficients c and the orthogonalization's in double-double ("dd", the default: c = (w.r) / (w.w) and
-    beta = (W.w) / (W.W), the dot products by dd_dot and the quotients in double-double, each coefficient applied as two
-    f64 updates), or in f64 from the vectors rounded to f64 with |w| = 1 assumed ("f64", fewer operations). w is scaled
-    by the f64 1 / |w|, so w.w = 1 only to about 2^-53, and with f64 coefficients each update leaves a component of
-    about 2^-53 |r| along its direction in r, which the later directions, orthogonal to it, never remove: x then stalls
-    near f64 accuracy relative to b, which a Newton step tolerates and a double-double solve does not.
+    coef: the coefficients c and the orthogonalization's in double-double ("dd", the default: c = (w.r) / (w.w) and beta
+    = (W.w) / (W.W), the dot products by dd_dot with fast=True and the quotients in double-double, each coefficient
+    applied as two f64 updates), or in f64 from the vectors rounded to f64 with |w| = 1 assumed ("f64", fewer
+    operations). w is scaled by the f64 1 / |w|, so w.w = 1 only to about 2^-53, and with f64 coefficients each update
+    leaves a component of about 2^-53 |r| along its direction in r, which the later directions, orthogonal to it, never
+    remove: x then stalls near f64 accuracy relative to b, which a Newton step tolerates and a double-double solve does
+    not.
     Stopping is on the change of x, not on the residual (an error along a weak direction of A barely shows in the
     residual): the loop ends after `confirm` iterations in a row with |c u| <= step_tol |x|, each of which reduced |r|
     by the factor nu, or left it at most max(step_tol, n u) |b| with a nonzero step, u the unit roundoff of the
@@ -812,7 +819,7 @@ def gcr(apply, precond, bh, bl, max_products=30, step_tol=1e-28, confirm=1, ref=
     def dot(ah, al, bh_, bl_, a64, aa):
         """(a.b) / aa in double-double, aa = a.a (dd), or a64.b in f64"""
         if coef == "dd":
-            return _dd_div(dd_dot(ah, al, bh_, bl_), aa)
+            return _dd_div(dd_dot(ah, al, bh_, bl_, fast=True), aa)
         return float(a64 @ (bh_ + bl_)), 0.0
 
     def axpy(c, xh_, xl_, yh_, yl_):
@@ -860,7 +867,7 @@ def gcr(apply, precond, bh, bl, max_products=30, step_tol=1e-28, confirm=1, ref=
         wh, wl = dd_scale(wh, wl, 1.0 / nw)
         uh, ul = dd_scale(uh, ul, 1.0 / nw)
         w64 = wh + wl
-        ww = dd_dot(wh, wl, wh, wl) if coef == "dd" else None
+        ww = dd_dot(wh, wl, wh, wl, fast=True) if coef == "dd" else None
         c = dot(wh, wl, rh, rl, w64, ww)
         xh, xl = axpy(c, uh, ul, xh, xl)
         rh, rl = axpy((-c[0], -c[1]), wh, wl, rh, rl)

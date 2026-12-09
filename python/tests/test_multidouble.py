@@ -1,5 +1,6 @@
 """Tests of the Python bindings against exact rational arithmetic (fractions.Fraction, no shared code), with controls
 that feed the same checks a wrong result and must fail. u^2 = 2^-106 is the double-double unit."""
+import math
 from fractions import Fraction
 
 import numpy as np
@@ -349,17 +350,15 @@ def test_dd_dot_against_exact():
 
 
 def dot_bound(n):
-    """dd_dot's documented error bound in units of u^2 sum |x_i y_i|: a run of at most 8 lane steps,
+    """dd_dot's documented error bound with fast=True in units of u^2 sum |x_i y_i|: a run of at most 8 lane steps,
     the lane totals' rounding, their float64 last level and the lane sums"""
     return Fraction(min(n, 64), 8) + 13 + Fraction(n**3, 3 * 2**71)
 
 
-def test_dd_dot_lengths_and_cancellation():
-    """dd_dot within its documented bound for every length 0..40 (the last block padded), for
-    lengths of 9, 17 and 65 runs, and for a sum whose second half cancels the first to about
-    2^-30 per pair; lists are accepted and mismatched lengths are an error. Control: the products of
-    the high parts alone miss the bound."""
-    rng = np.random.default_rng(12)
+def dot_cases(seed):
+    """(xh, xl, yh, yl) for every length 0..40 (the last block padded) and lengths of 9, 17 and 65 runs of 8 lane
+    steps (3, 5 and 17 runs of 32), each sum of even length 4 or more cancelling to about 2^-30 per pair"""
+    rng = np.random.default_rng(seed)
     for n in list(range(41)) + [517, 1031, 4099]:
         xh, xl = rand_dd(rng, n)
         yh, yl = rand_dd(rng, n)
@@ -369,11 +368,25 @@ def test_dd_dot_lengths_and_cancellation():
             d = 1 + rng.uniform(-1, 1, h) * 2.0**-30
             xh[h:], xl[h:] = -xh[:h] * d, -xl[:h] * d
             yh[h:], yl[h:] = yh[:h], yl[:h]
+        yield xh, xl, yh, yl
+
+
+def floor_dd(want):
+    """the exact value rounded to double-double: hi the float nearest it, lo the float nearest the rest"""
+    hi = float(want)
+    return hi, float(want - Fraction(hi))
+
+
+def test_dd_dot_lengths_and_cancellation():
+    """dd_dot with fast=True within its documented bound for every case of dot_cases; lists are accepted and
+    mismatched lengths are an error. Control: the products of the high parts alone miss the bound."""
+    for xh, xl, yh, yl in dot_cases(12):
+        n = len(xh)
         xs, ys = exact(xh, xl), exact(yh, yl)
         want = sum((a * b for a, b in zip(xs, ys)), Fraction(0))
         size = sum((abs(a * b) for a, b in zip(xs, ys)), Fraction(0))
         bound = dot_bound(n) * U2
-        s, e = md.dd_dot(list(xh), xl, yh, yl)
+        s, e = md.dd_dot(list(xh), xl, yh, yl, fast=True)
         assert s + e == s
         if size == 0:
             assert (s, e) == (0.0, 0.0)
@@ -381,17 +394,102 @@ def test_dd_dot_lengths_and_cancellation():
         err = abs(Fraction(s) + Fraction(e) - want) / size
         assert err <= bound, (n, float(err / U2))
         if n >= 2:
-            c, _ = md.dd_dot(xh, np.zeros(n), yh, np.zeros(n))
+            c, _ = md.dd_dot(xh, np.zeros(n), yh, np.zeros(n), fast=True)
             assert abs(Fraction(c) - want) / size > bound, n
     with pytest.raises(ValueError):
         md.dd_dot(np.ones(3), np.ones(3), np.ones(4), np.ones(4))
+    with pytest.raises(ValueError):
+        md.dd_dot(np.ones(3), np.ones(3), np.ones(4), np.ones(4), fast=True)
+
+
+def test_dd_dot_is_the_exact_sum_rounded():
+    """dd_dot by default is the exact sum rounded to double-double (floor_dd) for every case of dot_cases, the
+    cancelling ones included, and lists are accepted. Control: with fast=True most of the sums of 9 terms or more
+    miss that."""
+    misses = longer = 0
+    for xh, xl, yh, yl in dot_cases(13):
+        want = sum((a * b for a, b in zip(exact(xh, xl), exact(yh, yl))), Fraction(0))
+        assert md.dd_dot(list(xh), xl, yh, yl) == floor_dd(want), len(xh)
+        if len(xh) > 8:
+            longer += 1
+            misses += md.dd_dot(xh, xl, yh, yl, fast=True) != floor_dd(want)
+    assert misses > longer // 2, (misses, longer)
+
+
+def tie_terms(rng):
+    """terms whose exact sum lies at a midpoint of its rounding to double-double, of hi or of lo, and a term that
+    moves it off by 2^-1 to 2^-60 (lo: 2^-25) of half the gap there, or None to leave the tie"""
+    a = float(rng.choice([-1.0, 1.0]) * rng.uniform(1, 2)) * 2.0 ** int(rng.integers(-20, 21))
+    if rng.random() < 0.25:
+        # a power of two, whose gap below is half its gap above
+        a = math.copysign(2.0 ** int(rng.integers(-20, 21)), a)
+    toward = math.inf * float(rng.choice([-1.0, 1.0]))
+    if rng.random() < 0.5:
+        half = (math.nextafter(a, toward) - a) / 2
+        terms, k = [a, half], int(rng.integers(1, 61))
+    else:
+        b = math.copysign(float(rng.uniform(0.01, 0.49)) * math.ulp(a), toward)
+        half = (math.nextafter(b, toward) - b) / 2
+        terms, k = [a, b, half], int(rng.integers(1, 26))
+    off = None if rng.random() < 0.2 else float(rng.choice([-1.0, 1.0])) * abs(half) * 2.0**-k
+    return terms, off
+
+
+def tie_vector(rng, terms, n):
+    """the terms, and a pair cancelling to zero, as products x_i y_i (y_i a power of two) at random places of n (or of
+    as many as there are values), the rest zero"""
+    big = 4 * abs(terms[0])
+    vals = terms + [big, -big]
+    n = max(n, len(vals))
+    xh, yh = np.zeros(n), np.zeros(n)
+    places = rng.choice(n, size=len(vals), replace=False)
+    for i, v in zip(places, vals):
+        y = 2.0 ** int(rng.integers(-10, 11))
+        xh[i], yh[i] = v / y, y
+    return xh, yh
+
+
+def test_dd_dot_matvec_and_matmul_round_ties_by_the_rest():
+    """sums at or near a midpoint of the rounding of hi or of lo give the exact sum rounded to double-double, ties to
+    even, the term past the midpoint deciding: dd_dot over lengths 4 to 300, dd_matvec of such rows, and dd_matmul
+    of them by columns of powers of two. Control: rounding the sum without that term gives another hi in many cases,
+    so a result that loses the term (as summing the last levels first in float64 did) is caught."""
+    rng = np.random.default_rng(29)
+    lost = cases = 0
+    for n in [4, 8, 9, 17, 40, 300]:
+        for _ in range(60):
+            terms, off = tie_terms(rng)
+            xh, yh = tie_vector(rng, terms + ([off] if off is not None else []), n)
+            z = np.zeros(len(xh))
+            want = sum((Fraction(t) for t in terms + ([off] if off is not None else [])), Fraction(0))
+            assert md.dd_dot(xh, z, yh, z) == floor_dd(want), (n, terms, off)
+            if off is not None:
+                cases += 1
+                lost += floor_dd(want)[0] != floor_dd(want - Fraction(off))[0]
+    assert lost > cases // 8, (lost, cases)
+    m, rows = 70, 24
+    ah, wants = np.zeros((rows, m)), []
+    for r in range(rows):
+        terms, off = tie_terms(rng)
+        t = terms + ([off] if off is not None else [])
+        xh, yh = tie_vector(rng, t, m)
+        ah[r] = xh * yh
+        wants.append(floor_dd(sum((Fraction(v) for v in t), Fraction(0))))
+    z = np.zeros((rows, m))
+    yh, yl = md.dd_matvec(ah, z, np.ones(m), np.zeros(m))
+    assert [(a, b) for a, b in zip(yh, yl)] == wants
+    b = np.outer(np.ones(m), [1.0, 0.5, 2.0**30])
+    ch, cl = md.dd_matmul(ah, z, b, np.zeros_like(b))
+    for j, s in enumerate([1.0, 0.5, 2.0**30]):
+        assert [(h / s, l / s) for h, l in zip(ch[:, j], cl[:, j])] == wants, j
 
 
 def test_dd_dot_long_sum_stays_near_u2():
-    """a random dot of 2^17 terms within 0.01 u^2 of sum |x_i y_i| (about 0.003 here), the lanes'
-    runs of 8 steps keeping the float64 sum of their error terms short and their totals losing
-    about u^3 per run; the exact sum by integers over 2^2300. Control: runs of 64 steps added in
-    double-double, as numpy with the package's two_sum, two_prod and add, miss it (about 0.035)."""
+    """a random dot of 2^17 terms with fast=True within 0.01 u^2 of sum |x_i y_i| (about 0.003 here), the lanes'
+    runs of 8 steps keeping the float64 sum of their error terms short and their totals losing about u^3 per run,
+    and by default the exact sum rounded to double-double; the exact sum by integers over 2^2300. Control: runs of 64
+    steps added in double-double, as numpy with the package's two_sum, two_prod and add, miss the first (about
+    0.035), and the fast sum misses the second."""
     rng = np.random.default_rng(1)
     n = 2**17
     xh, xl = rand_dd(rng, n, 0)
@@ -405,8 +503,10 @@ def test_dd_dot_long_sum_stays_near_u2():
     ys = [a + b for a, b in zip(ints(yh), ints(yl))]
     want = Fraction(sum(a * b for a, b in zip(xs, ys)), 2**2300)
     size = Fraction(sum(abs(a * b) for a, b in zip(xs, ys)), 2**2300)
-    s, e = md.dd_dot(xh, xl, yh, yl)
+    s, e = md.dd_dot(xh, xl, yh, yl, fast=True)
     assert abs(Fraction(s) + Fraction(e) - want) <= size * U2 / 100
+    assert md.dd_dot(xh, xl, yh, yl) == floor_dd(want)
+    assert (s, e) != floor_dd(want)
 
     lanes = [v.reshape(-1, 8) for v in (xh, xl, yh, yl)]
     th, tl = None, None
@@ -453,15 +553,15 @@ def test_qd_axpy_exact_to_quad_double():
 
 
 def test_dd_matvec_within_bound():
-    """A v (A 37 x 1003, so every row has a scalar tail) against exact arithmetic: each row within
-    dd_dot's bound; row i is bitwise dd_dot of that row; controls: one term dropped must miss the
-    bound, and a wrong shape raises"""
+    """A v with fast=True (A 37 x 1003, so every row has a scalar tail) against exact arithmetic: each row within
+    dd_dot's bound with fast=True; row i is bitwise dd_dot of that row with fast=True; controls: one term dropped
+    must miss the bound, and a wrong shape raises"""
     rng = np.random.default_rng(7)
     n, m = 37, N
     ah, al = rand_dd(rng, n * m)
     ah, al = ah.reshape(n, m), al.reshape(n, m)
     vh, vl = rand_dd(rng, m)
-    yh, yl = md.dd_matvec(ah, al, vh, vl)
+    yh, yl = md.dd_matvec(ah, al, vh, vl, fast=True)
     v = exact(vh, vl)
     bound = U2 * dot_bound(m)
     for i in range(n):
@@ -469,18 +569,48 @@ def test_dd_matvec_within_bound():
         want = sum(r * x for r, x in zip(row, v))
         scale = sum(abs(r * x) for r, x in zip(row, v))
         assert abs(Fraction(yh[i]) + Fraction(yl[i]) - want) <= bound * scale, i
-        dh, dl = md.dd_dot(np.ascontiguousarray(ah[i]), np.ascontiguousarray(al[i]), vh, vl)
+        dh, dl = md.dd_dot(np.ascontiguousarray(ah[i]), np.ascontiguousarray(al[i]), vh, vl, fast=True)
         assert (dh, dl) == (yh[i], yl[i]), i
     i, j = 3, 500
     wrong = ah.copy()
     wrong[i, j] = 0.0
-    wh, wl = md.dd_matvec(wrong, al, vh, vl)
+    wh, wl = md.dd_matvec(wrong, al, vh, vl, fast=True)
     row = exact(ah[i], al[i])
     want = sum(r * x for r, x in zip(row, v))
     scale = sum(abs(r * x) for r, x in zip(row, v))
     assert abs(Fraction(wh[i]) + Fraction(wl[i]) - want) > bound * scale
     with pytest.raises(ValueError):
         md.dd_matvec(ah, al, vh[:-1], vl[:-1])
+
+
+def test_dd_matvec_is_the_exact_sum_rounded():
+    """A v by default (A 37 x 1003, columns of 32 rows and a last of 5, rows of 31 runs of 32 steps and a last of
+    11): each row the exact sum rounded to double-double (floor_dd), a row with one term cancelling the rest to
+    about 2^-40 included. Controls: with fast=True most rows miss that, and A with one bit flipped changes only
+    that row."""
+    rng = np.random.default_rng(8)
+    n, m = 37, N
+    ah, al = (x.reshape(n, m) for x in rand_dd(rng, n * m))
+    vh, vl = rand_dd(rng, m)
+    v = exact(vh, vl)
+    # row 4: its last term the negative of the sum of the others, to about 2^-40
+    rest = sum(r * x for r, x in zip(exact(ah[4, :-1], al[4, :-1]), v[:-1]))
+    last = -rest / v[-1] * (1 + Fraction(1, 2**40))
+    ah[4, -1] = float(last)
+    al[4, -1] = float(last - Fraction(ah[4, -1]))
+    yh, yl = md.dd_matvec(ah, al, vh, vl)
+    fh, fl = md.dd_matvec(ah, al, vh, vl, fast=True)
+    misses = 0
+    for i in range(n):
+        want = sum(r * x for r, x in zip(exact(ah[i], al[i]), v))
+        assert (yh[i], yl[i]) == floor_dd(want), i
+        misses += (fh[i], fl[i]) != floor_dd(want)
+    assert misses > n // 2, misses
+    flip = ah.copy()
+    flip[9, 600] = np.frombuffer((flip[9, 600:601].view(np.uint64) ^ 1).tobytes(), dtype=np.float64)[0]
+    gh, gl = md.dd_matvec(flip, al, vh, vl)
+    changed = (gh != yh) | (gl != yl)
+    assert changed[9] and changed.sum() == 1
 
 
 def series_at(zh, zl, Zh, Zl, a):
@@ -954,8 +1084,9 @@ def conversion_cases():
     Q = [Sh, Sl, Sl * 2.0**-53 * rng.uniform(-1, 1, (6, 6)), Sl * 2.0**-106 * rng.uniform(-1, 1, (6, 6))]
     two = (ah, al, bh, bl)
     return {
-        "add": two, "sub": two, "mul": two, "div": two, "fast_div": two, "dd_op": (1,) + two, "dd_dot": two,
-        "dd_matvec": (Ah, Al, bh[:7], bl[:7]), "dd_solve": (Sh, Sl, bh[:6], bl[:6], 10, "none"),
+        "add": two, "sub": two, "mul": two, "div": two, "fast_div": two, "dd_op": (1,) + two, "dd_dot": two + (False,),
+        "dd_matvec": (Ah, Al, bh[:7], bl[:7], False), "dd_matmul": (Ah, Al, Ah.T.copy(), Al.T.copy(), False),
+        "dd_solve": (Sh, Sl, bh[:6], bl[:6], 10, "none"),
         "qd_add_dd": (*z, bh, bl), "qd_axpy": (0.37, *z, *y), "dd_horner": (Ch, Cl, 0.4341),
         "od_add_dd": (*oz, bh, bl), "od_axpy": (0.37, *oz, *oy),
         "qd_solve": (*Q, *[p[:6] for p in z], 10, "none"), "dd_logdet": (Sh, Sl, False, "none"), "qd_logdet": (*Q, False, "none"),
