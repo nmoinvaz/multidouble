@@ -46,8 +46,9 @@ A full run takes about 8 minutes on the machine below, most of it in the solves.
   measurement past `--max-seconds`, so a slow call runs fewer times; the first always runs. The multidouble functions
   timed here are serial. Converting the inputs to each library's format is not timed.
 - Error: against python-flint's Arb at 1024 bits. Elementwise: max |x - ref| / |ref| over the first 4096 elements.
-  Dot product: |s - ref| / |ref|. Matrix and vector results: max |x - ref| / max |ref|. The solves also give the floor:
-  the error of the exact solution rounded to the result's parts, each the float nearest the rest.
+  Dot product: |s - ref| / |ref|. Matrix and vector results: max |x - ref| / max |ref|. The dot product, matrix
+  multiply and solves also give the floor: the error of the exact result rounded to the result's parts, each the float
+  nearest the rest.
 - Controls: in each section the multidouble result rounded to float64 must measure an error above 2^-60, and every
   reference must have a relative radius below 2^-500, or the script exits.
 - A time in parentheses is extrapolated from the largest measured size as n^3. It is not measured, as it would take
@@ -61,6 +62,8 @@ What each row runs:
 | multidouble LU alone | `dd_solve`, `qd_solve` with `max_steps=0`: the LU's solution, unrefined; at 424 bits `od_solve`, the octo-double LU |
 | multidouble solve, 424 bits | `od_solve_mixed`: a quad-double LU of A rounded to quad-double, then refinement with each residual in octo-double, at most 10 steps (the default) |
 | multidouble fast_div | `fast_div`: double-double division by two quotients, where `div` takes three |
+| multidouble dot, matmul | `dd_dot`, `dd_matmul`: every product's parts kept and the sum rounded once to double-double (the default) |
+| multidouble fast dot, matmul | `dd_dot`, `dd_matmul` with `fast=True`: each product's low parts summed in float64, the lanes' sums added in double-double |
 | mpmath, gmpy2, python-flint elementwise | numpy object arrays of their scalars, 10^5 elements instead of 10^6 |
 | xprec dot, matmul | `np.dot`, `np.matmul` on `ddouble` arrays |
 | numpy-quaddtype dot | `np.matmul` of two vectors; `np.dot` raises for this dtype |
@@ -85,6 +88,10 @@ these. The Horner section ran at 2.3 to 3.2 and the others at 2.2 to 3.9; the lo
 tables. An earlier session saw the libraries driven element by element from Python vary by up to 24% between runs at
 load 3 to 4. So compare libraries within a section, and read a difference under 10% between compiled routines, or under
 25% for those driven from Python, as a tie.
+
+The dot product and matrix multiply sections ran again on 2026-12-09, on the branch that made `dd_dot` and `dd_matmul`
+round once, at load 3.6 to 3.9 beside another job using a core. The other libraries took 9% to 41% longer there than in
+the run of 2026-12-08, so compare those two sections within themselves.
 
 ### Environment
 
@@ -136,35 +143,41 @@ Load average (1, 5, 15 min) before this section: 3.9 2.8 3.1; after: 3.3 2.7 3.1
 
 | Library | Bits | ns per element | ms | error |
 |---|--:|--:|--:|--:|
-| multidouble | 106 | 0.504 | 0.504 | 5.9e-32 |
-| numpy float64 | 53 | 0.029 | 0.029 | 1.5e-15 |
-| xprec ddouble | 106 | 5.72 | 5.72 | 7.9e-32 |
-| numpy-quaddtype | 113 | 14.4 | 14.4 | 7.2e-33 |
-| mpmath fdot | 106 | 236 | 236 | 3.8e-33 |
-| gmpy2 fsum of products | 106 | 61.2 | 61.2 | 3.8e-33 |
-| python-flint arb_mat | 106 | 5.68 | 5.68 | 1.2e-32 |
+| multidouble | 106 | 1.97 | 1.97 | 1.5e-34 |
+| multidouble fast | 106 | 0.865 | 0.865 | 5.9e-32 |
+| numpy float64 | 53 | 0.0569 | 0.0569 | 1.5e-15 |
+| xprec ddouble | 106 | 8 | 8 | 7.9e-32 |
+| numpy-quaddtype | 113 | 18.7 | 18.7 | 7.2e-33 |
+| mpmath fdot | 106 | 318 | 318 | 3.8e-33 |
+| gmpy2 fsum of products | 106 | 81.9 | 81.9 | 3.8e-33 |
+| python-flint arb_mat | 106 | 7.99 | 7.99 | 1.2e-32 |
 
-Error: |s - ref| / |ref|. The sum's condition number sum |x_i y_i| / |sum x_i y_i| is 2500. Control: multidouble's dot
-rounded to float64 measures 2.8e-17.
+Error: |s - ref| / |ref|. The sum's condition number sum |x_i y_i| / |sum x_i y_i| is 2500. Floor: the exact sum rounded
+to double-double, each part the float nearest the rest, errs 1.5e-34; multidouble's sum is that rounding, and
+multidouble fast's is not. Control: multidouble's dot rounded to float64 measures 2.8e-17.
 
-Load average (1, 5, 15 min) before this section: 3.3 2.7 3.1; after: 3.2 2.7 3.1.
+Load average (1, 5, 15 min) before this section: 3.6 4.0 4.4; after: 3.9 4.0 4.4.
 
 ### Matrix multiply
 
 | Library | Bits | 64 ms | 128 ms | 256 ms | 64 err | 128 err | 256 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 106 | 0.315 | 1.85 | 11.7 | 1.9e-32 | 1.9e-32 | 2.2e-32 |
-| numpy float64 | 53 | 0.00221 | 0.0101 | 0.0762 | 5.2e-16 | 7.0e-16 | 1.2e-15 |
-| xprec ddouble | 106 | 1.3 | 11.2 | 93.1 | 4.4e-32 | 7.3e-32 | 8.2e-32 |
-| numpy-quaddtype | 113 | 3.75 | 30.2 | 241 | 3.8e-34 | 6.3e-34 | 5.3e-34 |
-| mpmath matrix | 106 | 87.2 | 749 | 6,400 | 1.0e-32 | 7.0e-33 | 8.9e-33 |
-| gmpy2 object matmul | 106 | 14.4 | 128 | 1,138 | 5.4e-32 | 9.1e-32 | 1.4e-31 |
-| python-flint arb_mat | 106 | 0.534 | 3.55 | 25.2 | 1.3e-32 | 1.4e-32 | 1.8e-32 |
+| multidouble | 106 | 0.527 | 3.68 | 31.8 | 4.7e-33 | 3.5e-33 | 4.4e-33 |
+| multidouble fast | 106 | 0.387 | 2.25 | 14.3 | 1.9e-32 | 1.9e-32 | 2.2e-32 |
+| numpy float64 | 53 | 0.00267 | 0.0124 | 0.102 | 5.2e-16 | 7.0e-16 | 1.2e-15 |
+| xprec ddouble | 106 | 1.51 | 13.7 | 107 | 4.4e-32 | 7.3e-32 | 8.2e-32 |
+| numpy-quaddtype | 113 | 4.58 | 36.7 | 277 | 3.8e-34 | 6.3e-34 | 5.3e-34 |
+| mpmath matrix | 106 | 106 | 916 | 7,750 | 1.0e-32 | 7.0e-33 | 8.9e-33 |
+| gmpy2 object matmul | 106 | 17.3 | 152 | 1,239 | 5.4e-32 | 9.1e-32 | 1.4e-31 |
+| python-flint arb_mat | 106 | 0.644 | 5 | 32.2 | 1.3e-32 | 1.4e-32 | 1.8e-32 |
 
 Error: max |C - ref| / max |ref|. A time in parentheses is extrapolated from the largest measured size as n^3, not
-measured, as it would pass 60 s. Control: multidouble at n = 256 rounded to float64 measures 7.9e-17.
+measured, as it would pass 60 s. Floor: A B rounded to double-double entrywise, each part the float nearest the rest,
+errs 4.7e-33 at n = 64, 3.5e-33 at n = 128, 4.4e-33 at n = 256; multidouble's product is that rounding in every entry,
+and multidouble fast's in 467 of 4096 entries at n = 64, 1875 of 16384 entries at n = 128, 7418 of 65536 entries at n =
+256. Control: multidouble at n = 256 rounded to float64 measures 7.9e-17.
 
-Load average (1, 5, 15 min) before this section: 3.2 2.7 3.1; after: 2.2 2.5 3.0.
+Load average (1, 5, 15 min) before this section: 3.9 4.0 4.4; after: 3.7 3.9 4.4.
 
 ### Linear solve
 
@@ -244,8 +257,9 @@ Load average (1, 5, 15 min) before this section: 2.3 4.3 4.7; after: 2.3 4.3 4.7
 ### What the numbers show
 
 At 106 and 212 bits multidouble is the fastest extended-precision library here at every operation but two elementwise
-double-double ones. xprec multiplies in 13% less time, and divides in 68% less time than multidouble's `div` at three
-times its error. multidouble's `fast_div` matches that error in 8% less time than xprec's.
+double-double ones, and it ties python-flint's matrix multiply at n = 256. xprec multiplies in 13% less time, and
+divides in 68% less time than multidouble's `div` at three times its error. multidouble's `fast_div` matches that error
+in 8% less time than xprec's.
 
 Its solves refine by default. That costs 11% to 49% more time than the LU alone and returns, in every entry, the exact
 solution rounded to double-double or quad-double: the floor of the format. mpmath's `lu_solve`, the most accurate of the
@@ -262,10 +276,12 @@ time than the octo-double LU alone with 47 to 190 times less error, which puts i
 `lu_solve`. It takes 48% to 64% less time than python-flint's unverified solve with 83,000 to 112,000 times less error,
 and 90% to 93% less than its certified one with 2,000 to 6,000 times less.
 
-At n = 256 its matrix multiply takes 54% less time than python-flint's and 87% less than xprec's, with an error of
-2.2e-32 against their 1.8e-32 and 8.2e-32. Its dot product takes 91% less time than either. Its error, 5.9e-32 at
-condition number 2500, lies between theirs, as it is bounded by sum |x_i y_i| rather than by the sum. Horner takes 43%
-less time than xprec's at the same error.
+Its dot product and matrix multiply keep every product's parts and round the sum once, to the floor of double-double in
+every entry. The dot product takes 75% less time than python-flint's or xprec's, with 80 and 530 times less error.
+mpmath's `fdot` also rounds once, to 106 bits, in 160 times the time. At n = 256 the matrix multiply ties python-flint's
+on time and takes 70% less than xprec's, with 4 and 19 times less error. At n = 64 and 128 it takes 18% and 26% less
+time than python-flint's. With `fast=True` the dot product and the matrix multiply at n = 256 take 56% and 55% less
+time, at errors of 5.9e-32 and 2.2e-32. Horner takes 43% less time than xprec's at the same error.
 
 Quad-double elementwise add, multiply and divide take 82%, 63% and 34% less time than python-flint's scalar loop, with
 10 to 16 times less error.
