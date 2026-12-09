@@ -94,7 +94,8 @@ def _f64(v, name):
     offset of a buffer). Any array or sequence of real numbers converts (float, integer, unsigned and bool
     dtypes, and objects that float() converts). Complex, string and other dtypes, None and masked values raise
     TypeError naming the argument, where numpy's conversion would drop an imaginary part or a mask, parse a string or
-    give nan."""
+    give nan. The elementwise bindings (dd_op, add, sub, mul, div, fast_div, qd_add_dd, qd_axpy, od_add_dd, od_axpy),
+    dd_dot, dd_matvec and dd_matmul make the first check below in Rust and call this only for other values."""
     # the common case first, in a third of the time of the checks below: an aligned C-contiguous float64 array, not a
     # subclass such as a masked array, of one dimension or more (np.ascontiguousarray makes a 0-d one 1-d); numpy's
     # float64 dtype is one object
@@ -124,34 +125,34 @@ def _f64(v, name):
 def dd_op(op, ah, al, bh, bl):
     """(ah + al) op (bh + bl) elementwise in double-double, any length: op 0 add, 1 mul, 2 div, 3 sub. Returns the
     (hi, lo) arrays of the result."""
-    return _md.dd_op(op, _f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+    return _md.dd_op(op, ah, al, bh, bl)
 
 
 def add(ah, al, bh, bl):
     """a + b in double-double, elementwise: (hi, lo)"""
-    return _md.add(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+    return _md.add(ah, al, bh, bl)
 
 
 def sub(ah, al, bh, bl):
     """a - b in double-double, elementwise: (hi, lo)"""
-    return _md.sub(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+    return _md.sub(ah, al, bh, bl)
 
 
 def mul(ah, al, bh, bl):
     """a b in double-double, elementwise: (hi, lo)"""
-    return _md.mul(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+    return _md.mul(ah, al, bh, bl)
 
 
 def div(ah, al, bh, bl):
     """a / b in double-double, elementwise: (hi, lo)"""
-    return _md.div(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+    return _md.div(ah, al, bh, bl)
 
 
 def fast_div(ah, al, bh, bl):
     """a / b in double-double by two quotients, elementwise: (hi, lo); div takes three, in about four
     times the time. Within 15 2^-106 + 56 2^-159 relative for normalized pairs (|lo| at most half an
     ulp of hi, as every result here is), a finite nonzero divisor and no underflow or overflow."""
-    return _md.fast_div(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"))
+    return _md.fast_div(ah, al, bh, bl)
 
 
 __all__ += ["fast_div"]
@@ -161,7 +162,7 @@ def dd_matvec(ah, al, vh, vl, fast=False):
     """A v in double-double: A as (n, m) hi and lo arrays, v as hi and lo arrays of length m, each row of the result
     the dot product of dd_dot with the same fast: by default the exact sum rounded to double-double, row i bitwise
     dd_matmul(A, B)[i, j] for B[:, j] = v. Returns the (hi, lo) arrays of A v."""
-    return _md.dd_matvec(_f64(ah, "ah"), _f64(al, "al"), _f64(vh, "vh"), _f64(vl, "vl"), fast)
+    return _md.dd_matvec(ah, al, vh, vl, fast)
 
 
 def dd_matmul(ah, al, bh, bl, fast=False):
@@ -170,7 +171,7 @@ def dd_matmul(ah, al, bh, bl, fast=False):
     and overflow. By default each entry is the exact sum rounded to double-double (to within about 2^-142 sum_l |a_il
     b_lj| before the rounding, for normalized pairs); with fast=True, in about half the time at n = 256, to within about
     (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|. Returns the (hi, lo) arrays of A B, (n, k)."""
-    return _md.dd_matmul(_f64(ah, "ah"), _f64(al, "al"), _f64(bh, "bh"), _f64(bl, "bl"), fast)
+    return _md.dd_matmul(ah, al, bh, bl, fast)
 
 
 __all__ += ["dd_matmul"]
@@ -382,16 +383,13 @@ def qd_add_dd(z0, z1, z2, z3, dh, dl):
     """(z0 + z1 + z2 + z3) + (dh + dl) elementwise in quad-double: a quad-double array (four float64 arrays, each
     element the exact sum of its parts in any order) plus a double-double one. Returns the four parts of the result,
     renormalized."""
-    z = [_f64(v, n) for v, n in ((z0, "z0"), (z1, "z1"), (z2, "z2"), (z3, "z3"))]
-    return _md.qd_add_dd(*z, _f64(dh, "dh"), _f64(dl, "dl"))
+    return _md.qd_add_dd(z0, z1, z2, z3, dh, dl)
 
 
 def qd_axpy(a, x0, x1, x2, x3, y0, y1, y2, y3):
     """y + a x elementwise in quad-double for quad-double arrays x and y (four float64 arrays each, the parts
     normalized) and a float a. Returns the four parts of the result."""
-    x = [_f64(v, n) for v, n in ((x0, "x0"), (x1, "x1"), (x2, "x2"), (x3, "x3"))]
-    y = [_f64(v, n) for v, n in ((y0, "y0"), (y1, "y1"), (y2, "y2"), (y3, "y3"))]
-    return _md.qd_axpy(a, *x, *y)
+    return _md.qd_axpy(a, x0, x1, x2, x3, y0, y1, y2, y3)
 
 
 def qd_op(op, a0, a1, a2, a3, b0, b1, b2, b3):
@@ -526,17 +524,14 @@ def od_add_dd(z0, z1, z2, z3, z4, z5, z6, z7, dh, dl):
     renormalized first, as od_solve takes its entries) plus a double-double one, e.g. a Newton step applied to a state
     kept in octo-double. 8 elements at a time on the best SIMD backend and the rest in scalar octo-double, bitwise the
     same per element. Returns the eight parts of the result, renormalized."""
-    z = [_f64(v, f"z{q}") for q, v in enumerate((z0, z1, z2, z3, z4, z5, z6, z7))]
-    return _md.od_add_dd(*z, _f64(dh, "dh"), _f64(dl, "dl"))
+    return _md.od_add_dd(z0, z1, z2, z3, z4, z5, z6, z7, dh, dl)
 
 
 def od_axpy(a, x0, x1, x2, x3, x4, x5, x6, x7, y0, y1, y2, y3, y4, y5, y6, y7):
     """y + a x elementwise in octo-double for octo-double arrays x and y (eight float64 arrays each, the parts
     normalized, e.g. the output of od_add_dd) and a float a: each element times a, then the sum, 8 at a time on the best
     SIMD backend, bitwise the same on every backend. Returns the eight parts of the result."""
-    x = [_f64(v, f"x{q}") for q, v in enumerate((x0, x1, x2, x3, x4, x5, x6, x7))]
-    y = [_f64(v, f"y{q}") for q, v in enumerate((y0, y1, y2, y3, y4, y5, y6, y7))]
-    return _md.od_axpy(a, *x, *y)
+    return _md.od_axpy(a, x0, x1, x2, x3, x4, x5, x6, x7, y0, y1, y2, y3, y4, y5, y6, y7)
 
 
 __all__ += ["od_solve", "od_solve_mixed", "ODLu", "ODMixedLu", "od_add_dd", "od_axpy"]
@@ -766,7 +761,7 @@ def dd_dot(xh, xl, yh, yl, fast=False):
     double-double: hi the float nearest it, lo the float nearest the rest. With fast=True, in about 40% of the time, to
     about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24. Any
     sequences of numbers of one length."""
-    return _md.dd_dot(_f64(xh, "xh"), _f64(xl, "xl"), _f64(yh, "yh"), _f64(yl, "yl"), fast)
+    return _md.dd_dot(xh, xl, yh, yl, fast)
 
 
 def _dd_div(a, b):
