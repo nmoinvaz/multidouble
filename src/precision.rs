@@ -4,8 +4,8 @@
 //! The precisions have the same kinds of types (scalar, 8-lane vector, forward-mode dual, power series, dense LU
 //! and sum-of-products accumulator) with methods that differ in name or arity: `QD::new(a, b, c, d)` against
 //! `OD::new([..; 8])`, `Fl::load_parts` against `Fl::load_parts_od`, `coef_qd` against `coef_od`, `QDLu::factor` of
-//! four parts against `ODLu::factor` of eight. [`Precision`] names each kind once and delegates to those methods, so a
-//! generic function gives bitwise the results of the code written for one precision.
+//! four parts against `ODMixedLu::factor` of eight. [`Precision`] names each kind once and delegates to those
+//! methods, so a generic function gives bitwise the results of the code written for one precision.
 //!
 //! ```
 //! use multidouble::precision::{Octo, Precision, Quad};
@@ -24,7 +24,7 @@ use crate::dual::{Du, Lane, Ou, Qu};
 use crate::dv::DV;
 use crate::field::{Fl, MatLane};
 use crate::jet::{Jet, OJet, QJet};
-use crate::linalg::{DDLu, ODLu, QDLu};
+use crate::linalg::{DDLu, ODMixedLu, OdMixed, QDLu, OD_REFINE_STEPS};
 use crate::od::{OdAcc, OD};
 use crate::ov::OV;
 use crate::qd::{QdAcc, QD};
@@ -54,7 +54,9 @@ pub trait Precision<S: Simd>: Copy + Send + Sync + 'static {
     type U: MatLane<S = S>;
     /// truncated power series with N coefficients in this precision: `Jet<N>`, `QJet<N>`, `OJet<N>`
     type J<const N: usize>: MatLane<S = S>;
-    /// dense LU with partial pivoting in this precision: `DDLu`, `QDLu`, `ODLu`
+    /// dense LU with partial pivoting in this precision: `DDLu`, `QDLu`, and for octo-double `ODMixedLu` (A factored in
+    /// quad-double, each solve refined in octo-double: a factorization and one solve in about a third of `ODLu`'s
+    /// time, with a smaller error, while past about 15 solves per factorization `ODLu` would take less time)
     type Lu: Send + Sync;
 
     /// zero and one
@@ -109,7 +111,7 @@ pub trait Precision<S: Simd>: Copy + Send + Sync + 'static {
     fn field_dual<const B: usize>(v: &Fl<Self::V, B>, t: &Fl<Self::V, B>) -> Fl<Self::U, B>;
 
     /// factor the n x n matrix of PARTS column-major part arrays with leading dimension ld (`QDLu::factor`,
-    /// `ODLu::factor`). Each entry's parts must be normalized, as `new` returns them: the pivot search reads the
+    /// `ODMixedLu::factor`). Each entry's parts must be normalized, as `new` returns them: the pivot search reads the
     /// leading parts only.
     ///
     /// # Errors
@@ -118,7 +120,8 @@ pub trait Precision<S: Simd>: Copy + Send + Sync + 'static {
     /// # Panics
     /// `ld` is not a multiple of 8, `ld < n`, or a part array is shorter than `ld * n`.
     fn lu_factor(n: usize, ld: usize, c: Vec<Vec<f64>>, par: bool) -> Result<Self::Lu, String>;
-    /// solve in place with the factored matrix (`QDLu::solve`, `ODLu::solve`)
+    /// solve in place with the factored matrix (`QDLu::solve`; `ODMixedLu::solve` with `OD_REFINE_STEPS` steps, x NaN
+    /// where that fails: a fall back to `ODLu` whose factorization meets a zero or non-finite pivot)
     fn lu_solve(lu: &Self::Lu, b: &mut [Self::Scalar]);
 }
 
@@ -126,7 +129,8 @@ pub trait Precision<S: Simd>: Copy + Send + Sync + 'static {
 /// method of [`Precision`], so that an implementation of `Precision` outside the crate needs nothing new. Generic code
 /// that solves with A and A^T bounds its precision by both traits and factors A once.
 pub trait TransposeSolve<S: Simd>: Precision<S> {
-    /// solve A^T x = b in place with the factors of A (`DDLu::solve_t`, `QDLu::solve_t`, `ODLu::solve_t`)
+    /// solve A^T x = b in place with the factors of A (`DDLu::solve_t`, `QDLu::solve_t`, `ODMixedLu::solve_t` as
+    /// `lu_solve` takes `ODMixedLu::solve`)
     fn lu_solve_t(lu: &Self::Lu, b: &mut [Self::Scalar]);
 }
 
@@ -138,7 +142,7 @@ pub struct Double;
 #[derive(Clone, Copy, Debug)]
 pub struct Quad;
 
-/// Octo-double: `OD`, `OV`, `Ou`, `OJet<N>`, `ODLu`, `OdAcc`
+/// Octo-double: `OD`, `OV`, `Ou`, `OJet<N>`, `ODMixedLu`, `OdAcc`
 #[derive(Clone, Copy, Debug)]
 pub struct Octo;
 
@@ -343,7 +347,7 @@ impl<S: Simd> Precision<S> for Octo {
     type V = OV<S>;
     type U = Ou<S>;
     type J<const N: usize> = OJet<S, N>;
-    type Lu = ODLu;
+    type Lu = ODMixedLu;
     const ZERO: OD = OD::ZERO;
     const ONE: OD = OD::ONE;
 
@@ -413,22 +417,29 @@ impl<S: Simd> Precision<S> for Octo {
     fn field_dual<const B: usize>(v: &Fl<OV<S>, B>, t: &Fl<OV<S>, B>) -> Fl<Ou<S>, B> {
         Fl::<Ou<S>, B>::from_vt_od(v, t)
     }
-    fn lu_factor(n: usize, ld: usize, c: Vec<Vec<f64>>, par: bool) -> Result<ODLu, String> {
+    fn lu_factor(n: usize, ld: usize, c: Vec<Vec<f64>>, par: bool) -> Result<ODMixedLu, String> {
         let c: [Vec<f64>; 8] = c
             .try_into()
             .map_err(|c: Vec<Vec<f64>>| format!("Octo::lu_factor: 8 parts, not {}", c.len()))?;
-        ODLu::factor(n, ld, c, par)
+        ODMixedLu::factor(n, ld, c, par)
     }
     #[inline]
-    fn lu_solve(lu: &ODLu, b: &mut [OD]) {
-        lu.solve(b)
+    fn lu_solve(lu: &ODMixedLu, b: &mut [OD]) {
+        nan_on_err(lu.solve(b, OD_REFINE_STEPS), b)
     }
 }
 
 impl<S: Simd> TransposeSolve<S> for Octo {
     #[inline]
-    fn lu_solve_t(lu: &ODLu, b: &mut [OD]) {
-        lu.solve_t(b)
+    fn lu_solve_t(lu: &ODMixedLu, b: &mut [OD]) {
+        nan_on_err(lu.solve_t(b, OD_REFINE_STEPS), b)
+    }
+}
+
+/// x NaN where an `ODMixedLu` solve failed: it leaves b as it was, which would pass for an answer
+fn nan_on_err(r: Result<OdMixed, String>, b: &mut [OD]) {
+    if r.is_err() {
+        b.fill(OD { x: [f64::NAN; 8] });
     }
 }
 
@@ -569,9 +580,9 @@ mod tests {
         let lu = <Octo as Precision<N>>::lu_factor(n, ld, co.clone(), false).unwrap();
         <Octo as Precision<N>>::lu_solve(&lu, &mut bo);
         <Octo as TransposeSolve<N>>::lu_solve_t(&lu, &mut to);
-        let own = ODLu::factor(n, ld, co.try_into().unwrap(), false).unwrap();
-        own.solve(&mut bo2);
-        own.solve_t(&mut to2);
+        let own = ODMixedLu::factor(n, ld, co.try_into().unwrap(), false).unwrap();
+        own.solve(&mut bo2, OD_REFINE_STEPS).unwrap();
+        own.solve_t(&mut to2, OD_REFINE_STEPS).unwrap();
         assert_eq!(bo, bo2);
         assert_eq!(to, to2);
         assert!(<Quad as Precision<N>>::lu_factor(n, ld, mat(8, 1), false).is_err());
@@ -697,6 +708,23 @@ mod tests {
         let ra = residual::<P>(n, ld, &normalized, &x, &b, false);
         assert!(rt < tol, "{} parts: residual {rt:e}", P::PARTS);
         assert!(ra > 1e-3, "{} parts: control residual {ra:e}", P::PARTS);
+    }
+
+    /// a failed `ODMixedLu` solve leaves NaN in x, not b; a solve that went through leaves x. Control: the two differ.
+    #[test]
+    fn precision_octo_failed_solve_is_nan() {
+        let b: Vec<OD> = (0..5).map(|i| OD { x: od_parts(i) }).collect();
+        let ok = OdMixed {
+            steps: 2,
+            converged: true,
+            correction: 0.0,
+            fallback: false,
+        };
+        let mut x = b.clone();
+        nan_on_err(Ok(ok), &mut x);
+        assert_eq!(x, b);
+        nan_on_err(Err("zero pivot".into()), &mut x);
+        assert!(x.iter().all(|v| v.x.iter().all(|p| p.is_nan())));
     }
 
     #[test]
