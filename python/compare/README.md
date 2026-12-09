@@ -30,7 +30,7 @@ imports `numpy.ma` before xprec.
 | `--max-seconds` | 60 | no further run once the fastest so far says it would pass this (the first always runs); skip a size extrapolated to take longer |
 | `--quick` | off | small sizes, for a smoke test |
 
-A full run takes about 7 minutes on the machine below, most of it in the solves.
+A full run takes about 8 minutes on the machine below, most of it in the solves.
 
 ## Method
 
@@ -56,6 +56,10 @@ What each row runs:
 
 | Row | Call |
 |---|---|
+| multidouble solve, 106 and 212 bits | `dd_solve`, `qd_solve`: the LU, then refinement with each residual in quad-double or octo-double, at most 10 steps (the default) |
+| multidouble LU alone | `dd_solve`, `qd_solve` with `max_steps=0`: the LU's solution, unrefined |
+| multidouble solve, 424 bits | `od_solve`: the LU, unrefined |
+| multidouble fast_div | `fast_div`: double-double division by two quotients, where `div` takes three |
 | mpmath, gmpy2, python-flint elementwise | numpy object arrays of their scalars, 10^5 elements instead of 10^6 |
 | xprec dot, matmul | `np.dot`, `np.matmul` on `ddouble` arrays |
 | numpy-quaddtype dot | `np.matmul` of two vectors; `np.dot` raises for this dtype |
@@ -73,11 +77,12 @@ What each row runs:
 
 ## Results
 
-Measured on 2026-12-05 at 1-minute load averages from 3 to 4, given below each section's tables. An earlier run at that
-load gave the same errors, the same times within 1% for multidouble, numpy, xprec and python-flint's matrix routines,
-and times up to 24% shorter for the libraries driven element by element from Python. In a run at load 4.5, Horner took
-69% to 95% longer for every library alike. So compare libraries within a section, and read a difference under 40% as a
-tie.
+Measured on 2026-12-08. The load rose to 8 during the first run's 424-bit solves, so the solve and Horner sections were
+run again at 1-minute load averages of 2.3 to 3.2; the other sections ran at 2.2 to 3.9. The loads are given below
+each section's tables. The 106-bit solves, measured at low load in both runs, agreed within 1% for multidouble, numpy,
+xprec and python-flint and within 8% for mpmath and flamp. An earlier session saw the libraries driven element by
+element from Python vary by up to 24% between runs at load 3 to 4. So compare libraries within a section, and read a
+difference under 10% between compiled routines, or under 25% for those driven from Python, as a tie.
 
 ### Environment
 
@@ -87,7 +92,7 @@ tie.
 | OS | macOS-27.0.1-arm64-arm-64bit-Mach-O |
 | Python | 3.14.7 |
 | multidouble backend | neon |
-| multidouble | 6.9.0 |
+| multidouble | main at 2e63509, after 6.9.0 |
 | numpy | 2.5.5 |
 | xprec | 1.4.7 |
 | numpy-quaddtype | 1.1.0 |
@@ -97,7 +102,7 @@ tie.
 | flamp | 1.0.1 |
 | mpmath backend | gmpy |
 | numpy longdouble | 53-bit significand, 64-bit storage |
-| Load average at start | 3.8 20.5 22.7 |
+| Load average at start | 3.9 2.8 3.1; 3.2 7.3 5.6 for the solves and Horner |
 
 One thread for every library. Each time is the minimum over at least 5 runs and 0.5 s, but no run is added once the
 fastest so far says it would take the measurement past 60 s; the first always runs.
@@ -106,57 +111,58 @@ fastest so far says it would take the measurement past 60 s; the first always ru
 
 | Library | Bits | n | add ns | mul ns | div ns | add err | mul err | div err |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 106 | 1e6 | 0.698 | 0.499 | 2.66 | 1.4e-32 | 2.8e-32 | 1.8e-32 |
-| numpy float64 | 53 | 1e6 | 0.191 | 0.191 | 0.191 | 6.7e-14 | 2.3e-16 | 2.5e-16 |
-| numpy longdouble | 53 | 1e6 | 0.236 | 0.236 | 0.242 | 6.7e-14 | 2.3e-16 | 2.5e-16 |
+| multidouble | 106 | 1e6 | 0.703 | 0.53 | 2.68 | 1.4e-32 | 2.8e-32 | 1.8e-32 |
+| multidouble fast_div | 106 | 1e6 |  |  | 0.785 |  |  | 5.3e-32 |
+| numpy float64 | 53 | 1e6 | 0.192 | 0.192 | 0.192 | 6.7e-14 | 2.3e-16 | 2.5e-16 |
+| numpy longdouble | 53 | 1e6 | 0.235 | 0.235 | 0.245 | 6.7e-14 | 2.3e-16 | 2.5e-16 |
 | xprec ddouble | 106 | 1e6 | 1.16 | 0.467 | 0.853 | 1.4e-32 | 2.9e-32 | 5.3e-32 |
-| numpy-quaddtype | 113 | 1e6 | 8.54 | 7.93 | 16.3 | 9.3e-35 | 9.5e-35 | 9.4e-35 |
-| mpmath | 106 | 1e5 | 498 | 416 | 584 | 1.2e-32 | 1.2e-32 | 1.2e-32 |
-| gmpy2 | 106 | 1e5 | 39.8 | 40.1 | 50.7 | 1.2e-32 | 1.2e-32 | 1.2e-32 |
-| python-flint arb | 106 | 1e5 | 31.5 | 19.4 | 47.3 | 2.3e-32 | 2.4e-32 | 2.4e-32 |
-| multidouble QD | 212 | 1e6 | 25.9 | 26.4 | 53.5 | 1.9e-65 | 3.2e-64 | 1.2e-63 |
-| mpmath | 212 | 1e5 | 402 | 418 | 572 | 1.5e-64 | 1.5e-64 | 1.5e-64 |
-| gmpy2 | 212 | 1e5 | 50.1 | 55.1 | 79.8 | 1.5e-64 | 1.5e-64 | 1.5e-64 |
-| python-flint arb | 212 | 1e5 | 48.1 | 31.1 | 69.5 | 2.8e-64 | 3.0e-64 | 3.0e-64 |
+| numpy-quaddtype | 113 | 1e6 | 9.22 | 7.98 | 16.5 | 9.3e-35 | 9.5e-35 | 9.4e-35 |
+| mpmath | 106 | 1e5 | 470 | 399 | 546 | 1.2e-32 | 1.2e-32 | 1.2e-32 |
+| gmpy2 | 106 | 1e5 | 46.4 | 35.2 | 53.5 | 1.2e-32 | 1.2e-32 | 1.2e-32 |
+| python-flint arb | 106 | 1e5 | 36.2 | 16.1 | 48.2 | 2.3e-32 | 2.4e-32 | 2.4e-32 |
+| multidouble QD | 212 | 1e6 | 7.54 | 10.4 | 48.8 | 1.9e-65 | 1.9e-65 | 3.1e-65 |
+| mpmath | 212 | 1e5 | 428 | 406 | 562 | 1.5e-64 | 1.5e-64 | 1.5e-64 |
+| gmpy2 | 212 | 1e5 | 52.3 | 56.2 | 85.9 | 1.5e-64 | 1.5e-64 | 1.5e-64 |
+| python-flint arb | 212 | 1e5 | 43 | 28.1 | 74.4 | 2.8e-64 | 3.0e-64 | 3.0e-64 |
 
 Time per element. Error: max |x - ref| / |ref| over the first 4096 elements. Control: multidouble div rounded to float64
 measures 1.1e-16. Control: multidouble QD div rounded to float64 measures 1.1e-16.
 
-Load average (1, 5, 15 min) before this section: 3.8 20.5 22.7; after: 3.9 19.2 22.2.
+Load average (1, 5, 15 min) before this section: 3.9 2.8 3.1; after: 3.3 2.7 3.1.
 
 ### Dot product, n = 1e6
 
 | Library | Bits | ns per element | ms | error |
 |---|--:|--:|--:|--:|
-| multidouble | 106 | 0.395 | 0.395 | 3.7e-28 |
-| numpy float64 | 53 | 0.0289 | 0.0289 | 1.5e-15 |
-| xprec ddouble | 106 | 5.66 | 5.66 | 7.9e-32 |
-| numpy-quaddtype | 113 | 14.2 | 14.2 | 7.2e-33 |
-| mpmath fdot | 106 | 253 | 253 | 3.8e-33 |
-| gmpy2 fsum of products | 106 | 62.7 | 62.7 | 3.8e-33 |
-| python-flint arb_mat | 106 | 5.65 | 5.65 | 1.2e-32 |
+| multidouble | 106 | 0.504 | 0.504 | 5.9e-32 |
+| numpy float64 | 53 | 0.029 | 0.029 | 1.5e-15 |
+| xprec ddouble | 106 | 5.72 | 5.72 | 7.9e-32 |
+| numpy-quaddtype | 113 | 14.4 | 14.4 | 7.2e-33 |
+| mpmath fdot | 106 | 236 | 236 | 3.8e-33 |
+| gmpy2 fsum of products | 106 | 61.2 | 61.2 | 3.8e-33 |
+| python-flint arb_mat | 106 | 5.68 | 5.68 | 1.2e-32 |
 
 Error: |s - ref| / |ref|. The sum's condition number sum |x_i y_i| / |sum x_i y_i| is 2500. Control: multidouble's dot
 rounded to float64 measures 2.8e-17.
 
-Load average (1, 5, 15 min) before this section: 3.9 19.2 22.2; after: 3.5 18.6 21.9.
+Load average (1, 5, 15 min) before this section: 3.3 2.7 3.1; after: 3.2 2.7 3.1.
 
 ### Matrix multiply
 
 | Library | Bits | 64 ms | 128 ms | 256 ms | 64 err | 128 err | 256 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 106 | 0.275 | 1.54 | 9.45 | 1.9e-32 | 3.7e-32 | 6.2e-32 |
-| numpy float64 | 53 | 0.00225 | 0.0102 | 0.0759 | 5.2e-16 | 7.0e-16 | 1.2e-15 |
-| xprec ddouble | 106 | 1.3 | 11.1 | 92.1 | 4.4e-32 | 7.3e-32 | 8.2e-32 |
-| numpy-quaddtype | 113 | 3.72 | 29.8 | 238 | 3.8e-34 | 6.3e-34 | 5.3e-34 |
-| mpmath matrix | 106 | 86.9 | 777 | 6,651 | 1.0e-32 | 7.0e-33 | 8.9e-33 |
-| gmpy2 object matmul | 106 | 14.2 | 127 | 1,180 | 5.4e-32 | 9.1e-32 | 1.4e-31 |
-| python-flint arb_mat | 106 | 0.528 | 3.54 | 25.4 | 1.3e-32 | 1.4e-32 | 1.8e-32 |
+| multidouble | 106 | 0.315 | 1.85 | 11.7 | 1.9e-32 | 1.9e-32 | 2.2e-32 |
+| numpy float64 | 53 | 0.00221 | 0.0101 | 0.0762 | 5.2e-16 | 7.0e-16 | 1.2e-15 |
+| xprec ddouble | 106 | 1.3 | 11.2 | 93.1 | 4.4e-32 | 7.3e-32 | 8.2e-32 |
+| numpy-quaddtype | 113 | 3.75 | 30.2 | 241 | 3.8e-34 | 6.3e-34 | 5.3e-34 |
+| mpmath matrix | 106 | 87.2 | 749 | 6,400 | 1.0e-32 | 7.0e-33 | 8.9e-33 |
+| gmpy2 object matmul | 106 | 14.4 | 128 | 1,138 | 5.4e-32 | 9.1e-32 | 1.4e-31 |
+| python-flint arb_mat | 106 | 0.534 | 3.55 | 25.2 | 1.3e-32 | 1.4e-32 | 1.8e-32 |
 
 Error: max |C - ref| / max |ref|. A time in parentheses is extrapolated from the largest measured size as n^3, not
 measured, as it would pass 60 s. Control: multidouble at n = 256 rounded to float64 measures 7.9e-17.
 
-Load average (1, 5, 15 min) before this section: 3.5 18.6 21.9; after: 3.1 16.0 20.7.
+Load average (1, 5, 15 min) before this section: 3.2 2.7 3.1; after: 2.2 2.5 3.0.
 
 ### Linear solve
 
@@ -166,13 +172,14 @@ Random normal A and b; cond(A) in the 2-norm: 465 at n = 100, 876 at n = 200, 10
 
 | Library | Bits | 100 ms | 200 ms | 500 ms | 100 err | 200 err | 500 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 106 | 0.265 | 1.92 | 26.1 | 1.2e-30 | 1.3e-30 | 4.1e-30 |
-| numpy float64 | 53 | 0.038 | 0.125 | 0.934 | 2.0e-14 | 3.4e-14 | 6.2e-14 |
-| xprec QR | 106 | 2.51 | 20.4 | 282 | 8.0e-31 | 9.4e-31 | 1.9e-30 |
-| mpmath lu_solve | 106 | 705 | 5,574 | (87,097) | 3.3e-33 | 1.4e-33 |  |
-| flamp lu_solve | 106 | 97.2 | 757 | 12,036 | 8.1e-31 | 5.0e-30 | 6.4e-30 |
-| python-flint approx | 106 | 2.62 | 16.1 | 146 | 1.2e-30 | 2.4e-30 | 1.1e-30 |
-| python-flint certified | 106 | 12.8 | 76.8 | 784 | 4.8e-32 | 6.3e-32 | 9.0e-32 |
+| multidouble | 106 | 0.387 | 2.25 | 29.6 | 1.7e-33 | 3.0e-33 | 2.3e-33 |
+| multidouble LU alone | 106 | 0.276 | 1.82 | 26.7 | 1.2e-30 | 1.3e-30 | 4.1e-30 |
+| numpy float64 | 53 | 0.0379 | 0.126 | 0.936 | 2.0e-14 | 3.4e-14 | 6.2e-14 |
+| xprec QR | 106 | 2.47 | 18.6 | 286 | 8.0e-31 | 9.4e-31 | 1.9e-30 |
+| mpmath lu_solve | 106 | 624 | 4,878 | (76,218) | 3.3e-33 | 1.4e-33 |  |
+| flamp lu_solve | 106 | 81.8 | 648 | 10,500 | 8.1e-31 | 5.0e-30 | 6.4e-30 |
+| python-flint approx | 106 | 2.43 | 16.1 | 145 | 1.2e-30 | 2.4e-30 | 1.1e-30 |
+| python-flint certified | 106 | 11.7 | 76.5 | 780 | 4.8e-32 | 6.3e-32 | 9.0e-32 |
 
 Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
@@ -180,11 +187,12 @@ Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 | Library | Bits | 100 ms | 200 ms | 500 ms | 100 err | 200 err | 500 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 212 | 3 | 14.3 | 135 | 6.3e-63 | 5.4e-63 | 1.5e-62 |
-| mpmath lu_solve | 212 | 686 | 5,592 | (87,370) | 8.2e-66 | 2.7e-65 |  |
-| flamp lu_solve | 212 | 100 | 780 | 13,180 | 1.1e-62 | 7.8e-62 | 6.6e-62 |
-| python-flint approx | 212 | 5.42 | 33.3 | 309 | 4.8e-63 | 9.7e-63 | 1.6e-62 |
-| python-flint certified | 212 | 26 | 155 | 1,617 | 5.3e-64 | 1.1e-63 | 8.5e-64 |
+| multidouble | 212 | 3.92 | 18.7 | 170 | 4.6e-66 | 5.2e-66 | 8.0e-66 |
+| multidouble LU alone | 212 | 2.63 | 13.9 | 139 | 2.9e-63 | 1.6e-63 | 1.5e-62 |
+| mpmath lu_solve | 212 | 666 | 5,198 | (81,217) | 8.2e-66 | 2.7e-65 |  |
+| flamp lu_solve | 212 | 93.6 | 726 | 11,645 | 1.1e-62 | 7.8e-62 | 6.6e-62 |
+| python-flint approx | 212 | 5.44 | 31.4 | 287 | 4.8e-63 | 9.7e-63 | 1.6e-62 |
+| python-flint certified | 212 | 25.9 | 156 | 1,497 | 5.3e-64 | 1.1e-63 | 8.5e-64 |
 
 Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
@@ -192,43 +200,54 @@ Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 | Library | Bits | 100 ms | 200 ms | 500 ms | 100 err | 200 err | 500 err |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| multidouble | 424 | 15.5 | 67.7 | 556 | 2.5e-129 | 1.9e-129 | 4.8e-129 |
-| mpmath lu_solve | 424 | 723 | 5,794 | (90,527) | 3.2e-129 | 3.1e-129 |  |
-| flamp lu_solve | 424 | 103 | 824 | 13,739 | 3.3e-126 | 6.0e-126 | 1.5e-125 |
-| python-flint approx | 424 | 8 | 49.3 | 504 | 2.5e-126 | 1.4e-126 | 2.8e-126 |
-| python-flint certified | 424 | 42.2 | 273 | 2,750 | 5.9e-128 | 8.7e-128 | 1.5e-127 |
+| multidouble | 424 | 12.5 | 59.9 | 573 | 1.4e-129 | 3.1e-129 | 4.8e-129 |
+| mpmath lu_solve | 424 | 677 | 5,300 | (82,808) | 3.2e-129 | 3.1e-129 |  |
+| flamp lu_solve | 424 | 99.9 | 763 | 12,053 | 3.3e-126 | 6.0e-126 | 1.5e-125 |
+| python-flint approx | 424 | 8.11 | 49.8 | 504 | 2.5e-126 | 1.4e-126 | 2.8e-126 |
+| python-flint certified | 424 | 41 | 262 | 2,751 | 5.9e-128 | 8.7e-128 | 1.5e-127 |
 
 Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 Error: max |x - ref| / max |ref|. A time in parentheses is extrapolated from the largest measured size as n^3, not
 measured, as it would pass 60 s.
 
-Load average (1, 5, 15 min) before this section: 3.1 16.0 20.7; after: 3.5 7.8 15.2.
+Load average (1, 5, 15 min) before this section: 3.2 7.3 5.6; after: 2.3 4.3 4.7.
 
 ### Horner, degree 15 at a = 0.7
 
 | Library | Bits | polynomials | ns per polynomial | error |
 |---|--:|--:|--:|--:|
-| multidouble dd_horner | 106 | 1e5 | 20.4 | 1.5e-32 |
-| numpy polyval | 53 | 1e5 | 5.1 | 1.8e-16 |
-| xprec ddouble | 106 | 1e5 | 22.8 | 1.7e-32 |
-| numpy-quaddtype | 113 | 1e5 | 254 | 1.5e-34 |
-| mpmath polyval | 106 | 1e4 | 17,637 | 2.0e-32 |
+| multidouble dd_horner | 106 | 1e5 | 14.5 | 1.5e-32 |
+| numpy polyval | 53 | 1e5 | 5.23 | 1.8e-16 |
+| xprec ddouble | 106 | 1e5 | 25.5 | 1.7e-32 |
+| numpy-quaddtype | 113 | 1e5 | 280 | 1.5e-34 |
+| mpmath polyval | 106 | 1e4 | 17,050 | 2.0e-32 |
 
 Each of n polynomials with its own coefficients, all at one float a. Error: max |p - ref| / max |ref| over the first
 10000. Control: multidouble rounded to float64 measures 9.6e-17.
 
-Load average (1, 5, 15 min) before this section: 3.5 7.8 15.2; after: 3.4 7.7 15.1.
+Load average (1, 5, 15 min) before this section: 2.3 4.3 4.7; after: 2.3 4.3 4.7.
 
 ### What the numbers show
 
-multidouble is the fastest double-double library here at matrix multiply and the 106-bit solve. At n = 256 its matmul
-takes 63% less time than python-flint's and 90% less than xprec's. Its solve takes 82% to 90% less time than
-python-flint's unverified one, and 89% to 91% less than xprec's QR.
+At 106 and 212 bits multidouble is the fastest extended-precision library here at every operation but two elementwise
+double-double ones. xprec multiplies in 13% less time, and divides in 68% less time than multidouble's `div` at three
+times its error. multidouble's `fast_div` matches that error in 8% less time than xprec's.
 
-It loses to xprec at elementwise division, taking 212% more time for a third of the error. In quad-double elementwise
-ops it takes 15% to 46% less time than python-flint's scalar loop, the smaller two within the noise. At 424 bits its
-solve takes 10% to 94% more time than python-flint's unverified one, while being 500 to 1000 times more accurate.
+Its solves refine by default. That costs 11% to 49% more time than the LU alone and brings the error to that of mpmath's
+`lu_solve`, the most accurate of the rest: within a factor of 2 at 106 bits and below it at 212. At 106 bits they take
+80% to 86% less time than python-flint's unverified solve with 480 to 800 times less error, and 96% to 97% less than its
+certified one with 21 to 39 times less. At 212 bits, refined in octo-double, they take 28% to 41% less time than the
+unverified solve with 1000 to 2000 times less error.
 
-Its dot product takes 93% less time than python-flint's but is bounded by sum |x_i y_i| rather than by the sum, so at
-condition number 2500 its error is 3.7e-28 where the other extended-precision libraries stay below 1e-31.
+The 424-bit solve does not refine. It takes 14% to 54% more time than python-flint's unverified one, the gap shrinking
+as n grows, with 450 to 1800 times less error. Against the certified solve it takes 70% to 79% less time with 28 to 42
+times less error.
+
+At n = 256 its matrix multiply takes 54% less time than python-flint's and 87% less than xprec's, with an error of
+2.2e-32 against their 1.8e-32 and 8.2e-32. Its dot product takes 91% less time than either. Its error, 5.9e-32 at
+condition number 2500, lies between theirs, as it is bounded by sum |x_i y_i| rather than by the sum. Horner takes 43%
+less time than xprec's at the same error.
+
+Quad-double elementwise add, multiply and divide take 82%, 63% and 34% less time than python-flint's scalar loop, with
+10 to 16 times less error.
