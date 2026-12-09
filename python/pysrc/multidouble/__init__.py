@@ -87,7 +87,8 @@ def _masked(v):
 
 def _f64(v, name):
     """v as a C-contiguous float64 array for the Rust functions: v itself if it is one (no copy), else a converted
-    copy (np.ascontiguousarray). Any array or sequence of real numbers converts (float, integer, unsigned and bool
+    copy (np.ascontiguousarray, copied again if its memory is not aligned for float64, as in a view at an odd byte
+    offset of a buffer). Any array or sequence of real numbers converts (float, integer, unsigned and bool
     dtypes, and objects that float() converts). Complex, string and other dtypes, None and masked values raise
     TypeError naming the argument, where numpy's conversion would drop an imaginary part or a mask, parse a string or
     give nan."""
@@ -105,7 +106,9 @@ def _f64(v, name):
             raise TypeError(f"{name} must be real numbers ({e})") from e
     elif a.dtype.kind not in "biuf":
         raise TypeError(f"{name} must be real numbers, not {a.dtype}")
-    return np.ascontiguousarray(a, dtype=np.float64)
+    a = np.ascontiguousarray(a, dtype=np.float64)
+    # np.ascontiguousarray keeps a misaligned array, which the Rust functions refuse
+    return a if a.flags.aligned else a.copy()
 
 
 def dd_op(op, ah, al, bh, bl):
