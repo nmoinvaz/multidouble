@@ -109,6 +109,7 @@ differences at their best step lose about a third of the digits:
 | `linalg::DDLu` | dense LU with partial pivoting in double-double, blocked in `f64`: solves, transpose solves, solves refined to quad-double, Gram matrices, and the sign and ln\|det\| |
 | `linalg::clu_logdet`, `linalg::clu_pivots` | ln\|det\|, arg det and the pivots of a complex double-double matrix |
 | `linalg::QDLu`, `linalg::ODLu` | dense LU in quad-double and octo-double on 8-row lanes, for systems too ill-conditioned for the precision below (an `ODLu` solve errs by about cond(A) 2⁻⁴¹⁸); `QDLu` is blocked from n = 32 and `ODLu` from n = 24, with their trailing products formed exactly in `f64` by Ozaki scheme II; `QDLu` also refines a solve in octo-double (`solve_refined`, to x rounded to quad-double while cond(A) 2⁻²⁰⁹ is well below one) and gives the sign and ln\|det\| |
+| `linalg::ODMixedLu` | octo-double solves by a quad-double LU of A rounded to quad-double, refined in octo-double on `ODotAcc` residuals: a third of `ODLu`'s time for a well-conditioned system and a smaller error at every condition it handles, falling back to `ODLu` where the corrections it observes cannot reach its accuracy (on the tests' systems, from cond(A) of about 10⁶⁰) |
 | `linalg::lu_rect_f64`, `linalg::StaircaseLu` | the `f64` LU of a block of columns, and of a staircase system with one global parameter, as multiple shooting gives |
 | `dense::inv`, `dense::solve`, `dense::lstsq`, `dense::eigh` | the inverse, the solution of A x = b, least squares with (AᵀA)⁻¹ by Householder QR, and the eigensystem of a symmetric matrix by cyclic Jacobi, in double-double corrected by quad-double residuals, serial in one order, so the same bits on every machine |
 
@@ -386,6 +387,7 @@ so octo-double values above about 2⁻⁶⁰⁰; near underflow the tests allow 
 | Type | Accuracy |
 |---|---|
 | `ODLu` | about 10⁻¹³³ cond(A) for condition numbers up to 10³⁰, 2⁻²²⁰ times the quad-double LU's error |
+| `ODMixedLu` | within 2⁻⁴²⁴ of A⁻¹b for well-conditioned systems (about 10⁻¹³¹ seen), and 10⁸ to 10¹² times below `ODLu`'s error from cond(A) = 10¹⁰ to 10⁵⁸ |
 | `OJet` | coefficients within 10⁻¹²³ of the sum of their terms' magnitudes, where the quad-double jet errs by 2×10⁻⁶⁴; its order-by-order solve reaches planted solutions within 10⁻¹²⁰ in four refinement steps |
 | `Ou` | derivatives within 10⁻¹²³, and its value is `OV`'s bit for bit |
 
