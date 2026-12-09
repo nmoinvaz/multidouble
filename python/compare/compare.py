@@ -486,6 +486,20 @@ def xprec_qr_solve(a, b):
     return x
 
 
+def nearest_parts(refs, parts):
+    """the references rounded to parts float64 parts, each the float nearest the rest: the floor of a result in that
+    many parts"""
+    fctx.prec = REF_PREC
+    out = [[] for _ in range(parts)]
+    for r in refs:
+        rest = r
+        for q in range(parts):
+            v = float(rest.mid())
+            out[q].append(v)
+            rest = rest - arb(v)
+    return tuple(np.array(p) for p in out)
+
+
 def solve():
     sizes = (20, 40) if ARGS.quick else (100, 200, 500)
     # each with its LU alone: the LU it refines (max_steps=0), or at 424 bits the octo-double LU, od_solve
@@ -497,6 +511,7 @@ def solve():
     for bits, nparts, md_solve, md_lu in blocks:
         scale = Scaled(3)
         res, notes, md_last = {}, [], None
+        floors, off, lu_off, mp_bits, mp_round = {}, {}, {}, {}, {}
         for n in sizes:
             rng = np.random.default_rng(SEED + 3 + n)
             a = expansion(rng, rng.standard_normal((n, n)), 8)[:nparts]
@@ -506,6 +521,8 @@ def solve():
             fctx.prec = REF_PREC
             ref = arb_mat(n, n, ra).solve(arb_mat(n, 1, rb)).entries()
             check_ref(ref, f"solve at n = {n}")
+            near = nearest_parts(ref, nparts)
+            floors[n] = max_rel(arbs(near), ref, True)
             libs = [("multidouble", bits, (a, b), md_solve)]
             if md_lu:
                 libs.append(("multidouble LU alone", bits, (a, b), md_lu))
@@ -537,9 +554,34 @@ def solve():
                     row[n] = ("failed", type(e).__name__)
                     continue
                 scale.record(name, n, t)
-                row[n] = (fmt_ms(t), fmt_err(max_rel(arbs(out), ref, True)))
+                vals = arbs(out)
+                row[n] = (fmt_ms(t), fmt_err(max_rel(vals, ref, True)))
+                if name.startswith("multidouble"):
+                    # the entries that are not the rounding, with their relative errors
+                    miss = [float(abs(vals[i] - ref[i]) / abs(ref[i])) for i in range(n)
+                            if any(out[q][i] != near[q][i] for q in range(nparts))]
+                    (off if name == "multidouble" else lu_off)[n] = miss
                 if name == "multidouble":
                     md_last = (n, out[:1], ref)
+                if name == "mpmath lu_solve":
+                    # mpmath keeps the guard bits of its working precision; unary plus rounds to mp.prec
+                    mp_bits[n] = max(out[i]._mpf_[3] for i in range(n))
+                    mp_round[n] = max_rel([arb_of(+out[i]) for i in range(n)], ref, True)
+        n = max(lu_off)
+        if not lu_off[n]:
+            raise SystemExit(f"control failed: the LU alone at {bits} bits, n = {n}, is the floor's rounding")
+        missed = {n: v for n, v in off.items() if v}
+        where = "every entry" if not missed else (
+            "every entry but " + ", ".join(f"{len(v)} of {n} at n = {n}" for n, v in missed.items())
+            + f", whose relative error is at most {fmt_err(max(max(v) for v in missed.values()))}")
+        notes.append(f"Floor: A^-1 b rounded to {nparts} parts, each the float nearest the rest, errs "
+                     + ", ".join(f"{fmt_err(floors[n])} at n = {n}" for n in sizes)
+                     + f"; multidouble's x is that rounding in {where}, and the LU alone in "
+                     f"{n - len(lu_off[n])} of {n} at n = {n}.")
+        if mp_bits:
+            notes.append(f"mpmath's lu_solve keeps its guard bits: its x carries up to {max(mp_bits.values())} "
+                         f"significand bits at {bits}. Rounded to {bits} bits it errs "
+                         + ", ".join(f"{fmt_err(v)} at n = {n}" for n, v in mp_round.items()) + ".")
         n, out, ref = md_last
         notes.append(control(max_rel(arbs(out), ref, True), f"multidouble at n = {n} rounded to float64"))
         rows = [(name, r["bits"], *(r[n][0] for n in sizes), *(r[n][1] for n in sizes)) for name, r in res.items()]
