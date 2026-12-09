@@ -3937,7 +3937,10 @@ pub const OD_REFINE_STEPS: usize = 10;
 /// step costs about n^2 octo-double products, so that a well-conditioned solve (two steps) takes about a third of
 /// `ODLu`'s time. Its x is more accurate than `ODLu`'s: the residual on `ODotAcc` errs far less than `ODLu`'s factors,
 /// each update of which rounds to octo-double. Where the refinement falls back, the solve costs about a third more
-/// than `ODLu`'s.
+/// than `ODLu`'s. `solve_t` solves A^T x = b the same way, and `solve_many` several right-hand sides. A column of
+/// A x = b costs about 1.8 of `ODLu`'s solves, so that past about 15 right-hand sides (at n = 100 and 200, measured)
+/// `ODLu` takes less time, while this x stays the more accurate; a column of A^T x = b costs about what the scalar
+/// `ODLu::solve_t` does.
 pub struct ODMixedLu {
     /// the order
     pub n: usize,
@@ -3946,6 +3949,8 @@ pub struct ODMixedLu {
     /// A's parts, part q of entry (i, j) at a[q][j * ld + i]: the residuals read them, and `ODLu` factors them on a
     /// fall back
     a: [Vec<f64>; 8],
+    /// A^T's parts as `a` holds A's, for `solve_t`'s residuals: transposed on first use
+    at: std::sync::OnceLock<[Vec<f64>; 8]>,
     /// the quad-double LU, None where it had a zero pivot
     qd: Option<QDLu>,
     /// `ODLu`, factored on the first fall back
@@ -3977,6 +3982,7 @@ impl ODMixedLu {
             n,
             ld,
             a: c,
+            at: std::sync::OnceLock::new(),
             qd: QDLu::factor(n, ld, q, par).ok(),
             od: std::sync::OnceLock::new(),
             par,
@@ -3993,6 +3999,22 @@ impl ODMixedLu {
             .get_or_init(|| ODLu::factor(self.n, self.ld, self.a.clone(), self.par))
             .as_ref()
             .map_err(|e| e.clone())
+    }
+
+    /// A^T's parts, column-major with leading dimension ld and the padding rows zero, transposed on first use
+    fn at(&self) -> &[Vec<f64>; 8] {
+        self.at.get_or_init(|| {
+            let (n, ld) = (self.n, self.ld);
+            std::array::from_fn(|q| {
+                let mut t = vec![0.0; ld * n];
+                for j in 0..n {
+                    for i in 0..n {
+                        t[j * ld + i] = self.a[q][i * ld + j];
+                    }
+                }
+                t
+            })
+        })
     }
 
     /// Solve A x = b in place (b: n values): x from the quad-double LU, then refined. Each step forms r = b - A x in
@@ -4015,13 +4037,80 @@ impl ODMixedLu {
 
     /// `solve` with a control (`OdMixedControl`; None is `solve`), on the same path
     pub fn solve_control(&self, b: &mut [OD], max_steps: usize, ctl: OdMixedControl) -> Result<OdMixed, String> {
+        self.solve_dir(b, max_steps, ctl, false)
+    }
+
+    /// Solve A^T x = b in place as `solve` solves A x = b: x from the quad-double LU's `QDLu::solve_t`, each step's
+    /// residual b - A^T x formed as `solve`'s from A^T's entries (A transposed once, on the first call), and
+    /// `ODLu::solve_t` on a fall back. The same stopping rule, fall backs and report as `solve`.
+    pub fn solve_t(&self, b: &mut [OD], max_steps: usize) -> Result<OdMixed, String> {
+        self.solve_dir(b, max_steps, OdMixedControl::None, true)
+    }
+
+    /// `solve_t` with a control (`OdMixedControl`; None is `solve_t`), on the same path
+    pub fn solve_t_control(&self, b: &mut [OD], max_steps: usize, ctl: OdMixedControl) -> Result<OdMixed, String> {
+        self.solve_dir(b, max_steps, ctl, true)
+    }
+
+    /// Solve several right-hand sides in place (A^T x = b where transpose), each column as `solve` (`solve_t`) solves
+    /// it, except that once a column falls back to `ODLu` the columns after it take `ODLu`'s solve at once: a fall
+    /// back comes from how fast the corrections contract, which A's condition sets and not b, so their steps would
+    /// fail as well (each column's about 7% to 10% of `ODLu`'s factorization at n = 100 to 200, measured). Returns
+    /// each column's report; a column solved at once reports no steps and a fall back.
+    pub fn solve_many<'c>(
+        &self,
+        cols: impl IntoIterator<Item = &'c mut [OD]>,
+        max_steps: usize,
+        transpose: bool,
+    ) -> Result<Vec<OdMixed>, String> {
+        self.solve_many_control(cols, max_steps, OdMixedControl::None, transpose)
+    }
+
+    /// `solve_many` with a control (`OdMixedControl`; None is `solve_many`), on the same path
+    pub fn solve_many_control<'c>(
+        &self,
+        cols: impl IntoIterator<Item = &'c mut [OD]>,
+        max_steps: usize,
+        ctl: OdMixedControl,
+        transpose: bool,
+    ) -> Result<Vec<OdMixed>, String> {
+        let mut reps = Vec::new();
+        let mut od = false;
+        for b in cols {
+            let r = if od {
+                let lu = self.od()?;
+                if transpose {
+                    lu.solve_t(b);
+                } else {
+                    lu.solve(b);
+                }
+                OdMixed {
+                    steps: 0,
+                    converged: false,
+                    correction: 0.0,
+                    fallback: true,
+                }
+            } else {
+                self.solve_dir(b, max_steps, ctl, transpose)?
+            };
+            od = r.fallback;
+            reps.push(r);
+        }
+        Ok(reps)
+    }
+
+    /// `solve_control` (A x = b) or `solve_t_control` (A^T x = b, where t)
+    fn solve_dir(&self, b: &mut [OD], max_steps: usize, ctl: OdMixedControl, t: bool) -> Result<OdMixed, String> {
         let r = match &self.qd {
             Some(qd) => simd::dispatch(SolveMixedOd {
-                lu: self,
                 qd,
+                a: if t { self.at() } else { &self.a },
+                ld: self.ld,
+                n: self.n,
                 b: &mut *b,
                 max_steps,
                 ctl,
+                t,
             }),
             None => OdMixed {
                 steps: 0,
@@ -4031,30 +4120,56 @@ impl ODMixedLu {
             },
         };
         if r.fallback {
-            self.od()?.solve(b);
+            let lu = self.od()?;
+            if t {
+                lu.solve_t(b);
+            } else {
+                lu.solve(b);
+            }
         }
         Ok(r)
     }
+}
 
-    /// `solve`'s refinement on the backend S: b keeps its values on a fall back
-    fn refine_on<S: Simd>(&self, qd: &QDLu, b: &mut [OD], max_steps: usize, ctl: OdMixedControl) -> OdMixed {
+impl SolveMixedOd<'_> {
+    /// `solve`'s refinement on the backend S (`solve_t`'s, with A^T's parts in a, where t): b keeps its values on a
+    /// fall back
+    #[inline(always)]
+    fn refine_on<S: Simd>(self) -> OdMixed {
+        let SolveMixedOd {
+            qd,
+            a,
+            ld,
+            n,
+            b,
+            max_steps,
+            ctl,
+            t,
+        } = self;
         S::vectorize(
             #[inline(always)]
             move || {
-                let n = self.n;
                 assert!(b.len() >= n);
+                // the quad-double LU's solve of A d = r, or of A^T d = r where t
+                let qsolve = |d: &mut [QD]| {
+                    if t {
+                        qd.solve_t(d);
+                    } else {
+                        qd.solve_on::<S>(d);
+                    }
+                };
                 let rhs = b[..n].to_vec();
                 let mut d: Vec<QD> = rhs.iter().map(|v| v.to_qd()).collect();
-                qd.solve_on::<S>(&mut d);
+                qsolve(&mut d);
                 let mut x: Vec<OD> = d.iter().map(|&v| OD::from_qd(v)).collect();
                 let (mut steps, mut converged, mut correction, mut fallback) = (0, n == 0, 0.0, false);
                 let (mut prev, mut first) = (f64::INFINITY, 0.0);
                 while !converged && steps < max_steps {
                     match ctl {
-                        OdMixedControl::ResidQd => resid_mixed_qd::<S>(self.ld, &self.a, &rhs, &x, &mut d),
-                        _ => resid_mixed::<S>(self.ld, &self.a, &rhs, &x, &mut d),
+                        OdMixedControl::ResidQd => resid_mixed_qd::<S>(ld, a, &rhs, &x, &mut d),
+                        _ => resid_mixed::<S>(ld, a, &rhs, &x, &mut d),
                     }
-                    qd.solve_on::<S>(&mut d);
+                    qsolve(&mut d);
                     let max_abs = |v: &mut dyn Iterator<Item = f64>| v.fold(0.0f64, |m, t| m.max(t.abs()));
                     let fin = d.iter().all(|v| v.x.iter().all(|p| p.is_finite()));
                     let dm = max_abs(&mut d.iter().map(|v| v.x[0]));
@@ -4155,11 +4270,16 @@ fn resid_mixed_qd<S: Simd>(ld: usize, a: &[Vec<f64>; 8], b: &[OD], x: &[OD], out
 }
 
 struct SolveMixedOd<'a> {
-    lu: &'a ODMixedLu,
     qd: &'a QDLu,
+    /// A's parts, or A^T's where t
+    a: &'a [Vec<f64>; 8],
+    ld: usize,
+    n: usize,
     b: &'a mut [OD],
     max_steps: usize,
     ctl: OdMixedControl,
+    /// solve A^T x = b
+    t: bool,
 }
 
 impl Kernel for SolveMixedOd<'_> {
@@ -4167,7 +4287,7 @@ impl Kernel for SolveMixedOd<'_> {
     /// ODMixedLu's refinement on the backend S
     #[inline(always)]
     fn run<S: Simd>(self) -> OdMixed {
-        self.lu.refine_on::<S>(self.qd, self.b, self.max_steps, self.ctl)
+        self.refine_on::<S>()
     }
 }
 

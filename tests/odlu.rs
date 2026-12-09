@@ -474,15 +474,17 @@ fn od_lu_pinned_bits() {
     assert_ne!(parts_hash(&z), hx);
 }
 
-/// x* = A^-1 b as y + delta: y ODLu's solve and delta ODLu's solve of the exact residual b - A y rounded to eight
-/// parts, which leaves x* within about cond(A)^2 2^-836 relative (far below the errors measured against it)
-fn solution(n: usize, ld: usize, c: &[Vec<f64>; 8], b: &[OD]) -> (Vec<OD>, Vec<OD>) {
+/// x* = A^-1 b (A^-T b where t) as y + delta: y ODLu's solve and delta ODLu's solve of the exact residual b - A y
+/// rounded to eight parts, which leaves x* within about cond(A)^2 2^-836 relative (far below the errors measured
+/// against it)
+fn solution(n: usize, ld: usize, c: &[Vec<f64>; 8], b: &[OD], t: bool) -> (Vec<OD>, Vec<OD>) {
     let lu = ODLu::factor(n, ld, c.clone(), false).expect("factor");
+    let solve = |v: &mut [OD]| if t { lu.solve_t(v) } else { lu.solve(v) };
     let mut y = b.to_vec();
-    lu.solve(&mut y);
-    let ay = apply_exact(n, ld, c, &y, false).0;
+    solve(&mut y);
+    let ay = apply_exact(n, ld, c, &y, t).0;
     let mut delta: Vec<OD> = (0..n).map(|i| greedy8(&b[i].exact().sub(&ay[i]))).collect();
-    lu.solve(&mut delta);
+    solve(&mut delta);
     (y, delta)
 }
 
@@ -496,17 +498,22 @@ fn err_against(z: &[OD], (y, delta): &(Vec<OD>, Vec<OD>)) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// ODMixedLu's solve of A x = b with a control, and its report
-fn mixed_solve(n: usize, ld: usize, c: &[Vec<f64>; 8], b: &[OD], ctl: OdMixedControl) -> (Vec<OD>, OdMixed) {
+/// ODMixedLu's solve of A x = b (A^T x = b where t) with a control, and its report
+fn mixed_solve(n: usize, ld: usize, c: &[Vec<f64>; 8], b: &[OD], ctl: OdMixedControl, t: bool) -> (Vec<OD>, OdMixed) {
     let lu = ODMixedLu::factor(n, ld, c.clone(), false).expect("factor");
     let mut x = b.to_vec();
-    let r = lu.solve_control(&mut x, OD_REFINE_STEPS, ctl).expect("solve");
+    let r = if t {
+        lu.solve_t_control(&mut x, OD_REFINE_STEPS, ctl)
+    } else {
+        lu.solve_control(&mut x, OD_REFINE_STEPS, ctl)
+    }
+    .expect("solve");
     (x, r)
 }
 
-/// The pinned system (`od_lu_pinned_bits`) solved by ODMixedLu, refined without a fall back. The Python tests check
-/// `od_solve_mixed` against the same hash. Control: the last bit of one entry's second part flipped in b changes the
-/// hash.
+/// The pinned system (`od_lu_pinned_bits`) solved by ODMixedLu, A x = b and A^T x = b, refined without a fall back.
+/// The Python tests check `od_solve_mixed` and `ODMixedLu` against the same hashes. Control: the last bit of one
+/// entry's second part flipped in b changes each hash.
 #[test]
 fn od_mixed_pinned_bits() {
     let n = 37;
@@ -536,6 +543,18 @@ fn od_mixed_pinned_bits() {
     z[5].x[1] = f64::from_bits(z[5].x[1].to_bits() ^ 1);
     lu.solve(&mut z, OD_REFINE_STEPS).unwrap();
     assert_ne!(parts_hash(&z), h);
+    // A^T x = b, and its control
+    let mut y = b.clone();
+    let rep = lu.solve_t(&mut y, OD_REFINE_STEPS).unwrap();
+    let (e, ht) = (backward_err(n, ld, &c, &y, &b, true), parts_hash(&y));
+    println!("transposed: {rep:?}, backward error {e:.1e}, hash {ht:#018x}");
+    assert!(rep.converged && !rep.fallback, "{rep:?}");
+    assert!(e < n as f64 * OD::EPS, "{e:e}");
+    assert_eq!(ht, 0x2712_cbfc_01d7_c169);
+    let mut z = b.clone();
+    z[5].x[1] = f64::from_bits(z[5].x[1].to_bits() ^ 1);
+    lu.solve_t(&mut z, OD_REFINE_STEPS).unwrap();
+    assert_ne!(parts_hash(&z), ht);
 }
 
 /// ODMixedLu on random well-conditioned systems of order 24, 48 and 100 (the quad-double LU's getf2 order and its
@@ -550,10 +569,10 @@ fn od_mixed_solves_below_od_lu() {
     for n in [24, 48, 100] {
         let (ld, c) = matrix_od(n, &mut r);
         let b: Vec<OD> = (0..n).map(|_| rand_od(&mut r)).collect();
-        let sol = solution(n, ld, &c, &b);
-        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None);
+        let sol = solution(n, ld, &c, &b, false);
+        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None, false);
         let (e, eo) = (err_against(&x, &sol), err_against(&sol.0, &sol));
-        let (z, _) = mixed_solve(n, ld, &c, &b, OdMixedControl::ResidQd);
+        let (z, _) = mixed_solve(n, ld, &c, &b, OdMixedControl::ResidQd, false);
         let ez = err_against(&z, &sol);
         println!(
             "n = {n}: steps {}, converged {}, error {e:.1e}; ODLu {eo:.1e}; control ResidQd {ez:.1e}",
@@ -593,8 +612,8 @@ fn od_mixed_follows_the_condition() {
     for p in [10.0, 20.0, 30.0, 40.0, 50.0, 58.0] {
         let (ld, c) = conditioned(&mut r, n, p);
         let b: Vec<OD> = (0..n).map(|_| rand_od(&mut r)).collect();
-        let sol = solution(n, ld, &c, &b);
-        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None);
+        let sol = solution(n, ld, &c, &b, false);
+        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None, false);
         let (e, eo) = (err_against(&x, &sol), err_against(&sol.0, &sol));
         println!(
             "cond 1e{p}: steps {}, converged {}, correction {:.1e}, error {e:.1e}; ODLu {eo:.1e}",
@@ -618,9 +637,9 @@ fn od_mixed_falls_back_to_od_lu() {
     for p in [65.0, 70.0] {
         let (ld, c) = conditioned(&mut r, n, p);
         let b: Vec<OD> = (0..n).map(|_| rand_od(&mut r)).collect();
-        let sol = solution(n, ld, &c, &b);
-        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None);
-        let (z, rz) = mixed_solve(n, ld, &c, &b, OdMixedControl::NoFallback);
+        let sol = solution(n, ld, &c, &b, false);
+        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None, false);
+        let (z, rz) = mixed_solve(n, ld, &c, &b, OdMixedControl::NoFallback, false);
         let (ez, eo) = (err_against(&z, &sol), err_against(&sol.0, &sol));
         println!("cond 1e{p}: {rep:?}; control NoFallback: {rz:?}, error {ez:.1e}; ODLu {eo:.1e}");
         assert!(rep.fallback, "cond 1e{p}: {rep:?}");
@@ -650,10 +669,123 @@ fn od_mixed_falls_back_to_od_lu() {
         "A is not singular in quad-double"
     );
     let b = [OD::from_f64(1.0), OD::from_f64(2.0)];
-    let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None);
+    let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None, false);
     let mut y = b.to_vec();
     ODLu::factor(n, ld, c.clone(), false).unwrap().solve(&mut y);
     assert!(rep.fallback && x.iter().zip(&y).all(|(a, w)| a.x == w.x), "{rep:?}");
+}
+
+/// ODMixedLu::solve_t on the systems of `od_mixed_solves_below_od_lu`, A^T x = b. Stated before the run: the bounds of
+/// A x = b, converged within three steps to within 2^-424 of A^-T b relative to its largest entry and within
+/// ODLu::solve_t's error. Control: residuals in quad-double leave x above the bound.
+#[test]
+fn od_mixed_transpose_solves_below_od_lu() {
+    let mut r = Rng(71);
+    let mut control_misses = 0;
+    for n in [24, 48, 100] {
+        let (ld, c) = matrix_od(n, &mut r);
+        let b: Vec<OD> = (0..n).map(|_| rand_od(&mut r)).collect();
+        let sol = solution(n, ld, &c, &b, true);
+        let (x, rep) = mixed_solve(n, ld, &c, &b, OdMixedControl::None, true);
+        let (e, eo) = (err_against(&x, &sol), err_against(&sol.0, &sol));
+        let (z, _) = mixed_solve(n, ld, &c, &b, OdMixedControl::ResidQd, true);
+        let ez = err_against(&z, &sol);
+        println!(
+            "n = {n}: steps {}, converged {}, error {e:.1e}; ODLu {eo:.1e}; control ResidQd {ez:.1e}",
+            rep.steps, rep.converged
+        );
+        assert!(rep.converged && !rep.fallback && rep.steps <= 3, "n = {n}: {rep:?}");
+        assert!(e <= 2f64.powi(-424), "n = {n}: {e:e}");
+        assert!(e <= eo, "n = {n}: {e:e} against ODLu's {eo:e}");
+        control_misses += (ez > 2f64.powi(-424)) as usize;
+    }
+    assert_eq!(control_misses, 3, "control: the quad-double residual passed");
+}
+
+/// ODMixedLu::solve_many on three columns, both directions. At cond(A) = 1e65 and 1e70 (as
+/// `od_mixed_falls_back_to_od_lu`) the first column refines and falls back, and the two after it take ODLu's solve at
+/// once: no steps, and every column has the bits of ODLu's solve (solve_t's where transposed). Controls: solved one at
+/// a time the later columns take steps before they fall back, and without the fall back the first column is not ODLu's
+/// bits. On a well-conditioned A no column falls back and each is its own solve, bit for bit.
+#[test]
+fn od_mixed_many_skips_steps_after_a_fall_back() {
+    let mut r = Rng(83);
+    let n = 40;
+    let cols = |r: &mut Rng| -> Vec<Vec<OD>> { (0..3).map(|_| (0..n).map(|_| rand_od(r)).collect()).collect() };
+    let many = |lu: &ODMixedLu, b: &[Vec<OD>], ctl: OdMixedControl, t: bool| {
+        let mut x = b.to_vec();
+        let reps = lu
+            .solve_many_control(x.iter_mut().map(|v| v.as_mut_slice()), OD_REFINE_STEPS, ctl, t)
+            .unwrap();
+        (x, reps)
+    };
+    let one = |lu: &ODMixedLu, b: &[OD], t: bool| {
+        let mut x = b.to_vec();
+        let rep = if t {
+            lu.solve_t(&mut x, OD_REFINE_STEPS)
+        } else {
+            lu.solve(&mut x, OD_REFINE_STEPS)
+        }
+        .unwrap();
+        (x, rep)
+    };
+    for p in [65.0, 70.0] {
+        let (ld, c) = conditioned(&mut r, n, p);
+        let b = cols(&mut r);
+        let lu = ODMixedLu::factor(n, ld, c.clone(), false).unwrap();
+        let od = ODLu::factor(n, ld, c.clone(), false).unwrap();
+        for t in [false, true] {
+            let (x, reps) = many(&lu, &b, OdMixedControl::None, t);
+            let singles: Vec<OdMixed> = b.iter().map(|v| one(&lu, v, t).1).collect();
+            println!("cond 1e{p}, transposed {t}: {reps:?}; one at a time: {singles:?}");
+            assert!(
+                reps[0].fallback && reps[0].steps >= 1,
+                "cond 1e{p}, t {t}: {:?}",
+                reps[0]
+            );
+            assert!(
+                reps[1..].iter().all(|r| r.fallback && r.steps == 0),
+                "cond 1e{p}, t {t}: {reps:?}"
+            );
+            let od_bits = |v: &[OD]| {
+                let mut y = v.to_vec();
+                if t {
+                    od.solve_t(&mut y);
+                } else {
+                    od.solve(&mut y);
+                }
+                y
+            };
+            for (xj, bj) in x.iter().zip(&b) {
+                assert!(
+                    xj.iter().zip(&od_bits(bj)).all(|(a, w)| a.x == w.x),
+                    "cond 1e{p}, t {t}: not ODLu's bits"
+                );
+            }
+            assert!(
+                singles[1..].iter().all(|r| r.fallback && r.steps >= 1),
+                "control at cond 1e{p}, t {t}: one at a time took no steps"
+            );
+            let (z, _) = many(&lu, &b, OdMixedControl::NoFallback, t);
+            assert!(
+                z[0].iter().zip(&od_bits(&b[0])).any(|(a, w)| a.x != w.x),
+                "control at cond 1e{p}, t {t}: without the fall back the first column is ODLu's bits"
+            );
+        }
+    }
+    let (ld, c) = matrix_od(n, &mut r);
+    let b = cols(&mut r);
+    let lu = ODMixedLu::factor(n, ld, c, false).unwrap();
+    for t in [false, true] {
+        let (x, reps) = many(&lu, &b, OdMixedControl::None, t);
+        assert!(reps.iter().all(|r| r.converged && !r.fallback), "t {t}: {reps:?}");
+        for (xj, bj) in x.iter().zip(&b) {
+            assert!(
+                xj.iter().zip(&one(&lu, bj, t).0).all(|(a, w)| a.x == w.x),
+                "t {t}: not each column's own solve"
+            );
+        }
+    }
 }
 
 /// cargo test --release --test odlu bench_od_lu -- --ignored --nocapture: seconds per factorization of a random

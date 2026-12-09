@@ -15,6 +15,7 @@
     "linalg.logdet": "d0db686fb6ddb3f9e699b8b26dcd4f2400c25e12e755f16e522f76c84d7ca081",
     "linalg.od_lu": "b11d183cfcbcd16cc2cd96d3301e683c04f7ab6e7cb14cafe719e789f25386bf",
     "linalg.od_mixed_solve": "91ac185fef9e2dc6331cfaa1af3394974f013bc23907ca449c7118d3f35ae021",
+    "linalg.od_mixed_solve_t": "0e7cb97871906d38563f94fd6b70314bf49d3e3d56d2ebcda292f1b39775870d",
     "linalg.qd_lu": "9bda960f0038f40fb0dd84b7d2c6525414c8ed790f09c35e53f2c66edc69411a",
     "linalg.qd_solve_refined": "22fb6ceef44591679f21f26008aa99b9015d49b243faf9652083cc87adaa87fc",
     "od.arith": "a3b760f3ca2748f59b3665d2b4b37dd6db934a4b3c1ab8ca2465c4870389eb3d",

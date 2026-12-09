@@ -261,11 +261,12 @@ fn qd_refined_item(out: &mut BTreeMap<String, Vec<u64>>) {
     out.insert("linalg.qd_solve_refined".into(), w.0);
 }
 
-/// `ODMixedLu::solve` of a random system and Hilbert ones (cond about 1e24, refined, and 1e66, past the refinement's
-/// reach, solved by `ODLu`), through `simd::dispatch`'s backend
+/// `ODMixedLu::solve` and `solve_t` of a random system and Hilbert ones (cond about 1e24, refined, and 1e66, past the
+/// refinement's reach, solved by `ODLu`), through `simd::dispatch`'s backend
 fn od_mixed_item(out: &mut BTreeMap<String, Vec<u64>>) {
     let mut r = Rng(7);
     let mut w = Words::default();
+    let mut wt = Words::default();
     for (n, hilbert) in [(21, false), (16, true), (44, true)] {
         let ld = ld_for(n);
         let mut c: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0; ld * n]);
@@ -283,6 +284,8 @@ fn od_mixed_item(out: &mut BTreeMap<String, Vec<u64>>) {
         }
         let lu = ODMixedLu::factor(n, ld, c, false).unwrap();
         let mut x: Vec<OD> = (0..n).map(|_| r.od()).collect();
+        // A^T x = b with the same b
+        let mut y = x.clone();
         let rf = lu.solve(&mut x, OD_REFINE_STEPS).unwrap();
         x.iter().for_each(|&v| w.od(v));
         w.0.extend([
@@ -291,8 +294,17 @@ fn od_mixed_item(out: &mut BTreeMap<String, Vec<u64>>) {
             rf.fallback as u64,
             rf.correction.to_bits(),
         ]);
+        let rt = lu.solve_t(&mut y, OD_REFINE_STEPS).unwrap();
+        y.iter().for_each(|&v| wt.od(v));
+        wt.0.extend([
+            rt.steps as u64,
+            rt.converged as u64,
+            rt.fallback as u64,
+            rt.correction.to_bits(),
+        ]);
     }
     out.insert("linalg.od_mixed_solve".into(), w.0);
+    out.insert("linalg.od_mixed_solve_t".into(), wt.0);
 }
 
 /// the LU solves (A x = b and A^T x = b), the determinant's sign and the pivot range of random matrices, below and above
