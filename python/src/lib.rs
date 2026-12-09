@@ -12,8 +12,8 @@ use multidouble::simd::{self, Kernel, Simd};
 use multidouble::v8::V8;
 use numpy::ndarray::{ArrayD, Dimension};
 use numpy::{
-    IntoPyArray, IxDyn, PyArray1, PyArray2, PyArrayDyn, PyReadonlyArray, PyReadonlyArray1, PyReadonlyArray2,
-    PyReadonlyArrayDyn, PyUntypedArrayMethods,
+    IntoPyArray, IxDyn, PyArray, PyArray1, PyArray2, PyArrayDyn, PyArrayMethods, PyReadonlyArray, PyReadonlyArray1,
+    PyReadonlyArray2, PyReadonlyArrayDyn, PyUntypedArrayMethods,
 };
 
 type Parts<'py> = (
@@ -23,8 +23,20 @@ type Parts<'py> = (
     Bound<'py, PyArray1<f64>>,
 );
 use out::{empty, Out};
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::{intern, PyTypeInfo};
+
+/// each named argument (a `&Bound<PyAny>`) as a float64 array of the dimensions d (`Ix1`, `Ix2`) under its own
+/// name: all converted first (`f64_ready`), then borrowed (`f64_array`), and checked again where any conversion ran,
+/// since a conversion runs Python code (an `__array__` method, say) that can reshape an argument already taken
+macro_rules! f64_args {
+    ($($d:ident: $($a:ident),+);+) => {
+        $($(let $a = $crate::f64_ready::<numpy::$d>($a, stringify!($a))?;)+)+
+        let recheck = false $($(|| matches!($a, $crate::Ready::Converted(_)))+)+;
+        $($(let $a = $crate::f64_array::<numpy::$d>($a, stringify!($a), recheck)?;)+)+
+    };
+}
 
 mod dense;
 mod octo;
@@ -37,6 +49,54 @@ const DIV: u8 = 2;
 const SUB: u8 = 3;
 /// `DD::fast_div`: an op of `fast_div` alone, not of `dd_op`
 const FAST_DIV: u8 = 4;
+
+/// The argument `name` ready for `f64_array`: `v` itself when it is an aligned C-contiguous float64 ndarray of D's
+/// dimensions (not a subclass, such as a masked array), else the array the package's `_f64` makes of it, which
+/// converts sequences and other dtypes and raises TypeError naming the argument for values it refuses. `_f64` is
+/// looked up on each such call, so a test can replace it.
+fn f64_ready<'py, D: Dimension>(v: &Bound<'py, PyAny>, name: &str) -> PyResult<Ready<'py, D>> {
+    let py = v.py();
+    // the cast checks the dimensions and the dtype; ndarray's type object is that of every PyArray
+    if v.get_type().is(PyArray::<f64, D>::type_object(py)) {
+        if let Ok(a) = v.cast::<PyArray<f64, D>>() {
+            if a.ndim() > 0 && a.is_c_contiguous() && a.is_aligned() {
+                return Ok(Ready::Array(a.clone()));
+            }
+        }
+    }
+    let f64_of = py.import(intern!(py, "multidouble"))?.getattr(intern!(py, "_f64"))?;
+    Ok(Ready::Converted(f64_of.call1((v, name))?))
+}
+
+/// An argument after `f64_ready`: an array taken as it is, or what `_f64` returned for it.
+enum Ready<'py, D> {
+    Array(Bound<'py, PyArray<f64, D>>),
+    Converted(Bound<'py, PyAny>),
+}
+
+/// An argument after `f64_ready` as a float64 array of D's dimensions, borrowed for reading. With recheck (when any
+/// argument went to `_f64`, whose Python code can have changed the others), its dimensions and dtype are checked again
+/// here; `slice` and `rows` check its layout where it is read.
+fn f64_array<'py, D: Dimension>(a: Ready<'py, D>, name: &str, recheck: bool) -> PyResult<PyReadonlyArray<'py, f64, D>> {
+    let a = match a {
+        Ready::Array(a) if !recheck => return Ok(a.try_readonly()?),
+        Ready::Array(a) => a.into_any(),
+        Ready::Converted(a) => a,
+    };
+    let py = a.py();
+    let a = a.cast_into::<PyArray<f64, D>>().map_err(|e| {
+        let got = e
+            .into_inner()
+            .getattr(intern!(py, "ndim"))
+            .and_then(|d| d.extract::<usize>());
+        let want = D::NDIM.map_or("n".into(), |d| d.to_string());
+        match got {
+            Ok(got) => PyTypeError::new_err(format!("{name} must be {want}-D, not {got}-D")),
+            Err(_) => PyTypeError::new_err(format!("{name} must be a float64 array")),
+        }
+    })?;
+    Ok(a.try_readonly()?)
+}
 
 fn slice<'a>(a: &'a PyReadonlyArray1<f64>, name: &str) -> PyResult<&'a [f64]> {
     a.as_slice()
@@ -107,11 +167,12 @@ impl Kernel for Elementwise<'_> {
 fn elementwise<'py>(
     py: Python<'py>,
     op: u8,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
+    f64_args!(Ix1: ah, al, bh, bl);
     let (a0, a1, b0, b1) = (
         slice(&ah, "ah")?,
         slice(&al, "al")?,
@@ -189,10 +250,10 @@ mod out {
 fn dd_op<'py>(
     py: Python<'py>,
     op: u8,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
     if op > SUB {
         return Err(PyValueError::new_err(format!(
@@ -206,10 +267,10 @@ fn dd_op<'py>(
 #[pyfunction]
 fn add<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
     elementwise(py, ADD, ah, al, bh, bl)
 }
@@ -218,10 +279,10 @@ fn add<'py>(
 #[pyfunction]
 fn sub<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
     elementwise(py, SUB, ah, al, bh, bl)
 }
@@ -230,10 +291,10 @@ fn sub<'py>(
 #[pyfunction]
 fn mul<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
     elementwise(py, MUL, ah, al, bh, bl)
 }
@@ -242,10 +303,10 @@ fn mul<'py>(
 #[pyfunction]
 fn div<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
     elementwise(py, DIV, ah, al, bh, bl)
 }
@@ -256,10 +317,10 @@ fn div<'py>(
 #[pyfunction]
 fn fast_div<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray1<'py, f64>,
-    al: PyReadonlyArray1<'py, f64>,
-    bh: PyReadonlyArray1<'py, f64>,
-    bl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
 ) -> PyResult<Pair<'py>> {
     elementwise(py, FAST_DIV, ah, al, bh, bl)
 }
@@ -412,13 +473,14 @@ fn qd_op<'py>(
 #[pyfunction]
 fn qd_add_dd<'py>(
     py: Python<'py>,
-    z0: PyReadonlyArray1<'py, f64>,
-    z1: PyReadonlyArray1<'py, f64>,
-    z2: PyReadonlyArray1<'py, f64>,
-    z3: PyReadonlyArray1<'py, f64>,
-    dh: PyReadonlyArray1<'py, f64>,
-    dl: PyReadonlyArray1<'py, f64>,
+    z0: &Bound<'py, PyAny>,
+    z1: &Bound<'py, PyAny>,
+    z2: &Bound<'py, PyAny>,
+    z3: &Bound<'py, PyAny>,
+    dh: &Bound<'py, PyAny>,
+    dl: &Bound<'py, PyAny>,
 ) -> PyResult<Parts<'py>> {
+    f64_args!(Ix1: z0, z1, z2, z3, dh, dl);
     let z = [
         slice(&z0, "z0")?,
         slice(&z1, "z1")?,
@@ -850,12 +912,13 @@ impl Kernel for MatVec<'_> {
 #[pyfunction]
 #[pyo3(signature = (xh, xl, yh, yl, fast = false))]
 fn dd_dot(
-    xh: PyReadonlyArray1<'_, f64>,
-    xl: PyReadonlyArray1<'_, f64>,
-    yh: PyReadonlyArray1<'_, f64>,
-    yl: PyReadonlyArray1<'_, f64>,
+    xh: &Bound<'_, PyAny>,
+    xl: &Bound<'_, PyAny>,
+    yh: &Bound<'_, PyAny>,
+    yl: &Bound<'_, PyAny>,
     fast: bool,
 ) -> PyResult<(f64, f64)> {
+    f64_args!(Ix1: xh, xl, yh, yl);
     let (x0, x1, y0, y1) = (
         slice(&xh, "xh")?,
         slice(&xl, "xl")?,
@@ -886,12 +949,13 @@ fn dd_dot(
 #[pyo3(signature = (ah, al, vh, vl, fast = false))]
 fn dd_matvec<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray2<'py, f64>,
-    al: PyReadonlyArray2<'py, f64>,
-    vh: PyReadonlyArray1<'py, f64>,
-    vl: PyReadonlyArray1<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    vh: &Bound<'py, PyAny>,
+    vl: &Bound<'py, PyAny>,
     fast: bool,
 ) -> PyResult<Pair<'py>> {
+    f64_args!(Ix2: ah, al; Ix1: vh, vl);
     let [n, m] = ah.shape() else {
         return Err(PyValueError::new_err("A must be two-dimensional"));
     };
@@ -966,12 +1030,13 @@ impl Kernel for MatMul<'_> {
 #[pyo3(signature = (ah, al, bh, bl, fast = false))]
 fn dd_matmul<'py>(
     py: Python<'py>,
-    ah: PyReadonlyArray2<'py, f64>,
-    al: PyReadonlyArray2<'py, f64>,
-    bh: PyReadonlyArray2<'py, f64>,
-    bl: PyReadonlyArray2<'py, f64>,
+    ah: &Bound<'py, PyAny>,
+    al: &Bound<'py, PyAny>,
+    bh: &Bound<'py, PyAny>,
+    bl: &Bound<'py, PyAny>,
     fast: bool,
 ) -> PyResult<Pair2<'py>> {
+    f64_args!(Ix2: ah, al, bh, bl);
     let (n, m, mb, k) = (ah.shape()[0], ah.shape()[1], bh.shape()[0], bh.shape()[1]);
     if mb != m || al.shape() != [n, m] || bl.shape() != [m, k] {
         return Err(PyValueError::new_err(
@@ -1020,15 +1085,16 @@ fn dd_matmul<'py>(
 fn qd_axpy<'py>(
     py: Python<'py>,
     a: f64,
-    x0: PyReadonlyArray1<'py, f64>,
-    x1: PyReadonlyArray1<'py, f64>,
-    x2: PyReadonlyArray1<'py, f64>,
-    x3: PyReadonlyArray1<'py, f64>,
-    y0: PyReadonlyArray1<'py, f64>,
-    y1: PyReadonlyArray1<'py, f64>,
-    y2: PyReadonlyArray1<'py, f64>,
-    y3: PyReadonlyArray1<'py, f64>,
+    x0: &Bound<'py, PyAny>,
+    x1: &Bound<'py, PyAny>,
+    x2: &Bound<'py, PyAny>,
+    x3: &Bound<'py, PyAny>,
+    y0: &Bound<'py, PyAny>,
+    y1: &Bound<'py, PyAny>,
+    y2: &Bound<'py, PyAny>,
+    y3: &Bound<'py, PyAny>,
 ) -> PyResult<Parts<'py>> {
+    f64_args!(Ix1: x0, x1, x2, x3, y0, y1, y2, y3);
     let x = [
         slice(&x0, "x0")?,
         slice(&x1, "x1")?,

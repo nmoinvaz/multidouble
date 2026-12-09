@@ -1120,11 +1120,12 @@ NAMES = list(conversion_cases())
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_array_inputs_are_converted(name):
+def test_array_inputs_are_converted(name, monkeypatch):
     """each array argument of each function given as a strided or reversed view, in Fortran order, as integers, as
     float32, as a list or one byte into a buffer gives the bits of the same call with an aligned C-contiguous float64
-    copy. Control: the Rust binding itself raises on each of these inputs, a Fortran-ordered matrix included, so the
-    conversion is what makes them pass."""
+    copy. Control: with _f64 replaced by the identity, the Rust binding raises on each of these inputs, a
+    Fortran-ordered matrix included, so the conversion is what makes them pass (the elementwise bindings call _f64
+    themselves)."""
     args = conversion_cases()[name]
     f, raw = getattr(md, name), getattr(md._md, name)
     for i, x in enumerate(args):
@@ -1136,7 +1137,8 @@ def test_array_inputs_are_converted(name):
             want = list(args)
             want[i] = np.require(v, np.float64, ["C", "A"])
             assert same_bits(f(*a), f(*want)), (name, i, kind)
-            with pytest.raises((TypeError, ValueError)):
+            with monkeypatch.context() as m, pytest.raises((TypeError, ValueError)):
+                m.setattr(md, "_f64", lambda v, name: v)
                 raw(*a)
 
 
@@ -1165,6 +1167,64 @@ def test_contiguous_float64_inputs_pass_through(name, monkeypatch):
     assert len(seen) == len(args)
     assert all(s is x for s, x in zip(seen, args) if isinstance(x, np.ndarray))
     assert same_bits(got, raw(*args))
+
+
+#: the bindings that check their array arguments in Rust and call _f64 only for the others
+RUST_CHECKED = ["dd_op", "add", "sub", "mul", "div", "fast_div", "qd_add_dd", "qd_axpy", "od_add_dd", "od_axpy",
+                "dd_dot", "dd_matvec", "dd_matmul"]
+
+
+@pytest.mark.parametrize("name", RUST_CHECKED)
+def test_rust_checked_inputs_skip_python(name, monkeypatch):
+    """the bindings that check their arrays in Rust give the same bits without calling _f64 when every array is an
+    aligned C-contiguous float64 one, from the Python function and from the binding itself; an array of the wrong
+    number of dimensions raises TypeError naming it. Control: a strided view in any one argument does reach _f64."""
+    args = conversion_cases()[name]
+    want = getattr(md, name)(*args)
+
+    def refuse(v, arg):
+        raise LookupError(arg)
+
+    monkeypatch.setattr(md, "_f64", refuse)
+    assert same_bits(getattr(md, name)(*args), want)
+    assert same_bits(getattr(md._md, name)(*args), want)
+    for i, x in enumerate(args):
+        if isinstance(x, np.ndarray):
+            a = list(args)
+            a[i] = variants(x)["strided"]
+            with pytest.raises(LookupError):
+                getattr(md, name)(*a)
+    monkeypatch.undo()
+    i = next(i for i, x in enumerate(args) if isinstance(x, np.ndarray))
+    a = list(args)
+    a[i] = args[i][None]
+    with pytest.raises(TypeError, match=f"must be {args[i].ndim}-D, not {args[i].ndim + 1}-D"):
+        getattr(md, name)(*a)
+
+
+class _Reshapes:
+    """an array argument whose conversion (its __array__) reshapes another argument in place"""
+
+    def __init__(self, value, target, shape):
+        self.value, self.target, self.shape = value, target, shape
+
+    def __array__(self, dtype=None, copy=None):
+        # in place, as setting .shape does (deprecated in NumPy 2.5)
+        self.target.resize(self.shape, refcheck=False)
+        return self.value
+
+
+def test_a_conversion_reshaping_another_argument_raises():
+    """converting al runs its __array__, which here reshapes ah, an argument already taken as it is; the binding
+    checks every argument again once all are converted and raises TypeError naming ah, where reading ah's earlier
+    shape would index past its new one. Control: reshaping ah to the shape it had gives the plain call's bits."""
+    rng = np.random.default_rng(37)
+    for f, shape, new in ((md.dd_matmul, (2, 2), (4,)), (md.mul, (8,), (2, 4))):
+        ah, al, bh, bl = (rng.uniform(-1, 1, shape) for _ in range(4))
+        want = f(ah, al, bh, bl)
+        assert same_bits(f(ah, _Reshapes(al, ah, shape), bh, bl), want), f.__name__
+        with pytest.raises(TypeError, match=f"ah must be {len(shape)}-D, not {len(new)}-D"):
+            f(ah, _Reshapes(al, ah, new), bh, bl)
 
 
 def test_control_unconverted_inputs_fail(monkeypatch):

@@ -425,17 +425,18 @@ impl Kernel for OdAddDd<'_> {
 #[allow(clippy::too_many_arguments)]
 fn od_add_dd<'py>(
     py: Python<'py>,
-    z0: PyReadonlyArray1<'py, f64>,
-    z1: PyReadonlyArray1<'py, f64>,
-    z2: PyReadonlyArray1<'py, f64>,
-    z3: PyReadonlyArray1<'py, f64>,
-    z4: PyReadonlyArray1<'py, f64>,
-    z5: PyReadonlyArray1<'py, f64>,
-    z6: PyReadonlyArray1<'py, f64>,
-    z7: PyReadonlyArray1<'py, f64>,
-    dh: PyReadonlyArray1<'py, f64>,
-    dl: PyReadonlyArray1<'py, f64>,
+    z0: &Bound<'py, PyAny>,
+    z1: &Bound<'py, PyAny>,
+    z2: &Bound<'py, PyAny>,
+    z3: &Bound<'py, PyAny>,
+    z4: &Bound<'py, PyAny>,
+    z5: &Bound<'py, PyAny>,
+    z6: &Bound<'py, PyAny>,
+    z7: &Bound<'py, PyAny>,
+    dh: &Bound<'py, PyAny>,
+    dl: &Bound<'py, PyAny>,
 ) -> PyResult<Parts8x1<'py>> {
+    f64_args!(Ix1: z0, z1, z2, z3, z4, z5, z6, z7, dh, dl);
     let zs = [z0, z1, z2, z3, z4, z5, z6, z7];
     let z = slices8(&zs, "z")?;
     let d = (super::slice(&dh, "dh")?, super::slice(&dl, "dl")?);
@@ -467,23 +468,24 @@ fn od_add_dd<'py>(
 fn od_axpy<'py>(
     py: Python<'py>,
     a: f64,
-    x0: PyReadonlyArray1<'py, f64>,
-    x1: PyReadonlyArray1<'py, f64>,
-    x2: PyReadonlyArray1<'py, f64>,
-    x3: PyReadonlyArray1<'py, f64>,
-    x4: PyReadonlyArray1<'py, f64>,
-    x5: PyReadonlyArray1<'py, f64>,
-    x6: PyReadonlyArray1<'py, f64>,
-    x7: PyReadonlyArray1<'py, f64>,
-    y0: PyReadonlyArray1<'py, f64>,
-    y1: PyReadonlyArray1<'py, f64>,
-    y2: PyReadonlyArray1<'py, f64>,
-    y3: PyReadonlyArray1<'py, f64>,
-    y4: PyReadonlyArray1<'py, f64>,
-    y5: PyReadonlyArray1<'py, f64>,
-    y6: PyReadonlyArray1<'py, f64>,
-    y7: PyReadonlyArray1<'py, f64>,
+    x0: &Bound<'py, PyAny>,
+    x1: &Bound<'py, PyAny>,
+    x2: &Bound<'py, PyAny>,
+    x3: &Bound<'py, PyAny>,
+    x4: &Bound<'py, PyAny>,
+    x5: &Bound<'py, PyAny>,
+    x6: &Bound<'py, PyAny>,
+    x7: &Bound<'py, PyAny>,
+    y0: &Bound<'py, PyAny>,
+    y1: &Bound<'py, PyAny>,
+    y2: &Bound<'py, PyAny>,
+    y3: &Bound<'py, PyAny>,
+    y4: &Bound<'py, PyAny>,
+    y5: &Bound<'py, PyAny>,
+    y6: &Bound<'py, PyAny>,
+    y7: &Bound<'py, PyAny>,
 ) -> PyResult<Parts8x1<'py>> {
+    f64_args!(Ix1: x0, x1, x2, x3, x4, x5, x6, x7, y0, y1, y2, y3, y4, y5, y6, y7);
     let (xs, ys) = ([x0, x1, x2, x3, x4, x5, x6, x7], [y0, y1, y2, y3, y4, y5, y6, y7]);
     let (x, y) = (slices8(&xs, "x")?, slices8(&ys, "y")?);
     let n = y[0].len();
