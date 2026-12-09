@@ -46,7 +46,8 @@ A full run takes about 8 minutes on the machine below, most of it in the solves.
   measurement past `--max-seconds`, so a slow call runs fewer times; the first always runs. The multidouble functions
   timed here are serial. Converting the inputs to each library's format is not timed.
 - Error: against python-flint's Arb at 1024 bits. Elementwise: max |x - ref| / |ref| over the first 4096 elements.
-  Dot product: |s - ref| / |ref|. Matrix and vector results: max |x - ref| / max |ref|.
+  Dot product: |s - ref| / |ref|. Matrix and vector results: max |x - ref| / max |ref|. The solves also give the floor:
+  the error of the exact solution rounded to the result's parts, each the float nearest the rest.
 - Controls: in each section the multidouble result rounded to float64 must measure an error above 2^-60, and every
   reference must have a relative radius below 2^-500, or the script exits.
 - A time in parentheses is extrapolated from the largest measured size as n^3. It is not measured, as it would take
@@ -68,7 +69,7 @@ What each row runs:
 | python-flint arb_mat | `arb_mat` products, (1, n) by (n, 1) for the dot product |
 | gmpy2 object matmul | `np.matmul` on object arrays of `mpfr`, as flamp does |
 | xprec QR | `xprec.linalg.qr`, Q^T b from its reflectors and a back substitution; xprec has no solve |
-| mpmath lu_solve | `mpmath.lu_solve`, which works at `mp.prec + 10` bits |
+| mpmath lu_solve | `mpmath.lu_solve`, which works at `mp.prec + 10` bits and returns x with those 10 guard bits, unrounded |
 | flamp lu_solve | `flamp.lu_solve` on object arrays of `mpfr` |
 | python-flint approx | `arb_mat.solve(algorithm="approx")`: floating point, no error bound |
 | python-flint certified | `arb_mat.solve()`: ball arithmetic, with an error bound |
@@ -79,10 +80,11 @@ What each row runs:
 
 Measured on 2026-12-08. The solve section ran last, for `od_solve_mixed`, at 1-minute load averages of 1.5 to 2.8. Its
 106- and 212-bit rows agree with a run before it, at load 2.3 to 3.2, within 3% for the compiled routines and within 7%
-for mpmath and flamp. The Horner section ran at 2.3 to 3.2 and the others at 2.2 to 3.9; the loads are given below each
-section's tables. An earlier session saw the libraries driven element by element from Python vary by up to 24% between
-runs at load 3 to 4. So compare libraries within a section, and read a difference under 10% between compiled routines,
-or under 25% for those driven from Python, as a tie.
+for mpmath and flamp. The floor notes under the solve tables come from a later run of that section, whose errors match
+these. The Horner section ran at 2.3 to 3.2 and the others at 2.2 to 3.9; the loads are given below each section's
+tables. An earlier session saw the libraries driven element by element from Python vary by up to 24% between runs at
+load 3 to 4. So compare libraries within a section, and read a difference under 10% between compiled routines, or under
+25% for those driven from Python, as a tie.
 
 ### Environment
 
@@ -181,7 +183,10 @@ Random normal A and b; cond(A) in the 2-norm: 465 at n = 100, 876 at n = 200, 10
 | python-flint approx | 106 | 2.45 | 16.3 | 144 | 1.2e-30 | 2.4e-30 | 1.1e-30 |
 | python-flint certified | 106 | 11.6 | 76.3 | 776 | 4.8e-32 | 6.3e-32 | 9.0e-32 |
 
-Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
+Floor: A^-1 b rounded to 2 parts, each the float nearest the rest, errs 1.7e-33 at n = 100, 3.0e-33 at n = 200, 2.3e-33
+at n = 500; multidouble's x is that rounding in every entry, and the LU alone in 0 of 500 at n = 500. mpmath's lu_solve
+keeps its guard bits: its x carries up to 116 significand bits at 106. Rounded to 106 bits it errs 6.6e-33 at n = 100,
+7.2e-33 at n = 200. Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 #### 212 bits
 
@@ -194,7 +199,10 @@ Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 | python-flint approx | 212 | 5.45 | 31.3 | 283 | 4.8e-63 | 9.7e-63 | 1.6e-62 |
 | python-flint certified | 212 | 25.8 | 155 | 1,483 | 5.3e-64 | 1.1e-63 | 8.5e-64 |
 
-Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
+Floor: A^-1 b rounded to 4 parts, each the float nearest the rest, errs 4.6e-66 at n = 100, 5.2e-66 at n = 200, 8.0e-66
+at n = 500; multidouble's x is that rounding in every entry, and the LU alone in 0 of 500 at n = 500. mpmath's lu_solve
+keeps its guard bits: its x carries up to 222 significand bits at 212. Rounded to 212 bits it errs 4.8e-65 at n = 100,
+9.8e-65 at n = 200. Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 
 #### 424 bits
 
@@ -207,7 +215,11 @@ Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
 | python-flint approx | 424 | 7.96 | 48.7 | 488 | 2.5e-126 | 1.4e-126 | 2.8e-126 |
 | python-flint certified | 424 | 40.1 | 259 | 2,689 | 5.9e-128 | 8.7e-128 | 1.5e-127 |
 
-Control: multidouble at n = 500 rounded to float64 measures 6.4e-17.
+Floor: A^-1 b rounded to 8 parts, each the float nearest the rest, errs 3.0e-131 at n = 100, 1.6e-131 at n = 200,
+2.5e-131 at n = 500; multidouble's x is that rounding in every entry but 6 of 500 at n = 500, whose relative error is at
+most 1.1e-133, and the LU alone in 0 of 500 at n = 500. mpmath's lu_solve keeps its guard bits: its x carries up to 434
+significand bits at 424. Rounded to 424 bits it errs 9.9e-129 at n = 100, 1.4e-128 at n = 200. Control: multidouble at n
+= 500 rounded to float64 measures 6.4e-17.
 
 Error: max |x - ref| / max |ref|. A time in parentheses is extrapolated from the largest measured size as n^3, not
 measured, as it would pass 60 s.
@@ -235,16 +247,20 @@ At 106 and 212 bits multidouble is the fastest extended-precision library here a
 double-double ones. xprec multiplies in 13% less time, and divides in 68% less time than multidouble's `div` at three
 times its error. multidouble's `fast_div` matches that error in 8% less time than xprec's.
 
-Its solves refine by default. That costs 11% to 49% more time than the LU alone and brings the error to that of mpmath's
-`lu_solve`, the most accurate of the rest: within a factor of 2 at 106 bits and below it at 212. At 106 bits they take
-79% to 86% less time than python-flint's unverified solve with 480 to 800 times less error, and 96% to 97% less than its
-certified one with 21 to 39 times less. At 212 bits, refined in octo-double, they take 28% to 40% less time than the
-unverified solve with 1000 to 2000 times less error.
+Its solves refine by default. That costs 11% to 49% more time than the LU alone and returns, in every entry, the exact
+solution rounded to double-double or quad-double: the floor of the format. mpmath's `lu_solve`, the most accurate of the
+rest, returns x with the 10 guard bits it works with. As returned it errs 1.9 times more than multidouble at 106 bits
+and n = 100, and 2.1 times less at n = 200. Rounded to the precision asked for, it errs 2.4 to 3.9 times more at 106
+bits and 10 to 19 times more at 212. At 106 bits they take 79% to 86% less time than python-flint's unverified solve
+with 480 to 800 times less error, and 96% to 97% less than its certified one with 21 to 39 times less. At 212 bits,
+refined in octo-double, they take 28% to 40% less time than the unverified solve with 1000 to 2000 times less error.
 
-The 424-bit solve factors in quad-double and refines in octo-double. It takes 66% to 68% less time than the
-octo-double LU alone with 47 to 190 times less error, which puts it 100 to 190 times below mpmath's `lu_solve`. It
-takes 48% to 64% less time than python-flint's unverified solve with 83,000 to 112,000 times less error, and 90% to 93%
-less than its certified one with 2,000 to 6,000 times less.
+The 424-bit solve factors in quad-double and refines in octo-double. With no wider format to keep x in, it adds each
+correction in octo-double, and x is still the exact solution rounded to octo-double in all but 6 of the 800 entries.
+Those six, all at n = 500, have relative errors of at most 1.1e-133, 20,000 times below 2^-424. It takes 66% to 68% less
+time than the octo-double LU alone with 47 to 190 times less error, which puts it 100 to 190 times below mpmath's
+`lu_solve`. It takes 48% to 64% less time than python-flint's unverified solve with 83,000 to 112,000 times less error,
+and 90% to 93% less than its certified one with 2,000 to 6,000 times less.
 
 At n = 256 its matrix multiply takes 54% less time than python-flint's and 87% less than xprec's, with an error of
 2.2e-32 against their 1.8e-32 and 8.2e-32. Its dot product takes 91% less time than either. Its error, 5.9e-32 at
