@@ -386,7 +386,7 @@ fn slices8<'a>(z: &'a [PyReadonlyArray1<'_, f64>; 8], name: &str) -> PyResult<[&
 struct OdAddDd<'a> {
     z: [&'a [f64]; 8],
     d: (&'a [f64], &'a [f64]),
-    out: [&'a mut [f64]; 8],
+    out: [super::Out; 8],
 }
 
 impl Kernel for OdAddDd<'_> {
@@ -396,13 +396,12 @@ impl Kernel for OdAddDd<'_> {
     fn run<S: Simd>(self) {
         let n = self.d.0.len();
         let full = n / 8 * 8;
-        let z = self.z;
-        let mut out = self.out;
+        let (z, out) = (self.z, self.out);
         for i in (0..full).step_by(8) {
             let q = OV::<S>::new(z.map(|p| V8::load(&p[i..i + 8])));
             let r = q + OV::from_dv(DV::<S>::load(&self.d.0[i..i + 8], &self.d.1[i..i + 8]));
-            for (k, o) in out.iter_mut().enumerate() {
-                r.c[k].store(&mut o[i..i + 8]);
+            for (o, c) in out.iter().zip(r.c) {
+                o.put8(i, c);
             }
         }
         for i in full..n {
@@ -411,8 +410,8 @@ impl Kernel for OdAddDd<'_> {
                     hi: self.d.0[i],
                     lo: self.d.1[i],
                 });
-            for (k, o) in out.iter_mut().enumerate() {
-                o[i] = r.x[k];
+            for (o, x) in out.iter().zip(r.x) {
+                o.put(i, x);
             }
         }
     }
@@ -446,15 +445,16 @@ fn od_add_dd<'py>(
             "z0, ..., z7, dh and dl must have the same length",
         ));
     }
-    let mut out: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0; n]);
-    let [o0, o1, o2, o3, o4, o5, o6, o7] = &mut out;
+    // SAFETY: the kernel sets every element, through the `Out`s only
+    let made: [_; 8] = std::array::from_fn(|_| unsafe { super::empty(py, n) });
     // with the GIL held: the slices borrow the input arrays, which another thread could change while it is released
     simd::dispatch(OdAddDd {
         z,
         d,
-        out: [o0, o1, o2, o3, o4, o5, o6, o7].map(|o| &mut o[..]),
+        out: made.each_ref().map(|(_, o)| *o),
     });
-    Ok(parts1(py, out))
+    let [a, b, c, d, e, f, g, h] = made.map(|(a, _)| a);
+    Ok((a, b, c, d, e, f, g, h))
 }
 
 /// y + a x elementwise in octo-double for octo-double arrays x and y (eight float64 arrays each, the parts normalized

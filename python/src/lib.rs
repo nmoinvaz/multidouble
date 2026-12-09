@@ -22,6 +22,7 @@ type Parts<'py> = (
     Bound<'py, PyArray1<f64>>,
     Bound<'py, PyArray1<f64>>,
 );
+use out::{empty, Out};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -58,7 +59,7 @@ struct Elementwise<'a> {
     op: u8,
     a: (&'a [f64], &'a [f64]),
     b: (&'a [f64], &'a [f64]),
-    out: (&'a mut [f64], &'a mut [f64]),
+    out: (Out, Out),
 }
 
 impl Kernel for Elementwise<'_> {
@@ -78,7 +79,8 @@ impl Kernel for Elementwise<'_> {
                 FAST_DIV => x.fast_div(y),
                 _ => x - y,
             };
-            r.store(&mut oh[i..i + 8], &mut ol[i..i + 8]);
+            oh.put8(i, r.hi);
+            ol.put8(i, r.lo);
         }
         for i in full..n {
             let x = DD {
@@ -96,8 +98,8 @@ impl Kernel for Elementwise<'_> {
                 FAST_DIV => x.fast_div(y),
                 _ => x - y,
             };
-            oh[i] = r.hi;
-            ol[i] = r.lo;
+            oh.put(i, r.hi);
+            ol.put(i, r.lo);
         }
     }
 }
@@ -120,17 +122,65 @@ fn elementwise<'py>(
     if a1.len() != n || b0.len() != n || b1.len() != n {
         return Err(PyValueError::new_err("ah, al, bh and bl must have the same length"));
     }
-    let mut oh = vec![0.0; n];
-    let mut ol = vec![0.0; n];
+    // SAFETY: the kernel sets every element, through the `Out`s only
+    let ((oh, ph), (ol, pl)) = unsafe { (empty(py, n), empty(py, n)) };
     // with the GIL held: the slices borrow the input arrays, which another thread could change or reallocate
     // (ndarray.resize with refcheck=False) while it is released; the operation is a single pass over memory
     simd::dispatch(Elementwise {
         op,
         a: (a0, a1),
         b: (b0, b1),
-        out: (&mut oh, &mut ol),
+        out: (ph, pl),
     });
-    Ok((oh.into_pyarray(py), ol.into_pyarray(py)))
+    Ok((oh, ol))
+}
+
+/// New arrays whose elements are set once each, by the kernels, without zeroing them first
+mod out {
+    use multidouble::simd::Simd;
+    use multidouble::v8::V8;
+    use numpy::{PyArray1, PyArrayMethods};
+    use pyo3::prelude::*;
+
+    /// a new float64 array of length n in numpy's own memory, its elements not set (zeroing them took 14% of the time
+    /// of a double-double multiply), and the `Out` that sets them
+    ///
+    /// # Safety
+    ///
+    /// Every element must be set through the `Out` before the array is used or returned, no reference to the elements
+    /// may exist before (as for rust-numpy's `PyArray::new`), and the `Out` must not be used once the array is.
+    pub unsafe fn empty(py: Python<'_>, n: usize) -> (Bound<'_, PyArray1<f64>>, Out) {
+        // SAFETY: passed on to the caller
+        let a = unsafe { PyArray1::<f64>::new(py, n, false) };
+        let p = a.data();
+        (a, Out { p, n })
+    }
+
+    /// The elements of a new array from `empty`, each set once through a raw pointer: as they are not yet set, no
+    /// reference to them may exist before. Only `empty` makes one.
+    #[derive(Clone, Copy)]
+    pub struct Out {
+        p: *mut f64,
+        n: usize,
+    }
+
+    impl Out {
+        /// elements i..i + 8 set to v's lanes
+        #[inline(always)]
+        pub fn put8<S: Simd>(self, i: usize, v: V8<S>) {
+            assert!(i + 8 <= self.n);
+            let a = v.to_array();
+            // SAFETY: in bounds of the array, which `empty`'s caller keeps to itself until every element is set
+            unsafe { std::ptr::copy_nonoverlapping(a.as_ptr(), self.p.add(i), 8) }
+        }
+        /// element i set to x
+        #[inline(always)]
+        pub fn put(self, i: usize, x: f64) {
+            assert!(i < self.n);
+            // SAFETY: as in put8
+            unsafe { self.p.add(i).write(x) }
+        }
+    }
 }
 
 /// (ah + al) op (bh + bl) elementwise in double-double, any length: op 0 add, 1 mul, 2 div, 3 sub.
@@ -220,7 +270,7 @@ fn fast_div<'py>(
 struct QdAddDd<'a> {
     z: [&'a [f64]; 4],
     d: (&'a [f64], &'a [f64]),
-    out: [&'a mut [f64]; 4],
+    out: [Out; 4],
 }
 
 impl Kernel for QdAddDd<'_> {
@@ -229,30 +279,26 @@ impl Kernel for QdAddDd<'_> {
     fn run<S: Simd>(self) {
         let n = self.d.0.len();
         let full = n / 8 * 8;
-        let z = self.z;
-        let [o0, o1, o2, o3] = self.out;
+        let (z, out) = (self.z, self.out);
         for i in (0..full).step_by(8) {
             let q = QV::<S>::load(&z[0][i..i + 8], &z[1][i..i + 8], &z[2][i..i + 8], &z[3][i..i + 8]);
             let q = QV {
                 c: renorm4_any(q.c[0], q.c[1], q.c[2], q.c[3]),
             };
             let r = q.add_dv(DV::<S>::load(&self.d.0[i..i + 8], &self.d.1[i..i + 8]));
-            r.store(
-                &mut o0[i..i + 8],
-                &mut o1[i..i + 8],
-                &mut o2[i..i + 8],
-                &mut o3[i..i + 8],
-            );
+            for (o, c) in out.iter().zip(r.c) {
+                o.put8(i, c);
+            }
         }
         for i in full..n {
-            let r = QD::from_sum(z[0][i], z[1][i], z[2][i], z[3][i]).add_dd(DD {
+            let [z0, z1, z2, z3] = z.map(|p| p[i]);
+            let r = QD::from_sum(z0, z1, z2, z3).add_dd(DD {
                 hi: self.d.0[i],
                 lo: self.d.1[i],
             });
-            o0[i] = r.x[0];
-            o1[i] = r.x[1];
-            o2[i] = r.x[2];
-            o3[i] = r.x[3];
+            for (o, x) in out.iter().zip(r.x) {
+                o.put(i, x);
+            }
         }
     }
 }
@@ -264,7 +310,7 @@ struct QdElementwise<'a> {
     op: u8,
     a: [&'a [f64]; 4],
     b: [&'a [f64]; 4],
-    out: [&'a mut [f64]; 4],
+    out: [Out; 4],
 }
 
 impl Kernel for QdElementwise<'_> {
@@ -273,8 +319,7 @@ impl Kernel for QdElementwise<'_> {
     fn run<S: Simd>(self) {
         let n = self.a[0].len();
         let full = n / 8 * 8;
-        let (a, b) = (self.a, self.b);
-        let [o0, o1, o2, o3] = self.out;
+        let (a, b, out) = (self.a, self.b, self.out);
         let load = |z: [&[f64]; 4], i: usize| {
             let q = QV::<S>::load(&z[0][i..i + 8], &z[1][i..i + 8], &z[2][i..i + 8], &z[3][i..i + 8]);
             QV {
@@ -289,12 +334,9 @@ impl Kernel for QdElementwise<'_> {
                 DIV => x.accurate_div(y),
                 _ => x - y,
             };
-            r.store(
-                &mut o0[i..i + 8],
-                &mut o1[i..i + 8],
-                &mut o2[i..i + 8],
-                &mut o3[i..i + 8],
-            );
+            for (o, c) in out.iter().zip(r.c) {
+                o.put8(i, c);
+            }
         }
         for i in full..n {
             let x = QD::from_sum(a[0][i], a[1][i], a[2][i], a[3][i]);
@@ -305,7 +347,9 @@ impl Kernel for QdElementwise<'_> {
                 DIV => x.accurate_div(y),
                 _ => x - y,
             };
-            (o0[i], o1[i], o2[i], o3[i]) = (r.x[0], r.x[1], r.x[2], r.x[3]);
+            for (o, x) in out.iter().zip(r.x) {
+                o.put(i, x);
+            }
         }
     }
 }
@@ -350,20 +394,16 @@ fn qd_op<'py>(
             "a0, a1, a2, a3, b0, b1, b2 and b3 must have the same length",
         ));
     }
-    let (mut o0, mut o1, mut o2, mut o3) = (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+    // SAFETY: as in elementwise
+    let [(o0, p0), (o1, p1), (o2, p2), (o3, p3)] = std::array::from_fn(|_| unsafe { empty(py, n) });
     // with the GIL held, as in elementwise
     simd::dispatch(QdElementwise {
         op,
         a,
         b,
-        out: [&mut o0, &mut o1, &mut o2, &mut o3],
+        out: [p0, p1, p2, p3],
     });
-    Ok((
-        o0.into_pyarray(py),
-        o1.into_pyarray(py),
-        o2.into_pyarray(py),
-        o3.into_pyarray(py),
-    ))
+    Ok((o0, o1, o2, o3))
 }
 
 /// (z0 + z1 + z2 + z3) + (dh + dl) elementwise in quad-double: a quad-double array (four float64 arrays, renormalized
@@ -392,19 +432,15 @@ fn qd_add_dd<'py>(
             "z0, z1, z2, z3, dh and dl must have the same length",
         ));
     }
-    let (mut o0, mut o1, mut o2, mut o3) = (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+    // SAFETY: as in elementwise
+    let [(o0, p0), (o1, p1), (o2, p2), (o3, p3)] = std::array::from_fn(|_| unsafe { empty(py, n) });
     // with the GIL held, as in elementwise
     simd::dispatch(QdAddDd {
         z,
         d,
-        out: [&mut o0, &mut o1, &mut o2, &mut o3],
+        out: [p0, p1, p2, p3],
     });
-    Ok((
-        o0.into_pyarray(py),
-        o1.into_pyarray(py),
-        o2.into_pyarray(py),
-        o3.into_pyarray(py),
-    ))
+    Ok((o0, o1, o2, o3))
 }
 
 /// sum_i x_i y_i in double-double: 8 lanes at a time with `DDotAcc` on the backend S (the last
@@ -1514,7 +1550,7 @@ struct Horner<'a> {
     n: usize,
     c: (&'a [f64], &'a [f64]),
     a: f64,
-    out: (&'a mut [f64], &'a mut [f64]),
+    out: (Out, Out),
 }
 
 /// coefficient k of values i..i + 8
@@ -1532,7 +1568,7 @@ fn horner_blocks<S: Simd, const W: usize>(
     nc: usize,
     i: usize,
     a: V8<S>,
-    out: (&mut [f64], &mut [f64]),
+    out: (Out, Out),
 ) {
     let mut p: [DV<S>; W] = std::array::from_fn(|w| row_dv::<S>(c, n, nc - 1, i + 8 * w));
     for k in (0..nc - 1).rev() {
@@ -1542,7 +1578,8 @@ fn horner_blocks<S: Simd, const W: usize>(
     }
     for (w, pw) in p.iter().enumerate() {
         let o = i + 8 * w;
-        pw.store(&mut out.0[o..o + 8], &mut out.1[o..o + 8]);
+        out.0.put8(o, pw.hi);
+        out.1.put8(o, pw.lo);
     }
 }
 
@@ -1558,11 +1595,11 @@ impl Kernel for Horner<'_> {
         // two blocks at a time, so that one block's chain of dependent steps runs while the other's waits
         let mut i = 0;
         while i + 16 <= full {
-            horner_blocks::<S, 2>(c, n, nc, i, a, (&mut *oh, &mut *ol));
+            horner_blocks::<S, 2>(c, n, nc, i, a, self.out);
             i += 16;
         }
         if i < full {
-            horner_blocks::<S, 1>(c, n, nc, i, a, (&mut *oh, &mut *ol));
+            horner_blocks::<S, 1>(c, n, nc, i, a, self.out);
         }
         for i in full..n {
             let mut p = DD {
@@ -1576,8 +1613,8 @@ impl Kernel for Horner<'_> {
                 };
                 p = ck + scale_dd(p, self.a);
             }
-            oh[i] = p.hi;
-            ol[i] = p.lo;
+            oh.put(i, p.hi);
+            ol.put(i, p.lo);
         }
     }
 }
@@ -1604,18 +1641,18 @@ fn dd_horner<'py>(
         return Err(PyValueError::new_err("a series needs at least one coefficient"));
     }
     let (chs, cls) = (rows(&ch, "ch")?, rows(&cl, "cl")?);
-    let mut oh = vec![0.0; n];
-    let mut ol = vec![0.0; n];
+    // SAFETY: as in elementwise (there is no element when n is 0)
+    let ((oh, ph), (ol, pl)) = unsafe { (empty(py, n), empty(py, n)) };
     if n > 0 {
         // with the GIL held, as the elementwise functions: the slices borrow the input arrays
         simd::dispatch(Horner {
             n,
             c: (chs, cls),
             a,
-            out: (&mut oh, &mut ol),
+            out: (ph, pl),
         });
     }
-    Ok((oh.into_pyarray(py), ol.into_pyarray(py)))
+    Ok((oh, ol))
 }
 
 /// the SIMD backend the elementwise functions run on (avx512, avx2, sse2, neon or portable), detected at run time
