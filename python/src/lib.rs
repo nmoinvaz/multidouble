@@ -4,7 +4,8 @@
 //! dense LU solves and the sign and log-determinant of a real matrix in double-double and in quad-double. The
 //! octo-double solve and arrays are in `octo`.
 use multidouble::dd::{self, DD};
-use multidouble::dv::{self, DDotAcc, DV};
+use multidouble::dot;
+use multidouble::dv::{self, DV};
 use multidouble::linalg::{ld_for, DDLu, DdLuControl, QDLu, QdLuControl, QdRefineControl, QD_REFINE_STEPS};
 use multidouble::qd::QD;
 use multidouble::qv::{axpy_parts, renorm4_any, QV};
@@ -505,410 +506,11 @@ fn qd_add_dd<'py>(
     Ok((o0, o1, o2, o3))
 }
 
-/// sum_i x_i y_i in double-double: 8 lanes at a time with `DDotAcc` on the backend S (the last
-/// block padded with zeros, whose products add nothing), each run of `DOT_RUN` lane steps folded
-/// into a `DotTotal` per lane, then the 8 lane totals rounded to double-double and added in
-/// double-double in lane order, so the result is bitwise the same on every backend
-struct Dot<'a> {
-    x: (&'a [f64], &'a [f64]),
-    y: (&'a [f64], &'a [f64]),
-}
-
-/// Lane steps of `DDotAcc` per run of `dot_on`. Its float64 sum of error terms errs by about the
-/// step count times u^2 times the lane's partial sum, so the runs are short and each run's sum
-/// goes to the lane's `DotTotal`.
-const DOT_RUN: usize = 8;
-
-/// A lane total of `dot_on`, s + eh + el: each run's sum is added to s by an error-free sum whose
-/// error goes to eh the same way, and eh's errors go to el in float64. A fold so loses about u^3 of
-/// the total where a double-double add would lose u^2.
-#[derive(Clone, Copy)]
-struct DotTotal<S: Simd> {
-    s: V8<S>,
-    eh: V8<S>,
-    el: V8<S>,
-}
-
-impl<S: Simd> DotTotal<S> {
-    #[inline(always)]
-    fn zero() -> Self {
-        DotTotal {
-            s: V8::zero(),
-            eh: V8::zero(),
-            el: V8::zero(),
-        }
-    }
-    /// self + v
-    #[inline(always)]
-    fn add(&mut self, v: DV<S>) {
-        let (s, t) = dv::two_sum(self.s, v.hi);
-        let (eh, a) = dv::two_sum(self.eh, t);
-        let (eh, b) = dv::two_sum(eh, v.lo);
-        *self = DotTotal {
-            s,
-            eh,
-            el: self.el.add(a.add(b)),
-        };
-    }
-    /// s + eh + el rounded to double-double
-    #[inline(always)]
-    fn finish(self) -> DV<S> {
-        let (h, l) = dv::two_sum(self.s, self.eh);
-        let (hi, lo) = dv::two_sum(h, l.add(self.el));
-        DV { hi, lo }
-    }
-}
-
-/// elements i..i + 8 of a double-double array, padded with zeros past its end
-#[inline(always)]
-fn load_block<S: Simd>(x: (&[f64], &[f64]), i: usize) -> DV<S> {
-    if i + 8 <= x.0.len() {
-        DV::load(&x.0[i..i + 8], &x.1[i..i + 8])
-    } else {
-        let pad = |a: &[f64]| -> [f64; 8] { std::array::from_fn(|r| a.get(i + r).copied().unwrap_or(0.0)) };
-        DV::load(&pad(x.0), &pad(x.1))
-    }
-}
-
-/// the dot product of `Dot` on the backend S
-#[inline(always)]
-fn dot_on<S: Simd>(x: (&[f64], &[f64]), y: (&[f64], &[f64])) -> DD {
-    let n = x.0.len();
-    let mut tot = DotTotal::<S>::zero();
-    let mut acc = DDotAcc::<S>::zero();
-    for k in 0..n.div_ceil(8) {
-        if k % DOT_RUN == 0 && k > 0 {
-            tot.add(acc.finish());
-            acc = DDotAcc::zero();
-        }
-        acc = acc.add_prod(load_block(x, 8 * k), load_block(y, 8 * k));
-    }
-    tot.add(acc.finish());
-    let v = tot.finish();
-    let mut sum = DD::ZERO;
-    for j in 0..8 {
-        sum = sum + v.lane(j);
-    }
-    sum
-}
-
-impl Kernel for Dot<'_> {
-    type Output = DD;
-    #[inline(always)]
-    fn run<S: Simd>(self) -> DD {
-        dot_on::<S>(self.x, self.y)
-    }
-}
-
-/// Lane steps of `exact_step` per run, each run's sums then going to an `ExactTotal`. A run's float64 sum of error
-/// terms errs by about (2 R^3 + 13 R^2) u^3 of the run's sum of |x_i y_i| for R steps, u = 2^-53: 2^-142.6 here.
-const EXACT_RUN: usize = 32;
-
-/// s + m + l + a b, a b's parts on three levels: its leading product to s by an error-free sum whose error goes to
-/// m, that product's error and the high parts times the low ones to m the same way, the errors of those and the low
-/// parts' product to l in float64. Only l's roundings lose anything.
-#[inline(always)]
-fn exact_step<S: Simd>(s: V8<S>, m: V8<S>, l: V8<S>, a: DV<S>, b: DV<S>) -> (V8<S>, V8<S>, V8<S>) {
-    let (p, e1) = dv::two_prod(a.hi, b.hi);
-    let (q2, e2) = dv::two_prod(a.hi, b.lo);
-    let (q3, e3) = dv::two_prod(a.lo, b.hi);
-    let r = a.lo.fma(b.lo, e2.add(e3));
-    let (s, t) = dv::two_sum(s, p);
-    let (m, u1) = dv::two_sum(m, t);
-    let (m, u2) = dv::two_sum(m, e1);
-    let (m, u3) = dv::two_sum(m, q2);
-    let (m, u4) = dv::two_sum(m, q3);
-    (s, m, l.add(u1.add(u2).add(u3.add(u4)).add(r)))
-}
-
-/// A lane total of the exact kernels, t0 + t1 + t2 + t3: a run's s, m and l go to t0, t1 and t2 by error-free sums
-/// whose errors go one level down, and t2's to t3 in float64, which so loses about u^4 of the total.
-#[derive(Clone, Copy)]
-struct ExactTotal<S: Simd> {
-    t0: V8<S>,
-    t1: V8<S>,
-    t2: V8<S>,
-    t3: V8<S>,
-}
-
-impl<S: Simd> ExactTotal<S> {
-    #[inline(always)]
-    fn zero() -> Self {
-        ExactTotal {
-            t0: V8::zero(),
-            t1: V8::zero(),
-            t2: V8::zero(),
-            t3: V8::zero(),
-        }
-    }
-    /// self + s + m + l
-    #[inline(always)]
-    fn add(&mut self, s: V8<S>, m: V8<S>, l: V8<S>) {
-        let (t0, a) = dv::two_sum(self.t0, s);
-        let (t1, b) = dv::two_sum(self.t1, a);
-        let (t1, c) = dv::two_sum(t1, m);
-        let (t2, d) = dv::two_sum(self.t2, b);
-        let (t2, e) = dv::two_sum(t2, c);
-        let (t2, f) = dv::two_sum(t2, l);
-        *self = ExactTotal {
-            t0,
-            t1,
-            t2,
-            t3: self.t3.add(d.add(e).add(f)),
-        };
-    }
-    /// each lane's total rounded to double-double by `nearest_dd`
-    #[inline(always)]
-    fn finish(self) -> [DD; 8] {
-        let (a0, a1, a2, a3) = (
-            self.t0.to_array(),
-            self.t1.to_array(),
-            self.t2.to_array(),
-            self.t3.to_array(),
-        );
-        std::array::from_fn(|j| nearest_dd([a0[j], a1[j], a2[j], a3[j]]))
-    }
-}
-
-/// A sum of floats held exactly, as Shewchuk's expansions hold it (Adaptive precision floating-point arithmetic,
-/// Discrete Comput. Geom. 18 (1997) 305): parts that do not overlap, in increasing magnitude, zeros dropped. Its sign
-/// is its largest part's.
-#[derive(Clone, Copy)]
-struct Expansion {
-    p: [f64; 8],
-    n: usize,
-}
-
-impl Expansion {
-    const ZERO: Expansion = Expansion { p: [0.0; 8], n: 0 };
-
-    /// self + b, exactly (Shewchuk's GROW-EXPANSION with zero elimination; one part more at most)
-    fn add(self, b: f64) -> Expansion {
-        let mut out = Expansion::ZERO;
-        let mut q = b;
-        for &h in &self.p[..self.n] {
-            let (s, e) = dd::two_sum(q, h);
-            if e != 0.0 {
-                out.p[out.n] = e;
-                out.n += 1;
-            }
-            q = s;
-        }
-        if q != 0.0 {
-            out.p[out.n] = q;
-            out.n += 1;
-        }
-        out
-    }
-
-    /// -1, 0 or 1
-    fn sign(self) -> f64 {
-        if self.n == 0 {
-            0.0
-        } else {
-            self.p[self.n - 1].signum()
-        }
-    }
-
-    /// the float nearest the sum, ties to even: from an estimate refined once, each candidate c is kept when the
-    /// sum lies within half the gap to c's neighbor on the sum's side, decided exactly by the sign of 2 (sum - c) -
-    /// gap
-    fn nearest(self) -> f64 {
-        let approx = |e: Expansion| e.p[..e.n].iter().sum::<f64>();
-        let c0 = approx(self);
-        let mut c = c0 + approx(self.add(-c0));
-        // the refined estimate is within one float of the sum, so that this ends in two rounds at most
-        for _ in 0..4 {
-            let r = self.add(-c);
-            let s = r.sign();
-            if s == 0.0 {
-                break;
-            }
-            let next = if s > 0.0 { c.next_up() } else { c.next_down() };
-            let mut twice = r;
-            twice.p.iter_mut().for_each(|x| *x *= 2.0);
-            let past = twice.add(c - next).sign() * s;
-            if past < 0.0 {
-                break;
-            }
-            if past == 0.0 {
-                return if c.to_bits() & 1 == 0 { c } else { next };
-            }
-            c = next;
-        }
-        c
-    }
-}
-
-/// the sum t0 + t1 + t2 + t3 rounded to double-double: hi the float nearest it and lo the float nearest the rest,
-/// each with ties to even, from the sum held exactly (`Expansion`). A total that is not finite, or whose hi
-/// overflows, gives the plain sum's error-free split.
-fn nearest_dd(t: [f64; 4]) -> DD {
-    // the usual case, the plain split hi + x with the rest y (and y's rounding, at most 2^-53 of it): kept where
-    // |x| + |y| is below half the gap from hi to its nearer neighbor and |y| below half x's, so that hi and x are the
-    // nearest
-    let (hi, e) = dd::two_sum(t[0], t[1]);
-    let (s, e2) = dd::two_sum(t[2], t[3]);
-    let (x, e3) = dd::two_sum(e, s);
-    let y = e3 + e2;
-    // half that gap less 2^-50 of it, which covers the rounding of the tests (0 below the normal range, NaN for a
-    // total that is not finite, both failing them)
-    let room = |v: f64| (v.next_up() - v).min(v - v.next_down()) * (0.5 - 0.5 / (1u64 << 50) as f64);
-    if x.abs() + y.abs() < room(hi) && y.abs() < room(x) {
-        return DD { hi, lo: x };
-    }
-    let plain = || {
-        let (h, e) = dd::two_sum(t[0], t[1]);
-        let (hi, lo) = dd::two_sum(h, e + (t[2] + t[3]));
-        DD { hi, lo }
-    };
-    if !t.iter().all(|x| x.is_finite()) {
-        return plain();
-    }
-    let v = t.iter().fold(Expansion::ZERO, |v, &x| v.add(x));
-    let hi = v.nearest();
-    if !hi.is_finite() {
-        return plain();
-    }
-    DD {
-        hi,
-        lo: v.add(-hi).nearest(),
-    }
-}
-
-/// the 8 lanes of an `ExactTotal` added in lane order by the same error-free sums, then rounded to double-double by
-/// `nearest_dd`
-#[inline(always)]
-fn exact_lanes<S: Simd>(t: ExactTotal<S>) -> DD {
-    let (a0, a1, a2, a3) = (t.t0.to_array(), t.t1.to_array(), t.t2.to_array(), t.t3.to_array());
-    let (mut t0, mut t1, mut t2, mut t3) = (0.0, 0.0, 0.0, 0.0);
-    for j in 0..8 {
-        let (x0, a) = dd::two_sum(t0, a0[j]);
-        let (x1, b) = dd::two_sum(t1, a);
-        let (x1, c) = dd::two_sum(x1, a1[j]);
-        let (x2, d) = dd::two_sum(t2, b);
-        let (x2, e) = dd::two_sum(x2, c);
-        let (x2, f) = dd::two_sum(x2, a2[j]);
-        (t0, t1, t2) = (x0, x1, x2);
-        t3 += d + e + f + a3[j];
-    }
-    nearest_dd([t0, t1, t2, t3])
-}
-
-/// sum_i x_i y_i to within about 2^-142 sum |x_i y_i| for normalized pairs, then rounded to double-double: `exact_step`
-/// 8 lanes at a time on the backend S (the last block padded with zeros), each run of `EXACT_RUN` lane steps to the
-/// lane's `ExactTotal`, the lanes then added in lane order (`exact_lanes`), so bitwise the same on every backend
-struct ExactDot<'a> {
-    x: (&'a [f64], &'a [f64]),
-    y: (&'a [f64], &'a [f64]),
-}
-
-impl Kernel for ExactDot<'_> {
-    type Output = DD;
-    #[inline(always)]
-    fn run<S: Simd>(self) -> DD {
-        let n = self.x.0.len();
-        let mut tot = ExactTotal::<S>::zero();
-        let (mut s, mut m, mut l) = (V8::zero(), V8::zero(), V8::zero());
-        for k in 0..n.div_ceil(8) {
-            if k % EXACT_RUN == 0 && k > 0 {
-                tot.add(s, m, l);
-                (s, m, l) = (V8::zero(), V8::zero(), V8::zero());
-            }
-            (s, m, l) = exact_step(s, m, l, load_block(self.x, 8 * k), load_block(self.y, 8 * k));
-        }
-        tot.add(s, m, l);
-        exact_lanes(tot)
-    }
-}
-
-/// out_rc = sum_k x_rk y_kc for X (rows, m) and Y (m, cols), all row-major, each entry as `ExactDot` sums but in
-/// its own lane: 8 columns at a time on the backend S (the last block padded with zeros), x_rk broadcast and row k
-/// of Y loaded, each run of `EXACT_RUN` steps to the lanes' `ExactTotal`, each lane then rounded to double-double.
-/// An entry so depends only on row r of X and column c of Y, bitwise the same on every backend.
-struct ExactRows<'a> {
-    m: usize,
-    cols: usize,
-    x: (&'a [f64], &'a [f64]),
-    y: (&'a [f64], &'a [f64]),
-    out: (&'a mut [f64], &'a mut [f64]),
-}
-
-impl Kernel for ExactRows<'_> {
-    type Output = ();
-    #[inline(always)]
-    fn run<S: Simd>(self) {
-        let ExactRows { m, cols, x, y, out } = self;
-        let rows = if cols == 0 { 0 } else { out.0.len() / cols };
-        // a block of columns of Y stays in cache while the rows of X go by
-        for c in (0..cols).step_by(8) {
-            let w = (cols - c).min(8);
-            for r in 0..rows {
-                let mut tot = ExactTotal::<S>::zero();
-                let (mut s, mut mm, mut l) = (V8::zero(), V8::zero(), V8::zero());
-                for k in 0..m {
-                    if k % EXACT_RUN == 0 && k > 0 {
-                        tot.add(s, mm, l);
-                        (s, mm, l) = (V8::zero(), V8::zero(), V8::zero());
-                    }
-                    let a = DV {
-                        hi: V8::splat(x.0[r * m + k]),
-                        lo: V8::splat(x.1[r * m + k]),
-                    };
-                    let row = k * cols + c;
-                    let b = load_block((&y.0[row..row + w], &y.1[row..row + w]), 0);
-                    (s, mm, l) = exact_step(s, mm, l, a, b);
-                }
-                tot.add(s, mm, l);
-                for (j, d) in tot.finish()[..w].iter().enumerate() {
-                    (out.0[r * cols + c + j], out.1[r * cols + c + j]) = (d.hi, d.lo);
-                }
-            }
-        }
-    }
-}
-
-/// a (rows, cols) row-major array transposed, (cols, rows)
-fn transposed(a: &[f64], rows: usize, cols: usize) -> Vec<f64> {
-    let mut t = vec![0.0; a.len()];
-    for i in 0..rows {
-        for j in 0..cols {
-            t[j * rows + i] = a[i * cols + j];
-        }
-    }
-    t
-}
-
-/// y_i = sum_j a_ij v_j, each row the dot product of `Dot` (A row-major, n rows of m)
-struct MatVec<'a> {
-    m: usize,
-    a: (&'a [f64], &'a [f64]),
-    v: (&'a [f64], &'a [f64]),
-    out: (&'a mut [f64], &'a mut [f64]),
-}
-
-impl Kernel for MatVec<'_> {
-    type Output = ();
-    #[inline(always)]
-    fn run<S: Simd>(self) {
-        let m = self.m;
-        for i in 0..self.out.0.len() {
-            let row = (&self.a.0[i * m..(i + 1) * m], &self.a.1[i * m..(i + 1) * m]);
-            let d = dot_on::<S>(row, self.v);
-            self.out.0[i] = d.hi;
-            self.out.1[i] = d.lo;
-        }
-    }
-}
-
-/// sum_i (xh + xl)_i (yh + yl)_i in double-double, 8 lanes at a time on the best SIMD backend, bitwise the same on
-/// every backend, barring underflow and overflow. By default (`ExactDot`) every product's parts are kept, the sum is
-/// within about 2^-142 sum |x_i y_i| for normalized pairs before its one rounding to double-double, hi the float
-/// nearest it and lo the float nearest the rest. With fast, in about 40% of the time (`Dot`): each lane sums its
-/// products with an error-free sum of their leading parts and the rest in float64, in runs of 8 steps whose sums it
-/// adds to a total of three floats by error-free sums but the last, then the 8 lane totals are added in double-double,
-/// within about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of sum |x_i y_i|, u^2 = 2^-106, the last term below 1 up to n
-/// = 2^24. Returns (hi, lo) as floats.
+/// sum_i (xh + xl)_i (yh + yl)_i in double-double, as `multidouble::dot::dd_dot`, the same bits on every backend,
+/// barring underflow and overflow: by default every product's parts kept and the sum, within about 2^-142 sum |x_i
+/// y_i| for normalized pairs, rounded once to double-double, hi the float nearest it and lo the float nearest the rest;
+/// with fast, in about 40% of the time, within about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of sum |x_i y_i|, u^2 =
+/// 2^-106. Returns (hi, lo) as floats.
 #[pyfunction]
 #[pyo3(signature = (xh, xl, yh, yl, fast = false))]
 fn dd_dot(
@@ -929,22 +531,15 @@ fn dd_dot(
     if x1.len() != n || y0.len() != n || y1.len() != n {
         return Err(PyValueError::new_err("xh, xl, yh and yl must have the same length"));
     }
-    let (x, y) = ((x0, x1), (y0, y1));
     // with the GIL held, as the elementwise functions: the slices borrow the input arrays
-    let d = if fast {
-        simd::dispatch(Dot { x, y })
-    } else {
-        simd::dispatch(ExactDot { x, y })
-    };
+    let d = dot::dd_dot((x0, x1), (y0, y1), fast);
     Ok((d.hi, d.lo))
 }
 
-/// A v in double-double: A as (n, m) row-major hi and lo arrays, v as hi and lo arrays of length m, bitwise the
-/// same on every backend, barring underflow and overflow. By default each row is `dd_dot`'s exact sum, rounded to
-/// double-double, but summed in its own lane of `ExactRows` (on A^T, v the one row of X), so row i is
-/// `dd_matmul(A, B)[i, j]` for B[:, j] = v. With fast, each row is the dot product of `dd_dot` with fast (8 lanes
-/// at a time, then the lane sums), within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_j |a_ij v_j|, u^2
-/// = 2^-106. Returns the (hi, lo) arrays of A v.
+/// A v in double-double, as `multidouble::dot::dd_matvec`: A as (n, m) row-major hi and lo arrays, v as hi and lo
+/// arrays of length m, the same bits on every backend, barring underflow and overflow. By default each row is
+/// `dd_dot`'s sum rounded once to double-double, so row i is `dd_matmul(A, B)[i, j]` for B[:, j] = v; with fast, each
+/// row is `dd_dot` with fast. Returns the (hi, lo) arrays of A v.
 #[pyfunction]
 #[pyo3(signature = (ah, al, vh, vl, fast = false))]
 fn dd_matvec<'py>(
@@ -965,67 +560,19 @@ fn dd_matvec<'py>(
             "A must be (n, m) in both parts and v of length m in both parts",
         ));
     }
-    let (ahs, als) = (rows(&ah, "ah")?, rows(&al, "al")?);
-    let (v0, v1) = (slice(&vh, "vh")?, slice(&vl, "vl")?);
-    let mut oh = vec![0.0; n];
-    let mut ol = vec![0.0; n];
+    let a = (rows(&ah, "ah")?, rows(&al, "al")?);
+    let v = (slice(&vh, "vh")?, slice(&vl, "vl")?);
     // with the GIL held, as the elementwise functions: the slices borrow the input arrays
-    if fast {
-        simd::dispatch(MatVec {
-            m,
-            a: (ahs, als),
-            v: (v0, v1),
-            out: (&mut oh, &mut ol),
-        });
-    } else {
-        let (th, tl) = (transposed(ahs, n, m), transposed(als, n, m));
-        simd::dispatch(ExactRows {
-            m,
-            cols: n,
-            x: (v0, v1),
-            y: (&th, &tl),
-            out: (&mut oh, &mut ol),
-        });
-    }
+    let (oh, ol) = dot::dd_matvec(n, m, a, v, fast);
     Ok((oh.into_pyarray(py), ol.into_pyarray(py)))
 }
 
 type Pair2<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<f64>>);
 
-/// C = A B, each entry the dot product of `Dot` of a row of A (row-major, n rows of m) and a column of B (given as
-/// the k columns of m, contiguous); C row-major (n, k)
-struct MatMul<'a> {
-    m: usize,
-    k: usize,
-    a: (&'a [f64], &'a [f64]),
-    bt: (&'a [f64], &'a [f64]),
-    out: (&'a mut [f64], &'a mut [f64]),
-}
-
-impl Kernel for MatMul<'_> {
-    type Output = ();
-    #[inline(always)]
-    fn run<S: Simd>(self) {
-        let (m, k) = (self.m, self.k);
-        let n = if k == 0 { 0 } else { self.out.0.len() / k };
-        for i in 0..n {
-            let row = (&self.a.0[i * m..(i + 1) * m], &self.a.1[i * m..(i + 1) * m]);
-            for j in 0..k {
-                let col = (&self.bt.0[j * m..(j + 1) * m], &self.bt.1[j * m..(j + 1) * m]);
-                let d = dot_on::<S>(row, col);
-                self.out.0[i * k + j] = d.hi;
-                self.out.1[i * k + j] = d.lo;
-            }
-        }
-    }
-}
-
-/// A B in double-double: A as (n, m) and B as (m, k) row-major hi and lo arrays, column j bitwise
-/// `dd_matvec(A, B[:, j])` with the same fast, and bitwise the same on every backend, barring underflow and
-/// overflow. By default each entry is `dd_dot`'s exact sum, rounded to double-double, by `ExactRows` on B^T and
-/// A^T, which gives C^T. With fast, each entry is the dot product of `dd_dot` with fast of a row of A and a column
-/// of B (8 lanes at a time, then the lane sums), within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_l
-/// |a_il b_lj|, u^2 = 2^-106. Returns the (hi, lo) arrays of A B, (n, k).
+/// A B in double-double, as `multidouble::dot::dd_matmul`: A as (n, m) and B as (m, k) row-major hi and lo arrays,
+/// column j bitwise `dd_matvec(A, B[:, j])` with the same fast, and the same bits on every backend, barring underflow
+/// and overflow. By default each entry is `dd_dot`'s sum rounded once to double-double; with fast, each entry is
+/// `dd_dot` with fast of a row of A and a column of B. Returns the (hi, lo) arrays of A B, (n, k).
 #[pyfunction]
 #[pyo3(signature = (ah, al, bh, bl, fast = false))]
 fn dd_matmul<'py>(
@@ -1043,33 +590,14 @@ fn dd_matmul<'py>(
             "A must be (n, m) and B (m, k), each the same in both parts",
         ));
     }
-    let (ahs, als) = (rows(&ah, "ah")?, rows(&al, "al")?);
-    let (bhs, bls) = (rows(&bh, "bh")?, rows(&bl, "bl")?);
-    let (mut oh, mut ol) = (vec![0.0; n * k], vec![0.0; n * k]);
-    // with the GIL held, as the elementwise functions: the slices borrow the input arrays
-    if fast {
-        // B's columns, each contiguous, for the dot products
-        let (th, tl) = (transposed(bhs, m, k), transposed(bls, m, k));
-        simd::dispatch(MatMul {
-            m,
-            k,
-            a: (ahs, als),
-            bt: (&th, &tl),
-            out: (&mut oh, &mut ol),
-        });
-    } else {
-        // C^T = B^T A^T, row j of it column j of C
-        let (bth, btl) = (transposed(bhs, m, k), transposed(bls, m, k));
-        let (ath, atl) = (transposed(ahs, n, m), transposed(als, n, m));
-        simd::dispatch(ExactRows {
-            m,
-            cols: n,
-            x: (&bth, &btl),
-            y: (&ath, &atl),
-            out: (&mut oh, &mut ol),
-        });
-        (oh, ol) = (transposed(&oh, k, n), transposed(&ol, k, n));
+    // n k can overflow where m = 0, as the inputs then hold no entries
+    if n.checked_mul(k).is_none() {
+        return Err(PyValueError::new_err("A B's n k entries overflow"));
     }
+    let a = (rows(&ah, "ah")?, rows(&al, "al")?);
+    let b = (rows(&bh, "bh")?, rows(&bl, "bl")?);
+    // with the GIL held, as the elementwise functions: the slices borrow the input arrays
+    let (oh, ol) = dot::dd_matmul(n, m, k, a, b, fast);
     let shape = |v: Vec<f64>| {
         numpy::ndarray::Array2::from_shape_vec((n, k), v).map_err(|e| PyValueError::new_err(e.to_string()))
     };
