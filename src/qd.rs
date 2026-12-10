@@ -856,8 +856,20 @@ pub(crate) fn parse_parts<const N: usize>(s: &str, trunc: bool) -> Result<[f64; 
     }
     let digits = format!("{ip}{fp}");
     let digits = digits.trim_start_matches('0');
-    let n = BigU::from_dec(if digits.is_empty() { "0" } else { digits });
-    let e10 = exp - fp.len() as i64;
+    let e10 = exp.saturating_sub(fp.len() as i64);
+    // the value n 10^e10 lies in [10^(e10 + D - 1), 10^(e10 + D)) for n's D digits: from 1e309 it rounds to the
+    // infinity and below 1e-325 to the zero, given here without forming 10^|e10|
+    let d = digits.len() as i64;
+    let big = d > 0 && e10.saturating_add(d - 1) >= 309;
+    if big || d == 0 || e10.saturating_add(d) <= -325 {
+        let mut x = [0.0f64; N];
+        x[0] = if big { f64::INFINITY } else { 0.0 };
+        if neg {
+            x[0] = -x[0];
+        }
+        return Ok(x);
+    }
+    let n = BigU::from_dec(digits);
     let mut r = if e10 >= 0 {
         DecRat {
             neg,
