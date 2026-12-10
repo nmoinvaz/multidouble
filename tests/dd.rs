@@ -581,3 +581,29 @@ fn dd_outputs_are_pinned() {
     ];
     common::assert_pinned(&names, &dd_outputs(false), &dd_outputs(true), &want);
 }
+
+/// DD's decimals: `Display` is `to_sci` at 33 digits or the formatter's precision + 1, `FromStr` is `DD::parse`, and
+/// `Real` takes both. Planted: 1/3 prints 31 threes at 31 digits, "0.1" reads as 0.1 with the f64 nearest 1/10 - 0.1
+/// below it, and 1e400 as +inf with a zero low part.
+/// Control: 1/3 with its low part one ulp up prints another 33-digit string.
+#[test]
+fn dd_prints_and_reads_decimals() {
+    use multidouble::real::Real;
+    let third = DD::ONE / DD::from_f64(3.0);
+    assert_eq!(format!("{third:.30}"), format!("3.{}e-01", "3".repeat(30)));
+    assert_eq!(format!("{third}"), third.to_sci(33));
+    assert_eq!(format!("{third:.4}"), third.to_sci(5));
+    assert_eq!(<DD as Real>::to_sci(third, 40), third.to_sci(33));
+    let tenth: DD = "0.1".parse().unwrap();
+    assert_eq!((tenth.hi, tenth.lo), (0.1, -5.551115123125783e-18));
+    assert_eq!(<DD as Real>::parse("0.1"), Ok(tenth));
+    let big = DD::parse("1e400").unwrap();
+    assert_eq!((big.hi, big.lo), (f64::INFINITY, 0.0));
+    assert!("not a number".parse::<DD>().is_err());
+    // control
+    let up = DD {
+        hi: third.hi,
+        lo: third.lo.next_up(),
+    };
+    assert_ne!(format!("{up}"), format!("{third}"));
+}

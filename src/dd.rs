@@ -1,5 +1,6 @@
 //! Scalar double-double (hi + lo, |lo| <= ulp(hi)/2, ~32 significant digits). Used for constants and set-up; the
 //! hot loops use the 8-lane `dv::DV` with the same algorithms.
+use crate::qd::QD;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -280,6 +281,40 @@ impl DD {
             hi: self.hi * b,
             lo: self.lo * b,
         }
+    }
+    /// Scientific notation with `digits` significant digits, correctly rounded (half to even) from the exact value
+    /// of hi + lo: "-1.2345e-05" style, at least two exponent digits.
+    pub fn to_sci(self, digits: usize) -> String {
+        QD::from_dd(self).to_sci(digits)
+    }
+    /// The decimal number s rounded to quad-double (`QD::parse`) and then to double-double; a value out of range (an
+    /// infinite leading part, which `QD::to_dd` would give a NaN low part) is the infinity with a zero low part, and a
+    /// zero keeps its sign.
+    ///
+    /// A message when `s` is not a decimal number.
+    pub fn parse(s: &str) -> Result<DD, String> {
+        QD::parse(s).map(|q| {
+            if q.x[0].is_finite() && q.x[0] != 0.0 {
+                q.to_dd()
+            } else {
+                DD { hi: q.x[0], lo: 0.0 }
+            }
+        })
+    }
+}
+
+impl std::fmt::Display for DD {
+    /// 33 significant digits, enough to read a double-double's 106 bits back, or the formatter's precision + 1
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.to_sci(f.precision().map(|p| p + 1).unwrap_or(33)))
+    }
+}
+
+impl std::str::FromStr for DD {
+    type Err = String;
+    /// parse a decimal (`DD::parse`)
+    fn from_str(s: &str) -> Result<DD, String> {
+        DD::parse(s)
     }
 }
 
