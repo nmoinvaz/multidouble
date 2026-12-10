@@ -28,6 +28,7 @@
 //! 2^-424 S_ij in octo-double (tested, not proved): in all about 2^-205.8 S_ij and 2^-423.7 S_ij, within the error
 //! of the format's own updates. That check uses products and sums in a fixed order, so it too is the same on every
 //! backend.
+use crate::dd::{ilog2, pow2i as pow2};
 use crate::exact::BigU;
 use crate::od::Limb;
 use crate::qv::renorm5;
@@ -181,25 +182,6 @@ fn madd<S: Simd>(a: V8<S>, b: V8<S>, c: V8<S>) -> V8<S> {
 #[inline(always)]
 fn reduce<S: Simd>(x: V8<S>, m: f64, minv: f64) -> V8<S> {
     x.sub(round(x.mul(V8::splat(minv))).mul(V8::splat(m)))
-}
-
-/// e with 2^e <= a < 2^(e + 1), for a > 0 (non-finite a gives 1023)
-pub(crate) fn ilog2(a: f64) -> i32 {
-    let b = a.to_bits();
-    match ((b >> 52) & 0x7ff) as i32 {
-        0 => 63 - (b & ((1 << 52) - 1)).leading_zeros() as i32 - 1074,
-        0x7ff => 1023,
-        ex => ex - 1023,
-    }
-}
-
-/// 2^e, -1074 <= e <= 1023
-pub(crate) fn pow2(e: i32) -> f64 {
-    if e >= -1022 {
-        f64::from_bits(((e + 1023) as u64) << 52)
-    } else {
-        f64::from_bits(1u64 << (e + 1074))
-    }
 }
 
 /// M = prod m_i >= 2^j, from M's bit length in big-integer arithmetic: M >= 2^j exactly when M has more than j bits
