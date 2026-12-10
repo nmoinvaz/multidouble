@@ -753,7 +753,9 @@ where
         let cu = |w: usize, i: usize| br[w][(Q + 1) * kk + i];
         let p = Self::join(&y, rs, std::array::from_fn(|w| cu(w, 0)));
         let inf = V8::<S>::splat(f64::INFINITY);
-        let flag = std::array::from_fn(|w| {
+        // a loop, not array::from_fn, whose closure would compile out of line without the backend's features
+        let mut flag = [V8::<S>::zero().ne(V8::zero()); W];
+        for (w, f) in flag.iter_mut().enumerate() {
             let t = rmax.mul(V8::splat(cu(w, 2))).add(rsum.mul(V8::splat(cu(w, 1))));
             // kept where S LOSS >= T with T and the product finite: S LOSS and T can both overflow
             let kept = sij[w]
@@ -763,8 +765,8 @@ where
                 .and(inf.gt(p[w][0].abs()));
             // a zero product of nonzero terms, which the ordered updates may leave nonzero
             let lost = p[w][0].eq(V8::zero()).and(sij[w].gt(V8::zero()));
-            kept.not().or(lost)
-        });
+            *f = kept.not().or(lost);
+        }
         (p, flag)
     }
 
@@ -804,25 +806,31 @@ where
                 dig[j][w] = t.sub(carry[w].mul(V8::splat(radix)));
             }
         }
-        std::array::from_fn(|w| {
+        // loops, not array::from_fn and map, whose closures would compile out of line without the backend's features
+        let mut out = [[z; P]; W];
+        for (w, ow) in out.iter_mut().enumerate() {
             // pair u: |pair| < 2^(2 WO - 0.9), a multiple of 2^(WO (J0 + 2u)) before scaling, so the pairs do not
             // overlap
-            let pair = |u: usize| {
-                let j = Self::J0 + 2 * u;
-                dig[j + 1][w]
+            let mut pairs = [z; NC];
+            for (i, v) in pairs.iter_mut().enumerate() {
+                let (u, j) = (NC - 1 - i, Self::J0 + 2 * (NC - 1 - i));
+                *v = dig[j + 1][w]
                     .mul(V8::splat(radix))
                     .add(dig[j][w])
-                    .mul(V8::splat(c.cw[u]))
-            };
-            let x = Self::round(std::array::from_fn(|i| pair(NC - 1 - i)));
+                    .mul(V8::splat(c.cw[u]));
+            }
+            let x = Self::round(pairs);
             let cv = V8::splat(cs[w]);
             let rfirst = rs.ge(cv);
             let (big, small) = (rfirst.sel(rs, cv), rfirst.sel(cv, rs));
             // rs cs is exact where it is a double, normal or subnormal; x big alone can overflow where rs cs < 1 < big
             let rc = rs.mul(cv);
             let once = rc.ne(z).and(rc.ne(V8::splat(f64::INFINITY)));
-            x.map(|v| once.sel(v.mul(rc), v.mul(big).mul(small)))
-        })
+            for (o, v) in ow.iter_mut().zip(x) {
+                *o = once.sel(v.mul(rc), v.mul(big).mul(small));
+            }
+        }
+        out
     }
 }
 
