@@ -10,8 +10,9 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``dd_dot``: a dot product in double-double, the exact sum rounded to double-double (to within about 2^-142 sum |x_i
   y_i| before the rounding, for normalized pairs), barring underflow and overflow; with ``fast=True`` in about 40% of
   the time, to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|;
-- ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry a ``dd_dot``, column j
-  bitwise ``dd_matvec(A, B[:, j])``; both take ``fast`` as ``dd_dot`` does;
+- ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry its sum rounded once to
+  double-double, from n, m and k of 128 up by Ozaki scheme II (on SME where the CPU has it); both take ``fast`` as
+  ``dd_dot`` does;
 - ``dd_horner``: sum_k c_k a^k by Horner's rule in double-double at a float a, each step ``dd_add(c_k, dd_scale(p,
   a))`` bit for bit;
 - ``dd_solve``: x with A x = b by LU with partial pivoting, A and b in double-double, refined in quad-double to x
@@ -160,17 +161,21 @@ __all__ += ["fast_div"]
 
 def dd_matvec(ah, al, vh, vl, fast=False):
     """A v in double-double: A as (n, m) hi and lo arrays, v as hi and lo arrays of length m, each row of the result
-    the dot product of dd_dot with the same fast: by default the exact sum rounded to double-double, row i bitwise
-    dd_matmul(A, B)[i, j] for B[:, j] = v. Returns the (hi, lo) arrays of A v."""
+    the dot product of dd_dot with the same fast: by default the exact sum rounded to double-double. Row i is bitwise
+    dd_matmul(A, B, fast)[i, j] for B[:, j] = v with fast=True, and by default where dd_matmul takes dd_dot's sums.
+    Returns the (hi, lo) arrays of A v."""
     return _md.dd_matvec(ah, al, vh, vl, fast)
 
 
 def dd_matmul(ah, al, bh, bl, fast=False):
-    """A B in double-double: A as (n, m) hi and lo arrays and B as (m, k) ones, each entry the dot product of dd_dot
-    with the same fast of a row of A and a column of B, column j bitwise dd_matvec(A, B[:, j], fast), barring underflow
-    and overflow. By default each entry is the exact sum rounded to double-double (to within about 2^-142 sum_l |a_il
-    b_lj| before the rounding, for normalized pairs); with fast=True, in about half the time at n = 256, to within about
-    (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|. Returns the (hi, lo) arrays of A B, (n, k)."""
+    """A B in double-double: A as (n, m) hi and lo arrays and B as (m, k) ones, the same bits on every backend, barring
+    underflow and overflow. By default each entry is the exact sum rounded to double-double: from n, m and k of 128 up
+    (and m up to 3872) by Ozaki scheme II, to within about 2^-174.7 sum_l |a_il b_lj| before the rounding, on SME where
+    the CPU has it; otherwise as dd_dot, to within about 2^-142 sum_l |a_il b_lj| for normalized pairs, column j bitwise
+    dd_matvec(A, B[:, j]). The two give the same entries except within about 2^-142 sum_l |a_il b_lj| of a midpoint of
+    the rounding. With fast=True each entry is dd_dot with fast of a row of A and a column of B, column j bitwise
+    dd_matvec(A, B[:, j], fast), to within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|, in
+    about 70% of the default's time at n = 256 on an Apple M5. Returns the (hi, lo) arrays of A B, (n, k)."""
     return _md.dd_matmul(ah, al, bh, bl, fast)
 
 

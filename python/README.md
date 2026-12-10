@@ -28,10 +28,14 @@ print(md.isa())                           # the SIMD backend in use, detected at
   about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24.
 - `dd_matvec(Ah, Al, vh, vl, fast=False)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row
   of the result a `dd_dot` with the same `fast`.
-- `dd_matmul(Ah, Al, Bh, Bl, fast=False)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays, each
-  entry a `dd_dot` of a row of A and a column of B with the same `fast`, column j bitwise `dd_matvec(A, B[:, j])`.
-  By default each entry sits in its own lane, 8 columns at a time; with `fast=True` it takes about half the time at
-  n = 256.
+- `dd_matmul(Ah, Al, Bh, Bl, fast=False)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays. By
+  default each entry is its sum rounded once to double-double, as `dd_dot` rounds. From n, m and k of 128 up (and m up
+  to 3872) the sums come by Ozaki scheme II, within about 2^-174.7 sum_l |a_il b_lj| before the rounding, on SME's
+  outer products where the CPU has them (Apple M4 and later): at n = 512 in about 0.6 of the time of `dd_dot`'s sums
+  on an M5. Other products take `dd_dot`'s sums, column j bitwise `dd_matvec(A, B[:, j])`. The two give the same
+  entries except within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding. With `fast=True` each entry is a
+  `dd_dot` with `fast=True`, column j bitwise `dd_matvec(A, B[:, j], fast=True)`, in about 70% of the default's time
+  at n = 256 on an M5.
 - `dd_horner(ch, cl, a)`: sum_k c_k a^k by Horner's rule in double-double at a float a, the coefficients c_0, ..., c_N
   as sequences of N + 1 hi and lo arrays of one length n or as (N + 1, n) arrays, each step `dd_add(c_k, dd_scale(p,
   a))` bit for bit, 8 values at a time; returns the (hi, lo) arrays of the n sums. Float64 powers a**k would carry

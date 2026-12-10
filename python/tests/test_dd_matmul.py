@@ -93,6 +93,40 @@ def test_dd_matmul_is_the_exact_product_rounded():
     assert np.array_equal(rest(Gh, Gl), rest(Ch, Cl))
 
 
+def test_dd_matmul_by_ozaki_is_the_exact_product_rounded():
+    """A (130 x 140) times B (140 x 129) by default, sizes at which dd_matmul takes Ozaki scheme II, entries spanning
+    2^+-20; in rows 0, 64 and 129 of A the entries past the middle are 2^-100 smaller, and in B the rows before it, so
+    that those rows' entries are flagged and take dd_dot's sums. Every entry is bitwise dd_dot of its row and column,
+    and 64 sampled ones are the exact sums rounded to double-double (floor_dd). Controls: with fast=True most sampled
+    entries miss that, and A with one bit flipped changes that row of C alone."""
+    rng = np.random.default_rng(7)
+    n, m, k = 130, 140, 129
+    Ah, Al = dd(rng, (n, m))
+    Bh, Bl = dd(rng, (m, k))
+    for i in (0, 64, 129):
+        Ah[i, m // 2:] *= 2.0**-100
+        Al[i, m // 2:] *= 2.0**-100
+    Bh[:m // 2] *= 2.0**-100
+    Bl[:m // 2] *= 2.0**-100
+    Ch, Cl = md.dd_matmul(Ah, Al, Bh, Bl)
+    Fh, Fl = md.dd_matmul(Ah, Al, Bh, Bl, fast=True)
+    Th, Tl = Bh.T.copy(), Bl.T.copy()
+    for i in range(n):
+        for j in range(k):
+            assert (Ch[i, j], Cl[i, j]) == md.dd_dot(Ah[i], Al[i], Th[j], Tl[j]), (i, j)
+    misses = 0
+    for i, j in zip(rng.integers(0, n, 64), rng.integers(0, k, 64)):
+        want = sum((Fraction(Ah[i, l]) + Fraction(Al[i, l])) * (Fraction(Bh[l, j]) + Fraction(Bl[l, j]))
+                   for l in range(m))
+        assert (Ch[i, j], Cl[i, j]) == floor_dd(want), (i, j)
+        misses += (Fh[i, j], Fl[i, j]) != floor_dd(want)
+    assert misses > 32, misses
+    Gh, Gl = md.dd_matmul(flip_bit(Ah, 6, 100), Al, Bh, Bl)
+    assert not np.array_equal(bits(Gh[6], Gl[6]), bits(Ch[6], Cl[6]))
+    rest = lambda h, l: bits(np.delete(h, 6, 0), np.delete(l, 6, 0))
+    assert np.array_equal(rest(Gh, Gl), rest(Ch, Cl))
+
+
 @pytest.mark.parametrize("fast", [False, True])
 def test_dd_matmul_shapes(fast):
     """empty dimensions give empty or zero products; mismatched shapes raise ValueError, as does a product whose n k

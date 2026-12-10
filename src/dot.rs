@@ -1,11 +1,14 @@
 //! Double-double dot products, matrix-vector products and matrix products of (hi, lo) slices, 8 lanes at a time on the
-//! best SIMD backend, the same bits on every backend. By default every product's parts are kept and each sum is
-//! rounded once to double-double; with `fast`, in about 40% of the time, each lane sums its products by `DDotAcc` and
-//! the lanes are added in double-double. The Python package's `dd_dot`, `dd_matvec` and `dd_matmul` are these.
+//! best SIMD backend, the same bits on every backend. By default each sum is rounded once to double-double, every
+//! product's parts kept, and `dd_matmul` forms its sums by Ozaki scheme II from `OZAKI_MIN` up (`crate::ozaki`), on
+//! SME's outer products where the CPU has them. With `fast`, in about 40% of the time, each lane sums its products by
+//! `DDotAcc` and the lanes are added in double-double. The Python package's `dd_dot`, `dd_matvec` and `dd_matmul` are
+//! these.
 use crate::dd::{self, DD};
 use crate::dv::{self, DDotAcc, DV};
+use crate::ozaki::Dd;
 use crate::simd::{self, Kernel, Simd};
-use crate::v8::V8;
+use crate::v8::{M8, V8};
 
 /// sum_i x_i y_i for double-double vectors x and y of one length, each as (hi, lo) slices, 8 lanes at a time on the
 /// best SIMD backend, the same bits on every backend, barring underflow and overflow. By default every product's
@@ -42,11 +45,21 @@ pub fn dd_matvec(n: usize, m: usize, a: (&[f64], &[f64]), v: (&[f64], &[f64]), f
     simd::dispatch(MatVecOf { n, m, a, v, fast })
 }
 
-/// A B for A (n, m) and B (m, k) row-major, each as (hi, lo) slices: the (hi, lo) of A B, (n, k) row-major, column j
-/// bitwise `dd_matvec(A, B[:, j])` with the same fast, and the same bits on every backend, barring underflow and
-/// overflow. By default each entry is `dd_dot`'s sum rounded once to double-double, by `ExactRows` on B^T and A^T,
-/// which gives C^T. With fast, each entry is `dd_dot` with fast of a row of A and a column of B, within about
-/// (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_l |a_il b_lj|, u^2 = 2^-106.
+/// A B for A (n, m) and B (m, k) row-major, each as (hi, lo) slices: the (hi, lo) of A B, (n, k) row-major, the same
+/// bits on every backend, barring underflow and overflow.
+///
+/// By default each entry is a sum rounded once to double-double, hi the float nearest it and lo the float nearest the
+/// rest. From n, m and k of `OZAKI_MIN` up (and m up to 3872) the sums are Ozaki scheme II's (`crate::ozaki`): each
+/// row of A and column of B scaled to integers below 2^186, their products formed exactly from residues modulo 18
+/// primes, on SME's outer products where the CPU has them (Apple M4 and later), the same bits as without. A sum then
+/// errs by at most about 2^-174.7 sum_l |a_il b_lj| before the rounding; an entry whose bound could be larger (a row
+/// or column spanning many binades) or that cancels to exactly zero takes `dd_dot`'s sum instead. Other products
+/// take `dd_dot`'s sums, within about 2^-142 sum_l |a_il b_lj| for normalized pairs, by `ExactRows` on B^T and A^T,
+/// which gives C^T, so their column j is bitwise `dd_matvec(A, B[:, j])`. The two give the same double-double but
+/// where a sum lies within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding.
+///
+/// With fast, each entry is `dd_dot` with fast of a row of A and a column of B, column j bitwise `dd_matvec(A, B[:,
+/// j])` with fast, within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_l |a_il b_lj|, u^2 = 2^-106.
 ///
 /// Panics unless A's parts have n m entries each and B's m k.
 pub fn dd_matmul(
@@ -63,7 +76,44 @@ pub fn dd_matmul(
         "dd_matmul: A must have n m entries and B m k in both parts"
     );
     assert!(n.checked_mul(k).is_some(), "dd_matmul: n k overflows");
-    simd::dispatch(MatMulOf { n, m, k, a, b, fast })
+    let way = if fast { Way::Fast } else { Way::Auto };
+    simd::dispatch(MatMulOf { n, m, k, a, b, way })
+}
+
+/// The smallest n, m and k whose default products `dd_matmul` forms by Ozaki scheme II
+pub const OZAKI_MIN: usize = 128;
+
+/// How `MatMulOf` forms its products: the tests force each way, and break the Ozaki one for their controls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    /// `dd_dot` with fast
+    Fast,
+    /// the default: `Ozaki` with sme where `by_ozaki`, else `Exact`
+    Auto,
+    /// `dd_dot`'s sums by `ExactRows`
+    Exact,
+    /// Ozaki scheme II, on SME's outer products where sme and the CPU has them; drop_last zeroes the CRT's last
+    /// residue and no_fallback keeps the flagged entries' products
+    Ozaki {
+        sme: bool,
+        drop_last: bool,
+        no_fallback: bool,
+    },
+}
+
+/// whether `Way::Auto` takes Ozaki scheme II for A (n, m) by B (m, k): from `OZAKI_MIN` up, and while a panel of B's
+/// columns holds 64 of them (m up to 3872), as forming a row of A's residues again for each panel costs about as much
+/// as its products with 24 columns
+fn by_ozaki(n: usize, m: usize, k: usize) -> bool {
+    n.min(m).min(k) >= OZAKI_MIN && panel(m) >= 64
+}
+
+/// the columns of B in a panel of `ozaki_matmul` for an inner dimension m: as many as `PANEL_BYTES` holds of their
+/// data and, on SME, their residues once more, 8 at least, in multiples of 8
+fn panel(m: usize) -> usize {
+    (PANEL_BYTES / (2 * 8 * Dd::u_len(m.next_multiple_of(8))))
+        .max(8)
+        .next_multiple_of(8)
 }
 
 /// `dd_dot` on the backend S
@@ -134,18 +184,40 @@ struct MatMulOf<'a> {
     k: usize,
     a: (&'a [f64], &'a [f64]),
     b: (&'a [f64], &'a [f64]),
-    fast: bool,
+    way: Way,
 }
 
 impl Kernel for MatMulOf<'_> {
     type Output = (Vec<f64>, Vec<f64>);
     #[inline(always)]
     fn run<S: Simd>(self) -> (Vec<f64>, Vec<f64>) {
-        let MatMulOf { n, m, k, a, b, fast } = self;
+        let MatMulOf { n, m, k, a, b, way } = self;
         let (mut oh, mut ol) = (vec![0.0; n * k], vec![0.0; n * k]);
         // B's columns, each contiguous
         let (bth, btl) = (transposed(b.0, m, k), transposed(b.1, m, k));
-        if fast {
+        let way = match way {
+            Way::Auto if by_ozaki(n, m, k) => Way::Ozaki {
+                sme: true,
+                drop_last: false,
+                no_fallback: false,
+            },
+            Way::Auto => Way::Exact,
+            w => w,
+        };
+        if let Way::Ozaki {
+            sme,
+            drop_last,
+            no_fallback,
+        } = way
+        {
+            let ctl = OzakiCtl {
+                sme,
+                drop_last,
+                no_fallback,
+            };
+            ozaki_matmul::<S>(n, m, k, a, (&bth, &btl), ctl, (&mut oh, &mut ol));
+            (oh, ol)
+        } else if way == Way::Fast {
             MatMul {
                 m,
                 k,
@@ -168,6 +240,96 @@ impl Kernel for MatMulOf<'_> {
             .run::<S>();
             (transposed(&oh, k, n), transposed(&ol, k, n))
         }
+    }
+}
+
+/// The controls of `ozaki_matmul` (`Way::Ozaki`)
+#[derive(Clone, Copy)]
+struct OzakiCtl {
+    sme: bool,
+    drop_last: bool,
+    no_fallback: bool,
+}
+
+/// the memory, in bytes, that a panel of B's columns takes at most in `ozaki_matmul`, beyond 8 columns
+const PANEL_BYTES: usize = 64 << 20;
+
+/// A B into out (row-major (n, k)) by Ozaki scheme II in the double-double format (`crate::ozaki::Dd`), from A (n,
+/// m) row-major and B's columns bt (row j of B^T column j of B), m <= 2^16. B's columns go in panels (`panel`), each
+/// against every 8-row block of A, whose data are formed for each panel; the inner dimension is padded with zeros to
+/// a multiple of 8, and the rows past n with zero rows. The flagged entries take `dd_dot`'s sums, each in its own lane
+/// of `ExactRows` as the exact product forms it.
+#[inline(always)]
+fn ozaki_matmul<S: Simd>(
+    n: usize,
+    m: usize,
+    k: usize,
+    a: (&[f64], &[f64]),
+    bt: (&[f64], &[f64]),
+    ctl: OzakiCtl,
+    out: (&mut [f64], &mut [f64]),
+) {
+    assert!(
+        m <= <Dd as crate::ozaki::Params<2, 18, 8, 20, 5>>::KCRT,
+        "dd_matmul: Ozaki takes m up to 2^16"
+    );
+    let (mp, panel) = (m.next_multiple_of(8), panel(m));
+    let qu = Dd::u_len(mp);
+    // the entries of x from i on, zero from end
+    let load = |x: &[f64], i: usize, end: usize| -> V8<S> {
+        V8::from_array(std::array::from_fn(|r| if i + r < end { x[i + r] } else { 0.0 }))
+    };
+    // 8-row block rb of A's (hi, lo) at column h, zero past its last row and column
+    let block = |rb: usize, o: &mut [f64]| {
+        let x = |h: usize| -> [V8<S>; 2] {
+            let part = |p: &[f64]| {
+                V8::from_array(std::array::from_fn(|r| {
+                    let i = 8 * rb + r;
+                    if i < n && h < m {
+                        p[i * m + h]
+                    } else {
+                        0.0
+                    }
+                }))
+            };
+            [part(a.0), part(a.1)]
+        };
+        Dd::residues_l::<S>(mp, x, o);
+    };
+    let mut br = vec![0.0; panel.min(k) * qu];
+    let mut flagged = Vec::new();
+    for j0 in (0..k).step_by(panel) {
+        let w = panel.min(k - j0);
+        for (t, c) in br[..w * qu].chunks_exact_mut(qu).enumerate() {
+            let row = (j0 + t) * m;
+            let x = |blk: usize| [load(bt.0, row + 8 * blk, row + m), load(bt.1, row + 8 * blk, row + m)];
+            Dd::residues_u::<S>(mp, x, c);
+        }
+        let cols: Vec<&[f64]> = br[..w * qu].chunks_exact(qu).collect();
+        let put = |t: usize, rb: usize, p: [V8<S>; 2], f: M8<S>| {
+            let (h, l, fl, j) = (p[0].to_array(), p[1].to_array(), f.bits(), j0 + t);
+            for r in 0..8.min(n - 8 * rb) {
+                let i = 8 * rb + r;
+                if fl >> r & 1 == 1 && !ctl.no_fallback {
+                    flagged.push((i, j));
+                } else {
+                    (out.0[i * k + j], out.1[i * k + j]) = (h[r], l[r]);
+                }
+            }
+        };
+        Dd::all_products::<S>(ctl.sme, mp, n.div_ceil(8), block, &cols, ctl.drop_last, put);
+    }
+    for (i, j) in flagged {
+        let (mut h, mut l) = ([0.0], [0.0]);
+        ExactRows {
+            m,
+            cols: 1,
+            x: (&bt.0[j * m..(j + 1) * m], &bt.1[j * m..(j + 1) * m]),
+            y: (&a.0[i * m..(i + 1) * m], &a.1[i * m..(i + 1) * m]),
+            out: (&mut h, &mut l),
+        }
+        .run::<S>();
+        (out.0[i * k + j], out.1[i * k + j]) = (h[0], l[0]);
     }
 }
 
@@ -409,7 +571,7 @@ impl Expansion {
 /// the sum t0 + t1 + t2 + t3 rounded to double-double: hi the float nearest it and lo the float nearest the rest,
 /// each with ties to even, from the sum held exactly (`Expansion`). A total that is not finite, or whose hi
 /// overflows, gives the plain sum's error-free split.
-fn nearest_dd(t: [f64; 4]) -> DD {
+pub(crate) fn nearest_dd(t: [f64; 4]) -> DD {
     // the usual case, the plain split hi + x with the rest y (and y's rounding, at most 2^-53 of it): kept where
     // |x| + |y| is below half the gap from hi to its nearer neighbor and |y| below half x's, so that hi and x are the
     // nearest
@@ -663,9 +825,10 @@ mod tests {
         h.iter().chain(l).map(|v| v.to_bits()).collect()
     }
 
-    /// `dd_matmul`'s column j is `dd_matvec(A, B[:, j])` bit for bit with either fast, A (13 x 70) by B (70 x 11) with
-    /// entries spanning 2^+-20, and every backend gives `dd_matmul` and `dd_matvec` the same bits. Control: B with
-    /// one bit flipped changes that column alone, so the comparisons see a single bit.
+    /// `dd_matmul`'s column j is `dd_matvec(A, B[:, j])` bit for bit with fast and by `dd_dot`'s sums (the default
+    /// below `OZAKI_MIN`), A (13 x 70) by B (70 x 11) with entries spanning 2^+-20, and every backend gives `dd_matmul`
+    /// and `dd_matvec` the same bits. Control: B with one bit flipped changes that column alone, so the comparisons
+    /// see a single bit.
     #[test]
     fn matmul_columns_are_matvec_on_every_backend() {
         let (n, m, k) = (13, 70, 11);
@@ -680,7 +843,7 @@ mod tests {
                 k,
                 a,
                 b: (&bh, &bl),
-                fast,
+                way: if fast { Way::Fast } else { Way::Exact },
             });
             let (ch, cl) = &runs[0].1;
             for (isa, (h, l)) in &runs {
@@ -709,6 +872,135 @@ mod tests {
                 assert_eq!(differ, j == 3, "control: fast {fast} column {j}");
             }
         }
+    }
+
+    /// A (n, m) by B (m, k) row-major in the given way, on every backend (and with SME and without, for Ozaki), all
+    /// with the same bits; returns those
+    fn matmul_all(n: usize, m: usize, k: usize, a: (&[f64], &[f64]), b: (&[f64], &[f64]), way: Way) -> Vec<u64> {
+        let mut ways = vec![way];
+        if let Way::Ozaki {
+            drop_last, no_fallback, ..
+        } = way
+        {
+            ways = [true, false]
+                .map(|sme| Way::Ozaki {
+                    sme,
+                    drop_last,
+                    no_fallback,
+                })
+                .to_vec();
+        }
+        let mut first: Option<Vec<u64>> = None;
+        for w in ways {
+            for (isa, (h, l)) in for_each_available(MatMulOf { n, m, k, a, b, way: w }) {
+                let v = bits(&h, &l);
+                match &first {
+                    None => first = Some(v),
+                    Some(f) => assert!(f == &v, "{isa} {w:?}"),
+                }
+            }
+        }
+        first.unwrap()
+    }
+
+    /// the entries of A B that miss the exact sums rounded to double-double, from `matmul_all`'s bits
+    fn misses(n: usize, m: usize, k: usize, a: (&[f64], &[f64]), b: (&[f64], &[f64]), got: &[u64]) -> usize {
+        let mut miss = 0;
+        for i in 0..n {
+            for j in 0..k {
+                let col: (Vec<f64>, Vec<f64>) = (
+                    (0..m).map(|l| b.0[l * k + j]).collect(),
+                    (0..m).map(|l| b.1[l * k + j]).collect(),
+                );
+                let want = floor_dd((&a.0[i * m..(i + 1) * m], &a.1[i * m..(i + 1) * m]), (&col.0, &col.1));
+                let (h, l) = (got[i * k + j], got[n * k + i * k + j]);
+                miss += (h != want.hi.to_bits() || l != want.lo.to_bits()) as usize;
+            }
+        }
+        miss
+    }
+
+    const OZAKI: Way = Way::Ozaki {
+        sme: true,
+        drop_last: false,
+        no_fallback: false,
+    };
+
+    /// By Ozaki scheme II, A (21 x 77) by B (77 x 13), entries spanning 2^+-20 and sizes off the multiples of 8 (a
+    /// padded row block, inner dimension and column group): every entry is the exact sum rounded to double-double,
+    /// the same bits on every backend, with SME and without. Control: the CRT with its last residue zeroed misses
+    /// most entries.
+    #[test]
+    fn ozaki_products_are_the_exact_sums_rounded() {
+        let (n, m, k) = (21, 77, 13);
+        let mut seed = 21;
+        let (ah, al) = rand_dd(&mut seed, n * m, 20);
+        let (bh, bl) = rand_dd(&mut seed, m * k, 20);
+        let (a, b) = ((&ah[..], &al[..]), (&bh[..], &bl[..]));
+        assert_eq!(misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, OZAKI)), 0);
+        let broken = Way::Ozaki {
+            sme: true,
+            drop_last: true,
+            no_fallback: false,
+        };
+        let miss = misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, broken));
+        assert!(miss > n * k / 2, "control: {miss} of {} missed", n * k);
+    }
+
+    /// In every third row of A the entries past the middle are 2^-100 smaller, and in every column of B those before
+    /// it, so that each factor's large entries meet the other's small ones: T_ij exceeds 2^10 S_ij there, and those
+    /// entries are flagged and take `dd_dot`'s sums. Every entry is the exact sum rounded, on every backend. Control:
+    /// the flagged entries' own products, whose small entries keep 86 of their bits, miss it.
+    #[test]
+    fn ozaki_flagged_entries_take_the_exact_sums() {
+        let (n, m, k) = (16, 40, 9);
+        let mut seed = 3;
+        let (mut ah, mut al) = rand_dd(&mut seed, n * m, 4);
+        let (mut bh, mut bl) = rand_dd(&mut seed, m * k, 4);
+        let small = dd::pow2i(-100);
+        for i in (0..n).step_by(3) {
+            for l in m / 2..m {
+                ah[i * m + l] *= small;
+                al[i * m + l] *= small;
+            }
+        }
+        for l in 0..m / 2 {
+            for j in 0..k {
+                bh[l * k + j] *= small;
+                bl[l * k + j] *= small;
+            }
+        }
+        let (a, b) = ((&ah[..], &al[..]), (&bh[..], &bl[..]));
+        assert_eq!(misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, OZAKI)), 0);
+        let kept = Way::Ozaki {
+            sme: true,
+            drop_last: false,
+            no_fallback: true,
+        };
+        let miss = misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, kept));
+        assert!(miss > k, "control: {miss} missed");
+    }
+
+    /// Sums whose last term cancels their leading part (a_im = -hi of the rest's exact sum, b_mj = 1), so that they
+    /// lie about 2^-53 below sum_l |a_il b_lj|: by Ozaki scheme II, within about 2^-174.7 of that before the rounding,
+    /// every entry is the exact sum rounded to double-double, lo included. Control: `dd_dot`'s sums, within about
+    /// 2^-142 of it, miss lo in most entries.
+    #[test]
+    fn ozaki_keeps_lo_where_the_sum_cancels() {
+        let (n, m, k) = (8, 33, 1);
+        let mut seed = 8;
+        let (mut ah, mut al) = rand_dd(&mut seed, n * m, 4);
+        let (mut bh, mut bl) = rand_dd(&mut seed, m * k, 4);
+        (bh[m - 1], bl[m - 1]) = (1.0, 0.0);
+        for i in 0..n {
+            let r = i * m;
+            let rest = floor_dd((&ah[r..r + m - 1], &al[r..r + m - 1]), (&bh[..m - 1], &bl[..m - 1]));
+            (ah[r + m - 1], al[r + m - 1]) = (-rest.hi, 0.0);
+        }
+        let (a, b) = ((&ah[..], &al[..]), (&bh[..], &bl[..]));
+        assert_eq!(misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, OZAKI)), 0);
+        let miss = misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, Way::Exact));
+        assert!(miss > n / 2, "control: {miss} of {n} missed");
     }
 
     /// The checks of the slices' lengths
