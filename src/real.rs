@@ -385,16 +385,6 @@ macro_rules! real_multidouble {
     };
 }
 
-/// a parsed quad-double as a double-double: rounded, and a value out of range (an infinite leading part, which
-/// `QD::to_dd` would give a NaN low part) as the infinity with a zero low part
-fn dd_of_qd(q: QD) -> DD {
-    if q.x[0].is_finite() {
-        q.to_dd()
-    } else {
-        DD { hi: q.x[0], lo: 0.0 }
-    }
-}
-
 real_multidouble!(
     DD,
     "dd",
@@ -405,8 +395,8 @@ real_multidouble!(
     DdAcc,
     |x: DD| x,
     |x: DD| x,
-    |s: &str| QD::parse(s).map(dd_of_qd),
-    |x: DD, digits: usize| QD::from_dd(x).to_sci(digits.min(33))
+    DD::parse,
+    |x: DD, digits: usize| x.to_sci(digits.min(33))
 );
 real_multidouble!(
     QD,
