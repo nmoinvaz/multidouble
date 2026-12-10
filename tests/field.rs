@@ -1561,3 +1561,21 @@ fn jet_solve_refine_refuses_a_value_lane() {
     let rhs = qfield(&[QD::ONE; M]);
     lu.solve_lanes_jet_refine(&rhs, 2, |_, _, r| r, |r, _| *r);
 }
+
+/// `Fl::from_fn` puts f(j) in lane j, as `get(j)` reads it and as `load` from the parts of the 8 B values does.
+/// Control: the lanes of the reversed function differ from them.
+#[test]
+fn from_fn_puts_f_of_j_in_lane_j() {
+    let f = |j: usize| DD::new(j as f64 + 0.5, (j as f64 + 1.0) * 2f64.powi(-60));
+    let x = Fl::<DV, B>::from_fn(f);
+    let v: Vec<DD> = (0..M).map(f).collect();
+    let (hi, lo) = multidouble::dd::split(&v);
+    let y = Fl::<DV, B>::load(&hi, &lo);
+    for j in 0..M {
+        assert_eq!((x.get(j).hi, x.get(j).lo), (v[j].hi, v[j].lo), "lane {j}");
+        assert_eq!((y.get(j).hi, y.get(j).lo), (v[j].hi, v[j].lo), "lane {j} by load");
+    }
+    // control
+    let r = Fl::<DV, B>::from_fn(|j| f(M - 1 - j));
+    assert!((0..M).any(|j| r.get(j).hi != v[j].hi));
+}
