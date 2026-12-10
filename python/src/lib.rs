@@ -570,9 +570,9 @@ fn dd_matvec<'py>(
 type Pair2<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<f64>>);
 
 /// A B in double-double, as `multidouble::dot::dd_matmul`: A as (n, m) and B as (m, k) row-major hi and lo arrays,
-/// column j bitwise `dd_matvec(A, B[:, j])` with the same fast, and the same bits on every backend, barring underflow
-/// and overflow. By default each entry is `dd_dot`'s sum rounded once to double-double; with fast, each entry is
-/// `dd_dot` with fast of a row of A and a column of B. Returns the (hi, lo) arrays of A B, (n, k).
+/// the same bits on every backend, barring underflow and overflow. By default each entry is its sum rounded once to
+/// double-double, from n, m and k of `dot::OZAKI_MIN` up by Ozaki scheme II; with fast, each entry is `dd_dot` with
+/// fast of a row of A and a column of B. Returns the (hi, lo) arrays of A B, (n, k).
 #[pyfunction]
 #[pyo3(signature = (ah, al, bh, bl, fast = false))]
 fn dd_matmul<'py>(

@@ -1,8 +1,9 @@
-//! Products of quad-double and octo-double matrices by Ozaki scheme II in f64 (K. Ozaki, Y. Uchino, T. Imamura, Ozaki
-//! Scheme II: A GEMM-oriented emulation of floating-point matrix multiplication using an integer modular technique,
-//! Int. J. High Perform. Comput. Appl., 2026, doi:10.1177/10943420261467787), for the trailing updates of the blocked
-//! LUs ([`crate::linalg::QDLu`], [`crate::linalg::ODLu`]) and for a constant matrix applied to a field
-//! ([`crate::field::DMat`], `products_long`, inner dimensions up to 512).
+//! Products of double-double, quad-double and octo-double matrices by Ozaki scheme II in f64 (K. Ozaki, Y. Uchino,
+//! T. Imamura, Ozaki Scheme II: A GEMM-oriented emulation of floating-point matrix multiplication using an integer
+//! modular technique, Int. J. High Perform. Comput. Appl., 2026, doi:10.1177/10943420261467787), for the trailing
+//! updates of the blocked LUs ([`crate::linalg::QDLu`], [`crate::linalg::ODLu`]), for a constant matrix applied to a
+//! field ([`crate::field::DMat`], `products_long`, inner dimensions up to 512) and for the double-double matrix
+//! product ([`crate::dot::dd_matmul`], inner dimensions up to 2^16).
 //!
 //! Each row of the first factor L (m x K) and each column of the second U (K x n) is scaled by a power of two, so that
 //! its largest entry lies in [2^(B-1), 2^B), and each of the P parts of each scaled entry is rounded to an integer:
@@ -12,10 +13,11 @@
 //! which are rounded to the format and scaled back. Every step is integer arithmetic in f64 except the rounding of the
 //! parts and that last rounding, so every backend gives the same bits. The parameters (`Params`):
 //!
-//! | format      | P | B   | Q  | digits of L' and U' | digits of X   |
-//! |-------------|---|-----|----|---------------------|---------------|
-//! | quad-double | 4 | 218 | 18 | 10 of 24 bits       | 19 of 24 bits |
-//! | octo-double | 8 | 439 | 36 | 20 of 22 bits       | 40 of 23 bits |
+//! | format        | P | B   | Q  | digits of L' and U' | digits of X   |
+//! |---------------|---|-----|----|---------------------|---------------|
+//! | double-double | 2 | 186 | 18 | 8 of 24 bits        | 20 of 23 bits |
+//! | quad-double   | 4 | 218 | 18 | 10 of 24 bits       | 19 of 24 bits |
+//! | octo-double   | 8 | 439 | 36 | 20 of 22 bits       | 40 of 23 bits |
 //!
 //! An entry of the product L U then errs by at most P 2^-B T_ij, T_ij = max_h |l_ih| sum_h |u_hj| + max_h |u_hj|
 //! sum_h |l_ih|, from the rounding of the parts, by at most 2^(-B-1) T_ij from the digits of X left out, and by a
@@ -28,6 +30,12 @@
 //! 2^-424 S_ij in octo-double (tested, not proved): in all about 2^-205.8 S_ij and 2^-423.7 S_ij, within the error
 //! of the format's own updates. That check uses products and sums in a fixed order, so it too is the same on every
 //! backend.
+//!
+//! The double-double format takes 18 moduli, as quad-double does, for SME's tiles (`crate::sme`) and the groups of
+//! `sums`, with B = 186: the unflagged entries err by at most about 2.5 2^-176 S_ij = 2^-174.7 S_ij before the
+//! rounding, which gives hi the float nearest X and lo the float nearest the rest, as the exact sums of `crate::dot`
+//! are rounded. Their bound is about 2^-142.6 S_ij, so the two give the same double-double but where X lies within
+//! about 2^-142 S_ij of a midpoint of that rounding.
 use crate::dd::{ilog2, pow2i as pow2};
 use crate::exact::BigU;
 use crate::od::Limb;
@@ -50,6 +58,8 @@ const LOSS: f64 = 1024.0;
 /// the result's NC components (pairs of the sum's digits); the rest in `Params`.
 pub(crate) struct Fmt<const P: usize, const Q: usize, const ND: usize, const NS: usize, const NC: usize>;
 
+/// double-double
+pub(crate) type Dd = Fmt<2, 18, 8, 20, 5>;
 /// quad-double
 pub(crate) type Qd = Fmt<4, 18, 10, 19, 5>;
 /// octo-double
@@ -67,10 +77,41 @@ pub(crate) trait Params<const P: usize, const Q: usize, const ND: usize, const N
     const S0: usize;
     /// the lowest digit kept, of weight 2^(B - 2): the digits J0 .. J0 + 2 NC - 1 in NC pairs
     const J0: usize;
+    /// the largest inner dimension K, a power of two, whose products the CRT covers: |X| <= K (2^B + P)^2 below
+    /// M / 16
+    const KCRT: usize;
     /// the moduli and the constants, formed once
     fn crt() -> &'static Crt<Q, ND, NS, NC>;
     /// NC nonoverlapping components, the largest first, rounded to the format
     fn round<S: Simd>(c: [V8<S>; NC]) -> [V8<S>; P];
+}
+
+impl Params<2, 18, 8, 20, 5> for Dd {
+    const B: i32 = 186;
+    const WI: i32 = 24;
+    const WO: i32 = 23;
+    // the slots below sum to at most 2^167.2
+    const S0: usize = 6;
+    const J0: usize = 8;
+    const KCRT: usize = 1 << 16;
+    fn crt() -> &'static Crt<18, 8, 20, 5> {
+        static C: OnceLock<Crt<18, 8, 20, 5>> = OnceLock::new();
+        C.get_or_init(Self::new_crt)
+    }
+    /// renormalized to four parts (`renorm5`, which errs by at most about 2^-212 of X), then each lane rounded as
+    /// `crate::dot::nearest_dd` rounds the exact sums: hi the float nearest the four parts' sum, lo the float nearest
+    /// the rest
+    #[inline(always)]
+    fn round<S: Simd>(c: [V8<S>; 5]) -> [V8<S>; 2] {
+        let [q0, q1, q2, q3] = renorm5(c[0], c[1], c[2], c[3], c[4]);
+        let q = [q0.to_array(), q1.to_array(), q2.to_array(), q3.to_array()];
+        let (mut hi, mut lo) = ([0.0; 8], [0.0; 8]);
+        for i in 0..8 {
+            let d = crate::dot::nearest_dd([q[0][i], q[1][i], q[2][i], q[3][i]]);
+            (hi[i], lo[i]) = (d.hi, d.lo);
+        }
+        [V8::from_array(hi), V8::from_array(lo)]
+    }
 }
 
 impl Params<4, 18, 10, 19, 5> for Qd {
@@ -80,6 +121,7 @@ impl Params<4, 18, 10, 19, 5> for Qd {
     // the slots below sum to at most 2^196.2
     const S0: usize = 7;
     const J0: usize = 9;
+    const KCRT: usize = KLONG;
     fn crt() -> &'static Crt<18, 10, 19, 5> {
         static C: OnceLock<Crt<18, 10, 19, 5>> = OnceLock::new();
         C.get_or_init(Self::new_crt)
@@ -97,6 +139,7 @@ impl Params<8, 36, 20, 40, 10> for Od {
     // the slots below sum to at most 2^420.2
     const S0: usize = 17;
     const J0: usize = 19;
+    const KCRT: usize = KLONG;
     fn crt() -> &'static Crt<36, 20, 40, 10> {
         static C: OnceLock<Crt<36, 20, 40, 10>> = OnceLock::new();
         C.get_or_init(Self::new_crt)
@@ -214,8 +257,8 @@ where
             *v = x;
             x -= 2;
         }
-        const { assert!(KLONG.is_power_of_two()) };
-        let lk = KLONG.trailing_zeros() as i32;
+        assert!(Self::KCRT.is_power_of_two() && Self::KCRT >= KLONG);
+        let lk = Self::KCRT.trailing_zeros() as i32;
         // |X| <= K (2^B + P)^2, and X / M below 2^-4 leaves the quotient estimate of `join` exact
         assert!(crt_covers(&m, 2 * b + lk + 4), "M below 2^(2B + log2 K + 4)");
         // a residue's sum of ND digit products: digits at most P 2^(WI - 1), weights below 2^24
@@ -316,7 +359,7 @@ where
     /// residues taken times c_k.
     #[inline(always)]
     pub(crate) fn residues_l<S: Simd>(kk: usize, x: impl Fn(usize) -> [V8<S>; P], out: &mut [f64]) {
-        debug_assert!(kk <= KLONG && out.len() >= Self::l_len(kk));
+        debug_assert!(kk <= Self::KCRT && out.len() >= Self::l_len(kk));
         let (mut amax, mut asum) = (V8::<S>::zero(), V8::<S>::zero());
         for h in 0..kk {
             let a = x(h)[0].abs();
@@ -343,7 +386,7 @@ where
     /// multiple of 8).
     #[inline(always)]
     pub(crate) fn residues_u<S: Simd>(kk: usize, x: impl Fn(usize) -> [V8<S>; P], out: &mut [f64]) {
-        debug_assert!(kk <= KLONG && kk.is_multiple_of(8) && out.len() >= Self::u_len(kk));
+        debug_assert!(kk <= Self::KCRT && kk.is_multiple_of(8) && out.len() >= Self::u_len(kk));
         for b in 0..kk / 8 {
             x(b)[0].abs().store(&mut out[Q * kk + 8 * b..Q * kk + 8 * b + 8]);
         }
@@ -492,7 +535,129 @@ where
         Self::finish(kk, &ar[Q * kk * 8..], br, y, drop_last)
     }
 
-    /// `products` for an inner dimension kk <= KLONG: each residue's sum is reduced modulo m_k after every KMAX terms
+    /// The residues of an 8-row block or of up to 8 columns for `products_sme`: x's residues in the layout [k][h][lane]
+    /// over kk (`residues_l`, or `transpose_u` of the columns) copied chunk by chunk, KMAX of h at a time, each chunk
+    /// in the layout of `crate::sme::sums`.
+    fn chunked(kk: usize, x: &[f64], out: &mut [f64]) {
+        debug_assert!(x.len() >= Q * kk * 8 && out.len() >= Q * kk * 8);
+        for h0 in (0..kk).step_by(KMAX) {
+            let n = KMAX.min(kk - h0);
+            let o = &mut out[Q * h0 * 8..Q * (h0 + n) * 8];
+            for k in 0..Q {
+                o[k * n * 8..(k + 1) * n * 8].copy_from_slice(&x[(k * kk + h0) * 8..(k * kk + h0 + n) * 8]);
+            }
+        }
+    }
+
+    /// `products_long` of an 8-row block with up to 8 columns from SME's outer products (`crate::sme::sums`): ac and
+    /// bc the residues of the block and of the columns, `chunked`; at the block's data past its residues; br the
+    /// columns' data (`residues_u`); sums room for Q 64 values; apply(w, product, flag) per column. Each residue's sum
+    /// goes as `products_long` forms it, reduced after every KMAX terms, a stretch's sum one call's, so the sums are the
+    /// same integers and the products the same bits.
+    #[allow(clippy::too_many_arguments)]
+    #[inline(always)]
+    fn products_sme<S: Simd>(
+        kk: usize,
+        ac: &[f64],
+        at: &[f64],
+        bc: &[f64],
+        br: &[&[f64]],
+        sums: &mut [f64],
+        drop_last: bool,
+        mut apply: impl FnMut(usize, [V8<S>; P], M8<S>),
+    ) {
+        debug_assert!(kk <= Self::KCRT && br.len() <= 8 && sums.len() >= Q * 64);
+        let c = Self::crt();
+        let mut acc = [[V8::<S>::zero(); Q]; 8];
+        for h0 in (0..kk).step_by(KMAX) {
+            let n = KMAX.min(kk - h0);
+            let (a, b) = (&ac[Q * h0 * 8..Q * (h0 + n) * 8], &bc[Q * h0 * 8..Q * (h0 + n) * 8]);
+            crate::sme::sums::<Q>(n, a, b, sums);
+            for (t, ct) in acc.iter_mut().enumerate().take(br.len()) {
+                for (k, v) in ct.iter_mut().enumerate() {
+                    let o = (k * 8 + t) * 8;
+                    let x = V8::load(&sums[o..o + 8]);
+                    *v = if h0 == 0 {
+                        x
+                    } else {
+                        reduce(*v, c.m[k], c.minv[k]).add(x)
+                    };
+                }
+            }
+        }
+        let y: [[V8<S>; Q]; 8] = acc.map(|a| std::array::from_fn(|k| reduce(a[k], c.m[k], c.minv[k])));
+        let (groups, rest) = br.as_chunks::<4>();
+        for (g, bs) in groups.iter().enumerate() {
+            let (p, f) = Self::finish::<S, 4>(kk, at, *bs, std::array::from_fn(|w| y[4 * g + w]), drop_last);
+            for w in 0..4 {
+                apply(4 * g + w, p[w], f[w]);
+            }
+        }
+        for (w, &b) in rest.iter().enumerate() {
+            let t = 4 * groups.len() + w;
+            let ([p], [f]) = Self::finish::<S, 1>(kk, at, [b], [y[t]], drop_last);
+            apply(t, p, f);
+        }
+    }
+
+    /// The products of every 8-row block rb < nb against every column j of cols (data `residues_u`) for an inner
+    /// dimension kk <= KCRT, each with its flags given to apply(j, rb, product, flag), as `trailing` for longer sums:
+    /// a(rb, data) forms block rb's data (`residues_l`), once for all the columns. By `products_long`, or, when sme and
+    /// on NEON with SME (`crate::sme`), by `products_sme` on the columns 8 at a time, the same bits.
+    #[inline(always)]
+    pub(crate) fn all_products<S: Simd>(
+        sme: bool,
+        kk: usize,
+        nb: usize,
+        mut a: impl FnMut(usize, &mut [f64]),
+        cols: &[&[f64]],
+        drop_last: bool,
+        mut apply: impl FnMut(usize, usize, [V8<S>; P], M8<S>),
+    ) {
+        let (qr, len) = (Self::lr_len(kk), crate::sme::len::<Q>(kk));
+        let mut o = vec![0.0f64; Self::l_len(kk)];
+        if sme && S::NAME == "neon" && crate::sme::available() {
+            let mut bt = vec![0.0f64; len];
+            let mut bc = vec![0.0f64; cols.len().div_ceil(8) * len];
+            for (c8, out) in cols.chunks(8).zip(bc.chunks_exact_mut(len)) {
+                Self::transpose_u(kk, c8, &mut bt);
+                Self::chunked(kk, &bt, out);
+            }
+            let (mut ac, mut sums) = (vec![0.0f64; len], vec![0.0f64; Q * 64]);
+            for rb in 0..nb {
+                a(rb, &mut o);
+                Self::chunked(kk, &o[..qr], &mut ac);
+                for (g, (c8, b)) in cols.chunks(8).zip(bc.chunks_exact(len)).enumerate() {
+                    Self::products_sme::<S>(kk, &ac, &o[qr..], b, c8, &mut sums, drop_last, |t, p, f| {
+                        apply(8 * g + t, rb, p, f)
+                    });
+                }
+            }
+            return;
+        }
+        let mut ar = vec![0.0f32; qr];
+        for rb in 0..nb {
+            a(rb, &mut o);
+            for (x, &y) in ar.iter_mut().zip(&o[..qr]) {
+                // a residue, below 2^24 in magnitude, exact in f32
+                *x = y as f32;
+            }
+            let at = &o[qr..];
+            let (groups, rest) = cols.as_chunks::<4>();
+            for (g, bs) in groups.iter().enumerate() {
+                let (p, f) = Self::products_long::<S, 4>(kk, &ar, at, *bs, drop_last);
+                for w in 0..4 {
+                    apply(4 * g + w, rb, p[w], f[w]);
+                }
+            }
+            for (w, &b) in rest.iter().enumerate() {
+                let ([p], [f]) = Self::products_long::<S, 1>(kk, &ar, at, [b], drop_last);
+                apply(4 * groups.len() + w, rb, p, f);
+            }
+        }
+    }
+
+    /// `products` for an inner dimension kk <= KCRT: each residue's sum is reduced modulo m_k after every KMAX terms
     /// (a reduced sum, below 2^24, and KMAX products below (2^24 - 6)^2 stay below 2^53 - 2^25), so that kk <= KMAX
     /// gives `products`' bits. The block's residues ar come in f32 (below 2^24 in magnitude, so exact), at half the
     /// memory traffic, and the rest of its data in at. The moduli go G at a time (`sums`), so that their sums' chains
@@ -505,9 +670,9 @@ where
         br: [&[f64]; W],
         drop_last: bool,
     ) -> ([[V8<S>; P]; W], [M8<S>; W]) {
-        debug_assert!(kk <= KLONG);
+        debug_assert!(kk <= Self::KCRT);
         let mut y = [[V8::<S>::zero(); Q]; W];
-        // 4 to 6 lane vectors of sums at once: Q is a multiple of 6 in both formats
+        // 4 to 6 lane vectors of sums at once: Q is a multiple of 6 in every format
         match W {
             1 => Self::sums::<S, W, 6>(kk, ar, br, &mut y),
             2 => Self::sums::<S, W, 3>(kk, ar, br, &mut y),
@@ -695,6 +860,7 @@ mod tests {
         }
         assert!(!crt_covers(&moduli(17), 2 * 218 + 13));
     }
+    use crate::dd::DD;
     use crate::od::{OdAcc, OD};
     use crate::qd::{QdAcc, QD};
     use crate::simd::Kernel;
@@ -724,6 +890,31 @@ mod tests {
         fn rand(r: &mut Rng, e: i32) -> Self;
         /// sum_h l_h u_h, error-free to well below the format's precision
         fn dot(l: &[Self], u: &[Self]) -> Self;
+    }
+
+    impl Num<2> for DD {
+        const ZERO: DD = DD::ZERO;
+        fn raw(x: [f64; 2]) -> DD {
+            DD { hi: x[0], lo: x[1] }
+        }
+        fn parts(self) -> [f64; 2] {
+            [self.hi, self.lo]
+        }
+        fn to_f64(self) -> f64 {
+            self.hi
+        }
+        fn rand(r: &mut Rng, e: i32) -> DD {
+            let (hi, lo) = crate::dd::two_sum(r.sym(), r.sym() * 1e-17);
+            DD { hi, lo }.mul_pwr2(pow2(e))
+        }
+        fn dot(l: &[DD], u: &[DD]) -> DD {
+            let q = l
+                .iter()
+                .zip(u)
+                .fold(QdAcc::zero(), |a, (&x, &y)| a.add_prod(QD::from_dd(x), QD::from_dd(y)))
+                .finish();
+            DD { hi: q.x[0], lo: q.x[1] }
+        }
     }
 
     impl Num<4> for QD {
@@ -924,6 +1115,14 @@ mod tests {
         within_bound::<QD, 4, 18, 10, 19, 5>(pow2(-205));
     }
 
+    /// The double-double products: the unflagged entries err by less than 2^-104 S_ij against the quad-double sums cut
+    /// to two parts, the roundings to double-double (`crate::dot` checks the products against the exact sums); the
+    /// flags are those of T_ij > 2^10 S_ij. Control as above.
+    #[test]
+    fn dd_product_is_within_its_bound() {
+        within_bound::<DD, 2, 18, 8, 20, 5>(pow2(-104));
+    }
+
     /// The octo-double products: the unflagged entries err by less than 2^-423 S_ij, most of it the rounding to the
     /// format (`od_rounding_reaches_its_bound`). Control as above.
     #[test]
@@ -1032,6 +1231,7 @@ mod tests {
 
     #[test]
     fn overflowing_scales_and_bounds() {
+        overflow::<DD, 2, 18, 8, 20, 5>();
         overflow::<QD, 4, 18, 10, 19, 5>();
         overflow::<OD, 8, 36, 20, 40, 10>();
     }
