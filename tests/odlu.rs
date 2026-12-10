@@ -675,6 +675,46 @@ fn od_mixed_falls_back_to_od_lu() {
     assert!(rep.fallback && x.iter().zip(&y).all(|(a, w)| a.x == w.x), "{rep:?}");
 }
 
+/// ODMixedLu::pivot_range: the quad-double LU's pivots, bit for bit QDLu's of A rounded to quad-double, their leading
+/// parts within an ulp of ODLu's; and ODLu's where the quad-double LU had a zero pivot. Stated before the run: the
+/// 2 x 2 matrix of `od_mixed_falls_back_to_od_lu` has pivots |a| and 2^-400, which no quad-double LU of it can give.
+#[test]
+fn od_mixed_pivot_range() {
+    let mut r = Rng(83);
+    for (n, par) in [(7, false), (40, false), (40, true)] {
+        let (ld, c) = matrix_od(n, &mut r);
+        let cq: [Vec<f64>; 4] = std::array::from_fn(|q| (0..ld * n).map(|k| entry(&c, k).to_qd().x[q]).collect());
+        let got = ODMixedLu::factor(n, ld, c.clone(), par).unwrap().pivot_range();
+        let qd = QDLu::factor(n, ld, cq, par).unwrap().pivot_range();
+        let od = ODLu::factor(n, ld, c, par).unwrap().pivot_range();
+        assert!(
+            got.0.to_bits() == qd.0.to_bits() && got.1.to_bits() == qd.1.to_bits(),
+            "n = {n}: {got:?} {qd:?}"
+        );
+        let near = |a: f64, b: f64| (a - b).abs() <= f64::EPSILON * b.abs();
+        assert!(
+            near(got.0, od.0) && near(got.1, od.1),
+            "n = {n}: {got:?} against ODLu's {od:?}"
+        );
+    }
+    let (n, ld) = (2, 8);
+    let a = [1.0, 2f64.powi(-60), 2f64.powi(-120), 2f64.powi(-180)];
+    let mut c: [Vec<f64>; 8] = std::array::from_fn(|_| vec![0.0; ld * n]);
+    for o in [0, 1, ld, ld + 1] {
+        for q in 0..4 {
+            c[q][o] = a[q];
+        }
+    }
+    c[4][ld + 1] = 2f64.powi(-400);
+    let got = ODMixedLu::factor(n, ld, c.clone(), false).unwrap().pivot_range();
+    let od = ODLu::factor(n, ld, c, false).unwrap().pivot_range();
+    assert!(
+        got.0.to_bits() == od.0.to_bits() && got.1.to_bits() == od.1.to_bits(),
+        "{got:?} {od:?}"
+    );
+    assert!(got == (2f64.powi(-400), 1.0), "{got:?}");
+}
+
 /// ODMixedLu::solve_t on the systems of `od_mixed_solves_below_od_lu`, A^T x = b. Stated before the run: the bounds of
 /// A x = b, converged within three steps to within 2^-424 of A^-T b relative to its largest entry and within
 /// ODLu::solve_t's error. Control: residuals in quad-double leave x above the bound.
