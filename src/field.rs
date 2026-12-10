@@ -414,6 +414,15 @@ impl<S: Simd, const B: usize> Fl<Ou<S>, B> {
 }
 
 impl<S: Simd, const B: usize> Fl<DV<S>, B> {
+    /// from the 8 B values f(0), ..., f(8 B - 1): lane j is f(j), as `get(j)` reads it
+    pub fn from_fn(mut f: impl FnMut(usize) -> DD) -> Self {
+        let (mut hi, mut lo) = (vec![0.0; 8 * B], vec![0.0; 8 * B]);
+        for j in 0..8 * B {
+            let x = f(j);
+            (hi[j], lo[j]) = (x.hi, x.lo);
+        }
+        Self::load(&hi, &lo)
+    }
     /// from 8 B values (hi, lo)
     pub fn load(hi: &[f64], lo: &[f64]) -> Self {
         let mut r = [DV::zero(); B];
