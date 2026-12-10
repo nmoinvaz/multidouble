@@ -95,8 +95,9 @@ def test_dd_matmul_is_the_exact_product_rounded():
 
 @pytest.mark.parametrize("fast", [False, True])
 def test_dd_matmul_shapes(fast):
-    """empty dimensions give empty or zero products; mismatched shapes raise ValueError, and a vector for B a
-    TypeError (the binding takes matrices)"""
+    """empty dimensions give empty or zero products; mismatched shapes raise ValueError, as does a product whose n k
+    entries overflow (A (2^32, 0) by B (0, 2^32), which hold none), and a vector for B a TypeError (the binding takes
+    matrices)"""
     z = lambda *s: np.zeros(s)
     h, l = md.dd_matmul(z(3, 0), z(3, 0), z(0, 2), z(0, 2), fast=fast)
     assert h.shape == (3, 2) and not h.any() and not l.any()
@@ -106,5 +107,8 @@ def test_dd_matmul_shapes(fast):
         md.dd_matmul(z(3, 4), z(3, 4), z(5, 2), z(5, 2))
     with pytest.raises(ValueError, match=r"\(m, k\)"):
         md.dd_matmul(z(3, 4), z(3, 3), z(4, 2), z(4, 2))
+    if np.dtype(np.intp).itemsize == 8:
+        with pytest.raises(ValueError, match="overflow"):
+            md.dd_matmul(z(2**32, 0), z(2**32, 0), z(0, 2**32), z(0, 2**32), fast=fast)
     with pytest.raises(TypeError):
         md.dd_matmul(z(3, 4), z(3, 4), z(4), z(4))

@@ -63,6 +63,9 @@
 //!   ([`linalg::clu_logdet`]); [`linalg::lu_rect_f64`], the f64 LU of the
 //!   first columns of a rectangular block (the step of a block LU), and [`linalg::StaircaseLu`], the LU of a staircase
 //!   system with one global parameter (the Newton system of multiple shooting) built from those steps.
+//! * [`dot`]: double-double dot products, matrix-vector products and matrix products ([`dot::dd_dot`],
+//!   [`dot::dd_matvec`], [`dot::dd_matmul`]), by default every product's parts kept and each sum rounded once to
+//!   double-double, the same bits on every backend.
 //! * [`dense`]: the inverse ([`dense::inv`]), the solution of a square system ([`dense::solve`]), least squares by
 //!   Householder QR with (A^T A)^-1 ([`dense::lstsq`]) and the eigensystem of a symmetric matrix by cyclic Jacobi
 //!   ([`dense::eigh`]) in double-double, corrected with quad-double residuals and serial in a fixed order, so that they
@@ -91,6 +94,7 @@
 pub mod any_order;
 pub mod dd;
 pub mod dense;
+pub mod dot;
 pub mod dual;
 pub mod dv;
 mod dw;
