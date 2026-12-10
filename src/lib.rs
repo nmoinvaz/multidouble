@@ -62,7 +62,7 @@
 //!   ([`linalg::DDLu::logdet`], [`linalg::QDLu::logdet`]) and the determinant of a complex one
 //!   ([`linalg::clu_logdet`]); [`linalg::lu_rect_f64`], the f64 LU of the
 //!   first columns of a rectangular block (the step of a block LU), and [`linalg::StaircaseLu`], the LU of a staircase
-//!   system with one global parameter (the Newton system of multiple shooting) built from those steps.
+//!   system with global parameters (the Newton system of multiple shooting) built from those steps.
 //! * [`dot`]: double-double dot products, matrix-vector products and matrix products ([`dot::dd_dot`],
 //!   [`dot::dd_matvec`], [`dot::dd_matmul`]), by default each sum rounded once to double-double, the matrix products'
 //!   from 128 up by Ozaki scheme II (on SME where the CPU has it), the same bits on every backend.

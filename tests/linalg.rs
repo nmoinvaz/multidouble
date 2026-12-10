@@ -310,7 +310,21 @@ fn staircase_system(
     inward_from: usize,
     seed: u64,
 ) -> (Vec<f64>, usize, usize, Vec<ColumnGroup>, Vec<(usize, usize)>) {
-    let n = 2 * a + k * b + 1;
+    staircase_system_p(a, b, k, inward_from, seed, 1)
+}
+
+/// `staircase_system` with np parameters, the last np unknowns, and np row0s, the last np rows (np = 1 is it, entry
+/// for entry)
+#[allow(clippy::type_complexity)]
+fn staircase_system_p(
+    a: usize,
+    b: usize,
+    k: usize,
+    inward_from: usize,
+    seed: u64,
+    np: usize,
+) -> (Vec<f64>, usize, usize, Vec<ColumnGroup>, Vec<(usize, usize)>) {
+    let n = 2 * a + k * b + np;
     let ld = ld_for(n);
     let mut r = Rng(seed);
     let mut m = vec![0.0f64; ld * n];
@@ -334,11 +348,15 @@ fn staircase_system(
                 m[(goff[inp] + c) * ld + row] = 0.5 * r.sym() * sc + if c == i % glen[inp] { 1.0 } else { 0.0 };
             }
             m[(goff[tgt] + i) * ld + row] -= 1.0;
-            m[(n - 1) * ld + row] = 5.0 * r.sym();
+            for j in 0..np {
+                m[(n - np + j) * ld + row] = 5.0 * r.sym();
+            }
         }
     }
-    for c in 0..a / 2 {
-        m[c * ld + n - 1] = 0.5 * r.sym() + 0.7;
+    for j in 0..np {
+        for c in 0..a / 2 {
+            m[c * ld + n - np + j] = 0.5 * r.sym() + 0.7;
+        }
     }
     let mut groups = vec![ColumnGroup {
         param: false,
@@ -370,19 +388,33 @@ fn staircase(
     rblocks: &[(usize, usize)],
     control: StaircaseControl,
 ) -> StaircaseLu {
+    staircase_p(m, n, ld, groups, rblocks, 1, control)
+}
+
+/// the staircase LU of the dense matrix m with npar parameters (the row0s and the parameters at indices n - npar..n),
+/// filled from it; npar = 1 by `factor_control`, more by `factor_params`
+fn staircase_p(
+    m: &[f64],
+    n: usize,
+    ld: usize,
+    groups: &[ColumnGroup],
+    rblocks: &[(usize, usize)],
+    npar: usize,
+    control: StaircaseControl,
+) -> StaircaseLu {
     let gs = groups.to_vec();
     let fill = |s: usize, w: &mut [f64], wld: usize, r0: usize| -> Result<(), String> {
         let (p, q) = (gs[s], gs[s + 1]);
-        let np = p.len();
+        let np = p.len_for(npar);
         let (roff, rlen) = rblocks[s];
-        // the column of z index zi in this step: group p, then group q; the parameter -> q's copy
+        // the column of z index zi in this step: group p, then group q; the parameters -> q's copies
         let pos = |zi: usize| -> Option<usize> {
-            if zi == n - 1 {
-                Some(np)
+            if zi >= n - npar {
+                Some(np + zi - (n - npar))
             } else if zi >= p.zoff && zi < p.zoff + p.zlen {
-                Some(p.param as usize + zi - p.zoff)
+                Some(p.len_for(npar) - p.zlen + zi - p.zoff)
             } else if zi >= q.zoff && zi < q.zoff + q.zlen {
-                Some(np + q.param as usize + zi - q.zoff)
+                Some(np + q.len_for(npar) - q.zlen + zi - q.zoff)
             } else {
                 None
             }
@@ -396,15 +428,22 @@ fn staircase(
                 }
             }
             if s == 0 {
-                let v = m[zi * ld + n - 1];
-                if v != 0.0 {
-                    w[pos(zi).unwrap() * wld + r0 - 1] = v;
+                for j in 0..npar {
+                    let v = m[zi * ld + n - npar + j];
+                    if v != 0.0 {
+                        w[pos(zi).unwrap() * wld + r0 - npar + j] = v;
+                    }
                 }
             }
         }
         Ok(())
     };
-    StaircaseLu::factor_control(n, groups.to_vec(), rblocks, n - 1, n - 1, fill, true, control).unwrap()
+    if npar == 1 {
+        StaircaseLu::factor_control(n, groups.to_vec(), rblocks, n - 1, n - 1, fill, true, control).unwrap()
+    } else {
+        let last: Vec<usize> = (n - npar..n).collect();
+        StaircaseLu::factor_params(n, groups.to_vec(), rblocks, &last, &last, fill, true, control).unwrap()
+    }
 }
 
 fn rel_dd(x: &[DD], y: &[DD]) -> f64 {
@@ -418,17 +457,22 @@ fn rel_dd(x: &[DD], y: &[DD]) -> f64 {
 
 /// The staircase LU's solves (f64 factors, double-double solves) agree with the double-double LU of the same f64
 /// matrix (the reference, exact to about cond x 1e-32) as well as the dense f64 LU's solves do (DDLu::factor_f64):
-/// error <= 100 x the dense f64 error + 1e-15, plain and transposed, with outward and inward segments. The controls
-/// (a pivot scaled by 1 + 1e-6; the parameter copies untied) must fail the check.
+/// error <= 100 x the dense f64 error + 1e-15, plain and transposed, with outward and inward segments, with one
+/// parameter and with two and three (`factor_params`). The controls (a pivot scaled by 1 + 1e-6; the parameter copies
+/// untied) must fail the check.
 #[test]
 fn staircase_lu_matches_dense() {
-    for (a, b, k, inward, seed) in [
-        (10, 20, 4, 9, 1),
-        (16, 32, 6, 4, 2),
-        (40, 80, 12, 99, 3),
-        (24, 48, 13, 8, 4),
+    for (a, b, k, inward, seed, npar) in [
+        (10, 20, 4, 9, 1, 1),
+        (16, 32, 6, 4, 2, 1),
+        (40, 80, 12, 99, 3, 1),
+        (24, 48, 13, 8, 4, 1),
+        (10, 20, 4, 9, 5, 2),
+        (16, 32, 6, 4, 6, 2),
+        (24, 48, 13, 8, 7, 2),
+        (12, 24, 5, 3, 8, 3),
     ] {
-        let (m, n, ld, groups, rblocks) = staircase_system(a, b, k, inward, seed);
+        let (m, n, ld, groups, rblocks) = staircase_system_p(a, b, k, inward, seed, npar);
         let dense = DDLu::factor(n, ld, m.clone(), vec![0.0; m.len()], false).unwrap();
         let dense64 = DDLu::factor_f64(n, ld, m.clone(), false).unwrap();
         let rhs: Vec<DD> = (0..n)
@@ -451,7 +495,7 @@ fn staircase_lu_matches_dense() {
             .into_iter()
             .enumerate()
         {
-            let lu = staircase(&m, n, ld, &groups, &rblocks, control);
+            let lu = staircase_p(&m, n, ld, &groups, &rblocks, npar, control);
             for (ti, t) in [false, true].into_iter().enumerate() {
                 let (mut x, mut y) = (rhs.clone(), rhs.clone());
                 if t {
@@ -465,7 +509,7 @@ fn staircase_lu_matches_dense() {
             }
         }
         println!(
-            "a {a} b {b} k {k} (n {n}): error against the dd LU: staircase {:.1e} (transposed {:.1e}), dense f64 LU {:.1e} \
+            "a {a} b {b} k {k} P {npar} (n {n}): error against the dd LU: staircase {:.1e} (transposed {:.1e}), dense f64 LU {:.1e} \
              ({:.1e}); pivot control {:.1e} / {:.1e}; link control {:.1e} / {:.1e}",
             res[0][0], res[0][1], d64[0], d64[1], res[1][0], res[1][1], res[2][0], res[2][1]
         );
@@ -563,6 +607,38 @@ fn staircase_rejects_bad_partitions() {
     assert!(try_factor(groups.clone(), &rb, n - 1, n - 1).is_err());
     assert!(try_factor(groups.clone(), &rblocks, 0, n - 1).is_err()); // row0 inside row block 0
     assert!(try_factor(groups.clone(), &rblocks, n, n - 1).is_err()); // row0 out of range
+                                                                      // two parameters (factor_params): the true layout factors; a count mismatch, a repeated parameter or row0, and a
+                                                                      // parameter inside a group are each reported
+    let (_, n2, _, groups2, rblocks2) = staircase_system_p(6, 12, 3, 2, 5, 2);
+    let try2 = |irows0: &[usize], iparams: &[usize]| {
+        let mut r = Rng(1);
+        let rows: Vec<usize> = rblocks2.iter().map(|b| b.1).collect();
+        StaircaseLu::factor_params(
+            n2,
+            groups2.clone(),
+            &rblocks2,
+            irows0,
+            iparams,
+            |s, w: &mut [f64], wld, r0| {
+                let start = if s == 0 { r0 - 2 } else { r0 };
+                for c in 0..w.len() / wld {
+                    for i in start..r0 + rows[s] {
+                        w[c * wld + i] = r.sym();
+                    }
+                }
+                Ok(())
+            },
+            false,
+            StaircaseControl::None,
+        )
+    };
+    let last = [n2 - 2, n2 - 1];
+    assert!(try2(&last, &last).is_ok());
+    assert!(try2(&last, &[n2 - 2]).is_err()); // one parameter for two row0s
+    assert!(try2(&last, &[n2 - 1, n2 - 1]).is_err()); // a parameter twice
+    assert!(try2(&[n2 - 2, n2 - 2], &last).is_err()); // a row0 twice
+    assert!(try2(&last, &[n2 - 2, 0]).is_err()); // a parameter inside group 0
+    assert!(try2(&[], &[]).is_err()); // no parameter
 }
 
 // ---------------------------------------------------------------------------------------------------------------
