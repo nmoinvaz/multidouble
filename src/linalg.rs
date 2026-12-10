@@ -1817,13 +1817,14 @@ impl Kernel for Gram<'_> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// staircase (almost block diagonal) systems with one global parameter
+// staircase (almost block diagonal) systems with global parameters
 // ---------------------------------------------------------------------------------------------------------------
 //
 // The Newton system of multiple shooting (or collocation) for a boundary-value problem with one unknown parameter,
 // factored without forming the dense matrix. The unknowns z (n of them) are column groups g_0..g_S, contiguous ranges
 // of z, and one parameter z[iparam]; the rows are row blocks r_0..r_{S-1}, contiguous ranges of rows, and one more row
-// row0. Row block s depends on g_s, g_{s+1} and the parameter; row0 on g_0 only (a normalization or phase condition).
+// row0. P parameters (`factor_params`) work the same way with P of everything: P row0s, P copies in each group and P
+// link rows per step; P = 1 is the one-parameter system, bit for bit. Row block s depends on g_s, g_{s+1} and the parameter; row0 on g_0 only (a normalization or phase condition).
 // The parameter enters every row block, so the factorization works on an augmented system with one copy p_s of it in
 // each group from g_1 on (ColumnGroup::param) and link rows p_{s-1} - p_s = 0. Row block s then touches g_s and g_{s+1}
 // only, and Gaussian elimination with partial pivoting runs in steps: step s factors the columns of g_s, its pivot
@@ -1840,8 +1841,8 @@ impl Kernel for Gram<'_> {
 // the parameter into every p_s and S the selection of the non-link rows, J = S J_aug E, so J^-1 = P J_aug^-1 S^T and
 // J^-T = S J_aug^-T P^T for any P with P E = I; P reads the parameter from its first copy.
 
-/// A column group of a `StaircaseLu`'s augmented system: a copy of the parameter first if `param`, then the unknowns
-/// z[zoff..zoff + zlen].
+/// A column group of a `StaircaseLu`'s augmented system: a copy of each parameter first if `param` (in the order of
+/// the parameters' indices), then the unknowns z[zoff..zoff + zlen].
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnGroup {
     pub param: bool,
@@ -1850,16 +1851,21 @@ pub struct ColumnGroup {
 }
 
 impl ColumnGroup {
+    /// the group's columns with one parameter
     pub fn len(&self) -> usize {
-        self.zlen + self.param as usize
+        self.len_for(1)
+    }
+    /// the group's columns with np parameters
+    pub fn len_for(&self, np: usize) -> usize {
+        self.zlen + if self.param { np } else { 0 }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
-/// One elimination step: rows 0..nc carried from the previous step, row nc the extra row (row0 or a link row), rows
-/// nc + 1..nr the residual rows roff..roff + rlen; np pivot columns (this step's group), nrc right columns (the next).
+/// One elimination step: rows 0..nc carried from the previous step, rows nc..nc + P the extra rows (the row0s or the
+/// link rows; none in the last step), rows nc + P..nr the residual rows roff..roff + rlen; np pivot columns (this step's group), nrc right columns (the next).
 struct Step {
     nc: usize,
     nr: usize,
@@ -1882,11 +1888,11 @@ pub struct StaircaseLu {
     pub n: usize,
     groups: Vec<ColumnGroup>,
     steps: Vec<Step>,
-    /// index of the group whose parameter copy is read as the parameter, and the parameter's index in z
+    /// index of the group whose parameter copies are read as the parameters, and the parameters' indices in z
     gparam: usize,
-    iparam: usize,
-    /// row0's index in the original rows
-    irow0: usize,
+    iparams: Vec<usize>,
+    /// the row0s' indices in the original rows
+    irows0: Vec<usize>,
     /// seconds spent in fill (building the blocks) and in the factorization
     pub t_fill: f64,
     pub t_factor: f64,
@@ -1908,8 +1914,9 @@ fn f64dd(x: f64) -> DD {
 }
 
 impl StaircaseLu {
-    /// Build and factor. groups: g_0..g_S (g_0 without a parameter copy); `rblocks[s]` (s < S): the rows (offset,
-    /// count) of row block s; irow0: row0's index; iparam: the parameter's index in z. fill(s, w, ld, r0) writes row
+    /// Build and factor, with one parameter (`factor_params` with P = 1). groups: g_0..g_S (g_0 without a parameter
+    /// copy); `rblocks[s]` (s < S): the rows (offset, count) of row block s; irow0: row0's index; iparam: the
+    /// parameter's index in z. fill(s, w, ld, r0) writes row
     /// block s into rows r0..r0 + rlen of the step's ld x (np + nrc) column-major array w (columns: g_s, then
     /// g_{s+1}, each with its parameter copy first if it has one; the parameter's column of row block s is g_{s+1}'s
     /// copy), and for s = 0 also row0 at row r0 - 1; the array is zero elsewhere. The link rows are written here.
@@ -1927,7 +1934,16 @@ impl StaircaseLu {
     where
         F: FnMut(usize, &mut [f64], usize, usize) -> Result<(), String>,
     {
-        Self::factor_control(n, groups, rblocks, irow0, iparam, fill, par, StaircaseControl::None)
+        Self::factor_params(
+            n,
+            groups,
+            rblocks,
+            &[irow0],
+            &[iparam],
+            fill,
+            par,
+            StaircaseControl::None,
+        )
     }
 
     /// `factor` with a deliberate breakage (`StaircaseControl`), for checks that must be able to fail.
@@ -1938,6 +1954,28 @@ impl StaircaseLu {
         rblocks: &[(usize, usize)],
         irow0: usize,
         iparam: usize,
+        fill: F,
+        par: bool,
+        control: StaircaseControl,
+    ) -> Result<StaircaseLu, String>
+    where
+        F: FnMut(usize, &mut [f64], usize, usize) -> Result<(), String>,
+    {
+        Self::factor_params(n, groups, rblocks, &[irow0], &[iparam], fill, par, control)
+    }
+
+    /// `factor_control` with P parameters: irows0 the P row0s' indices, iparams the P parameters' indices in z (P >= 1,
+    /// the same P for both). Each group with `param` holds a copy of every parameter first, in the order of iparams;
+    /// fill writes the row0s at rows r0 - P..r0 for s = 0, in the order of irows0, and the parameters' columns of row
+    /// block s are g_{s+1}'s copies. Step s > 0 has P link rows, one per parameter. With P = 1 the factors and the
+    /// solves are bitwise `factor_control`'s.
+    #[allow(clippy::too_many_arguments)]
+    pub fn factor_params<F>(
+        n: usize,
+        groups: Vec<ColumnGroup>,
+        rblocks: &[(usize, usize)],
+        irows0: &[usize],
+        iparams: &[usize],
         mut fill: F,
         par: bool,
         control: StaircaseControl,
@@ -1946,7 +1984,8 @@ impl StaircaseLu {
         F: FnMut(usize, &mut [f64], usize, usize) -> Result<(), String>,
     {
         let ns = groups.len();
-        if ns < 2 || rblocks.len() != ns - 1 || groups[0].param {
+        let npar = iparams.len();
+        if ns < 2 || rblocks.len() != ns - 1 || groups[0].param || npar == 0 || irows0.len() != npar {
             return Err("staircase LU: bad layout".into());
         }
         let gparam = groups
@@ -1954,8 +1993,11 @@ impl StaircaseLu {
             .position(|g| g.param)
             .ok_or("staircase LU: no parameter copy")?;
         // the column groups with the parameter, and the row blocks with row0, must each cover 0..n exactly once
-        let cols = groups.iter().map(|g| (g.zoff, g.zlen)).chain([(iparam, 1)]);
-        let rows = rblocks.iter().copied().chain([(irow0, 1)]);
+        let cols = groups
+            .iter()
+            .map(|g| (g.zoff, g.zlen))
+            .chain(iparams.iter().map(|&i| (i, 1)));
+        let rows = rblocks.iter().copied().chain(irows0.iter().map(|&i| (i, 1)));
         for (what, parts) in [
             ("column groups and the parameter", cols.collect::<Vec<_>>()),
             ("row blocks and row0", rows.collect()),
@@ -1980,10 +2022,10 @@ impl StaircaseLu {
         let mut nc = 0usize;
         let (mut t_fill, mut t_factor) = (0.0f64, 0.0f64);
         for s in 0..ns {
-            let np = groups[s].len();
-            let nrc = if s + 1 < ns { groups[s + 1].len() } else { 0 };
+            let np = groups[s].len_for(npar);
+            let nrc = if s + 1 < ns { groups[s + 1].len_for(npar) } else { 0 };
             let (roff, rlen) = if s + 1 < ns { rblocks[s] } else { (0, 0) };
-            let nnew = if s + 1 < ns { 1 + rlen } else { 0 };
+            let nnew = if s + 1 < ns { npar + rlen } else { 0 };
             let nr = nc + nnew;
             if nr < np {
                 return Err(format!("staircase LU: step {s} has {nr} rows for {np} pivots"));
@@ -1999,17 +2041,19 @@ impl StaircaseLu {
             }
             if s + 1 < ns {
                 if s > 0 {
-                    // link row p_{s-1} - p_s = 0 (both groups start with their parameter copy)
+                    // link rows p_{s-1} - p_s = 0, one per parameter (both groups start with their parameter copies)
                     if !(groups[s].param && groups[s + 1].param) {
                         return Err("staircase LU: a link row needs parameter copies on both sides".into());
                     }
-                    if control != StaircaseControl::Link {
-                        w[nc] = 1.0;
+                    for j in 0..npar {
+                        if control != StaircaseControl::Link {
+                            w[j * ld + nc + j] = 1.0;
+                        }
+                        w[(np + j) * ld + nc + j] = -1.0;
                     }
-                    w[np * ld + nc] = -1.0;
                 }
                 let t = std::time::Instant::now();
-                fill(s, &mut w, ld, nc + 1)?;
+                fill(s, &mut w, ld, nc + npar)?;
                 t_fill += t.elapsed().as_secs_f64();
             }
             let mut perm = vec![0usize; np];
@@ -2053,8 +2097,8 @@ impl StaircaseLu {
             groups,
             steps,
             gparam,
-            iparam,
-            irow0,
+            iparams: iparams.to_vec(),
+            irows0: irows0.to_vec(),
             t_fill,
             t_factor,
         })
@@ -2105,7 +2149,11 @@ impl StaircaseLu {
                 for (s, st) in self.steps.iter().enumerate() {
                     let mut v = carry;
                     if s + 1 < ns {
-                        v.push(if s == 0 { b[self.irow0] } else { DD::ZERO });
+                        if s == 0 {
+                            v.extend(self.irows0.iter().map(|&i| b[i]));
+                        } else {
+                            v.resize(v.len() + self.irows0.len(), DD::ZERO);
+                        }
                         v.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
                     }
                     debug_assert_eq!(v.len(), st.nr);
@@ -2153,10 +2201,12 @@ impl StaircaseLu {
                     xs[s] = y;
                 }
                 for (s, g) in self.groups.iter().enumerate() {
-                    let o = g.param as usize;
+                    let o = g.len_for(self.iparams.len()) - g.zlen;
                     b[g.zoff..g.zoff + g.zlen].copy_from_slice(&xs[s][o..o + g.zlen]);
                     if s == self.gparam {
-                        b[self.iparam] = xs[s][0];
+                        for (j, &i) in self.iparams.iter().enumerate() {
+                            b[i] = xs[s][j];
+                        }
                     }
                 }
             },
@@ -2173,7 +2223,11 @@ impl StaircaseLu {
             let st = &self.steps[s];
             let mut v: Vec<DD> = Vec::with_capacity(st.np);
             if g.param {
-                v.push(if s == self.gparam { b[self.iparam] } else { DD::ZERO });
+                v.extend(
+                    self.iparams
+                        .iter()
+                        .map(|&i| if s == self.gparam { b[i] } else { DD::ZERO }),
+                );
             }
             v.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
             if s > 0 {
@@ -2222,9 +2276,12 @@ impl StaircaseLu {
             }
             if s + 1 < ns {
                 if s == 0 {
-                    out[self.irow0] = v[st.nc];
+                    for (j, &i) in self.irows0.iter().enumerate() {
+                        out[i] = v[st.nc + j];
+                    }
                 }
-                out[st.roff..st.roff + st.rlen].copy_from_slice(&v[st.nc + 1..st.nr]);
+                let e = st.nc + self.irows0.len();
+                out[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
             }
             v.truncate(st.nc);
             adj = v;
@@ -2317,7 +2374,11 @@ impl StaircaseLu {
                 for (s, st) in self.steps.iter().enumerate() {
                     let mut v = carry;
                     if s + 1 < ns {
-                        v.push(if s == 0 { b[self.irow0] } else { DV::zero() });
+                        if s == 0 {
+                            v.extend(self.irows0.iter().map(|&i| b[i]));
+                        } else {
+                            v.resize(v.len() + self.irows0.len(), DV::zero());
+                        }
                         v.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
                     }
                     for k in 0..st.np {
@@ -2368,10 +2429,12 @@ impl StaircaseLu {
                     xs[s] = y;
                 }
                 for (s, g) in self.groups.iter().enumerate() {
-                    let o = g.param as usize;
+                    let o = g.len_for(self.iparams.len()) - g.zlen;
                     b[g.zoff..g.zoff + g.zlen].copy_from_slice(&xs[s][o..o + g.zlen]);
                     if s == self.gparam {
-                        b[self.iparam] = xs[s][0];
+                        for (j, &i) in self.iparams.iter().enumerate() {
+                            b[i] = xs[s][j];
+                        }
                     }
                 }
             },
@@ -2394,7 +2457,11 @@ impl StaircaseLu {
                     let st = &self.steps[s];
                     let mut v: Vec<DV<S>> = Vec::with_capacity(st.np);
                     if g.param {
-                        v.push(if s == self.gparam { b[self.iparam] } else { DV::zero() });
+                        v.extend(
+                            self.iparams
+                                .iter()
+                                .map(|&i| if s == self.gparam { b[i] } else { DV::zero() }),
+                        );
                     }
                     v.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
                     if s > 0 {
@@ -2441,9 +2508,12 @@ impl StaircaseLu {
                     }
                     if s + 1 < ns {
                         if s == 0 {
-                            out[self.irow0] = v[st.nc];
+                            for (j, &i) in self.irows0.iter().enumerate() {
+                                out[i] = v[st.nc + j];
+                            }
                         }
-                        out[st.roff..st.roff + st.rlen].copy_from_slice(&v[st.nc + 1..st.nr]);
+                        let e = st.nc + self.irows0.len();
+                        out[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
                     }
                     v.truncate(st.nc);
                     adj = v;
@@ -5721,7 +5791,11 @@ mod tests {
         for (s, st) in lu.steps.iter().enumerate() {
             let mut v = carry;
             if s + 1 < ns {
-                v.push(if s == 0 { b[lu.irow0] } else { DD::ZERO });
+                if s == 0 {
+                    v.extend(lu.irows0.iter().map(|&i| b[i]));
+                } else {
+                    v.resize(v.len() + lu.irows0.len(), DD::ZERO);
+                }
                 v.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
             }
             for k in 0..st.np {
@@ -5767,10 +5841,12 @@ mod tests {
             xs[s] = y;
         }
         for (s, g) in lu.groups.iter().enumerate() {
-            let o = g.param as usize;
+            let o = g.len_for(lu.iparams.len()) - g.zlen;
             b[g.zoff..g.zoff + g.zlen].copy_from_slice(&xs[s][o..o + g.zlen]);
             if s == lu.gparam {
-                b[lu.iparam] = xs[s][0];
+                for (j, &i) in lu.iparams.iter().enumerate() {
+                    b[i] = xs[s][j];
+                }
             }
         }
     }
