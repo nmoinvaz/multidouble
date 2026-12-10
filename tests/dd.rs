@@ -607,3 +607,33 @@ fn dd_prints_and_reads_decimals() {
     };
     assert_ne!(format!("{up}"), format!("{third}"));
 }
+
+/// Exponents past f64's range parse at once to what rounding gives them, in double-, quad- and octo-double, without
+/// forming 10^(10^9): ±1e1000000000 is ±inf, ±1e-1000000000 and 0e1000000000 a zero of that sign, and "-0" keeps its
+/// sign. Controls: values at the range's edges still parse by rounding: 1e308 and 1.7976931348623157e308 are finite,
+/// 1.8e308 infinite, 4.9406564584124654e-324 and 2.5e-324 the least subnormal, 2.4e-324 zero, and 1 written with 400
+/// zeros and e-400 is 1.
+#[test]
+fn far_exponents_parse_at_once() {
+    use multidouble::od::OD;
+    let lead = |s: &str| {
+        let (d, q, o) = (DD::parse(s).unwrap(), QD::parse(s).unwrap(), OD::parse(s).unwrap());
+        assert_eq!(d.hi.to_bits(), q.x[0].to_bits(), "{s}: DD and QD");
+        assert_eq!(o.x[0].to_bits(), q.x[0].to_bits(), "{s}: OD and QD");
+        d.hi
+    };
+    assert_eq!(lead("1e1000000000"), f64::INFINITY);
+    assert_eq!(lead("-1e1000000000"), f64::NEG_INFINITY);
+    for s in ["1e-1000000000", "0e1000000000", "0", "1e-326"] {
+        assert_eq!(lead(s).to_bits(), 0.0f64.to_bits(), "{s}");
+        assert_eq!(lead(&format!("-{s}")).to_bits(), (-0.0f64).to_bits(), "-{s}");
+    }
+    // controls
+    assert_eq!(lead("1e308"), 1e308);
+    assert_eq!(lead("1.7976931348623157e308"), f64::MAX);
+    assert_eq!(lead("1.8e308"), f64::INFINITY);
+    let least = f64::from_bits(1);
+    assert_eq!((lead("4.9406564584124654e-324"), lead("2.5e-324")), (least, least));
+    assert_eq!(lead("2.4e-324"), 0.0);
+    assert_eq!(lead(&format!("1{}e-400", "0".repeat(400))), 1.0);
+}
