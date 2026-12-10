@@ -30,11 +30,23 @@ pub fn two_prod(a: f64, b: f64) -> (f64, f64) {
 /// 2^e as an f64 from its bits, exact for -1074 <= e <= 1023 and +inf for e = 1024: the powers of two of the crate,
 /// whose value `f64::powi` leaves to the optimizer (a constant folded by the compiling host's `pow`, 2^-1074 as 0 at
 /// run time)
-pub(crate) const fn pow2i(e: i32) -> f64 {
+pub const fn pow2i(e: i32) -> f64 {
     if e >= -1022 {
         f64::from_bits(((e + 1023) as u64) << 52)
     } else {
         f64::from_bits(1u64 << (e + 1074))
+    }
+}
+
+/// floor(log2 |a|) from a's bits, for a finite and nonzero, subnormal ones included: the e with 2^e <= |a| < 2^(e + 1)
+/// that `pow2i` takes, where `a.log2().floor()` can round up just below a power of two (f64::MAX's log2 rounds to
+/// 1024). An infinite or NaN a gives 1023, a zero -1075.
+pub const fn ilog2(a: f64) -> i32 {
+    let b = a.to_bits();
+    match ((b >> 52) & 0x7ff) as i32 {
+        0 => 63 - (b & ((1 << 52) - 1)).leading_zeros() as i32 - 1074,
+        0x7ff => 1023,
+        ex => ex - 1023,
     }
 }
 
@@ -403,9 +415,57 @@ impl DdAcc {
 
 #[cfg(test)]
 mod tests {
-    use super::powi_overflows;
+    use super::{ilog2, pow2i, powi_overflows};
     use crate::exact::Dy;
     use crate::od::OD;
+
+    /// the first e from -1074 to 1023 where f(e) differs from the product of doubles or halves that reaches 2^e
+    fn pow2_mismatch(f: impl Fn(i32) -> f64) -> Option<i32> {
+        let mut p = 1.0f64;
+        for e in 0..=1023 {
+            if f(e) != p {
+                return Some(e);
+            }
+            p *= 2.0;
+        }
+        let mut p = 1.0f64;
+        for e in (-1074..=0).rev() {
+            if f(e) != p {
+                return Some(e);
+            }
+            p *= 0.5;
+        }
+        None
+    }
+
+    /// pow2i against the products of halves and doubles that reach each exponent, every e from -1074 to 1023, and
+    /// 2^1024 infinite; ilog2 of 2^e, of its negation and of the f64s below and above it, of f64::MAX and of a
+    /// subnormal, and its values at zero, infinity and NaN. Controls: a pow2i without its subnormal branch fails the
+    /// products below 2^-1022, and floor(log2 a), which rounds up just below a power of two, fails at f64::MAX.
+    #[test]
+    fn pow2i_and_ilog2_from_bits() {
+        assert_eq!(pow2_mismatch(pow2i), None);
+        assert_eq!(pow2i(1024), f64::INFINITY);
+        assert_eq!(
+            pow2_mismatch(|e| f64::from_bits(((e + 1023).max(0) as u64) << 52)),
+            Some(-1023),
+            "control: the pow2i without subnormals was not caught"
+        );
+        for e in -1074..=1023 {
+            let x = pow2i(e);
+            assert_eq!((ilog2(x), ilog2(-x)), (e, e));
+            // above 2^-1074 the f64 below 2^e is in the binade below
+            if e > -1074 {
+                assert_eq!(ilog2(x.next_up()), e);
+                assert_eq!(ilog2(x.next_down()), e - 1);
+            }
+        }
+        assert_eq!(ilog2(f64::MAX), 1023);
+        assert_eq!(ilog2(3.0 * pow2i(-1074)), -1073);
+        assert_eq!((ilog2(0.0), ilog2(f64::INFINITY), ilog2(f64::NAN)), (-1075, 1023, 1023));
+        let by_log2 = |a: f64| a.log2().floor() as i32;
+        assert_ne!(by_log2(f64::MAX), 1023, "control: floor(log2 a) was not caught");
+    }
 
     /// RN(RN(log2 |h|) k) > 1023, `DD::powi`'s test before, with log2 correctly rounded from octo-double (certified
     /// 2^-400 relative away from a rounding boundary)
