@@ -63,14 +63,14 @@ dependencies = [
 
 [[package]]
 name = "multidouble"
-version = "7.0.2"
+version = "7.1.0"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "multidouble-python"
-version = "7.0.2"
+version = "7.1.0"
 dependencies = [
  "multidouble",
  "numpy",
