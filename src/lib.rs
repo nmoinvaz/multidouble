@@ -65,7 +65,7 @@
 //!   system with global parameters (the Newton system of multiple shooting) built from those steps.
 //! * [`dot`]: double-double dot products, matrix-vector products and matrix products ([`dot::dd_dot`],
 //!   [`dot::dd_matvec`], [`dot::dd_matmul`]), by default each sum rounded once to double-double, the matrix products'
-//!   from 128 up by Ozaki scheme II (on SME where the CPU has it), the same bits on every backend.
+//!   from 128 up by Ozaki scheme II, the same bits on every backend.
 //! * [`dense`]: the inverse ([`dense::inv`]), the solution of a square system ([`dense::solve`]), least squares by
 //!   Householder QR with (A^T A)^-1 ([`dense::lstsq`]) and the eigensystem of a symmetric matrix by cyclic Jacobi
 //!   ([`dense::eigh`]) in double-double, corrected with quad-double residuals and serial in a fixed order, so that they

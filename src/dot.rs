@@ -1,9 +1,8 @@
 //! Double-double dot products, matrix-vector products and matrix products of (hi, lo) slices, 8 lanes at a time on the
 //! best SIMD backend, the same bits on every backend. By default each sum is rounded once to double-double, every
-//! product's parts kept, and `dd_matmul` forms its sums by Ozaki scheme II from `OZAKI_MIN` up (`crate::ozaki`), on
-//! SME's outer products where the CPU has them. With `fast`, in about 40% of the time, each lane sums its products by
-//! `DDotAcc` and the lanes are added in double-double. The Python package's `dd_dot`, `dd_matvec` and `dd_matmul` are
-//! these.
+//! product's parts kept, and `dd_matmul` forms its sums by Ozaki scheme II from `OZAKI_MIN` up (`crate::ozaki`). With
+//! `fast`, in about 40% of the time, each lane sums its products by `DDotAcc` and the lanes are added in double-double.
+//! The Python package's `dd_dot`, `dd_matvec` and `dd_matmul` are these.
 use crate::dd::{self, DD};
 use crate::dv::{self, DDotAcc, DV};
 use crate::ozaki::Dd;
@@ -49,14 +48,13 @@ pub fn dd_matvec(n: usize, m: usize, a: (&[f64], &[f64]), v: (&[f64], &[f64]), f
 /// bits on every backend, barring underflow and overflow.
 ///
 /// By default each entry is a sum rounded once to double-double, hi the float nearest it and lo the float nearest the
-/// rest. From n, m and k of `OZAKI_MIN` up (and m up to 3872) the sums are Ozaki scheme II's (`crate::ozaki`): each
-/// row of A and column of B scaled to integers below 2^186, their products formed exactly from residues modulo 18
-/// primes, on SME's outer products where the CPU has them (Apple M4 and later), the same bits as without. A sum then
-/// errs by at most about 2^-174.7 sum_l |a_il b_lj| before the rounding; an entry whose bound could be larger (a row
-/// or column spanning many binades) or that cancels to exactly zero takes `dd_dot`'s sum instead. Other products
+/// rest. From n, m and k of `OZAKI_MIN` up (and m up to 3872) the sums are Ozaki scheme II's (`crate::ozaki`): each row
+/// of A and column of B scaled to integers below 2^186, their products formed exactly from residues modulo 18 primes. A
+/// sum then errs by at most about 2^-174.7 sum_l |a_il b_lj| before the rounding; an entry whose bound could be larger
+/// (a row or column spanning many binades) or that cancels to exactly zero takes `dd_dot`'s sum instead. Other products
 /// take `dd_dot`'s sums, within about 2^-142 sum_l |a_il b_lj| for normalized pairs, by `ExactRows` on B^T and A^T,
-/// which gives C^T, so their column j is bitwise `dd_matvec(A, B[:, j])`. The two give the same double-double but
-/// where a sum lies within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding.
+/// which gives C^T, so their column j is bitwise `dd_matvec(A, B[:, j])`. The two give the same double-double but where
+/// a sum lies within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding.
 ///
 /// With fast, each entry is `dd_dot` with fast of a row of A and a column of B, column j bitwise `dd_matvec(A, B[:,
 /// j])` with fast, within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_l |a_il b_lj|, u^2 = 2^-106.
@@ -88,7 +86,7 @@ pub const OZAKI_MIN: usize = 128;
 enum Way {
     /// `dd_dot` with fast
     Fast,
-    /// the default: `Ozaki` with sme where `by_ozaki`, else `Exact`
+    /// the default: `Ozaki` without sme where `by_ozaki`, else `Exact`
     Auto,
     /// `dd_dot`'s sums by `ExactRows`
     Exact,
@@ -196,8 +194,10 @@ impl Kernel for MatMulOf<'_> {
         // B's columns, each contiguous
         let (bth, btl) = (transposed(b.0, m, k), transposed(b.1, m, k));
         let way = match way {
+            // Not on SME: on an Apple M5 its products at n = 256 and 512 took 11% to 12% more time than the backend's
+            // with the other cores idle, and 16% to 22% less only beside a busy one.
             Way::Auto if by_ozaki(n, m, k) => Way::Ozaki {
-                sme: true,
+                sme: false,
                 drop_last: false,
                 no_fallback: false,
             },
