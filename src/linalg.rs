@@ -3211,9 +3211,17 @@ fn qd_rows<S: Simd>(v: &[QD], i: usize) -> QV<S> {
     QV::from_lanes(&std::array::from_fn(|t| v.get(i + t).copied().unwrap_or(QD::ZERO)))
 }
 
+/// whether 8 rows of a column of A are zero, read from the leading parts of normalized entries. The residuals skip
+/// them, as the solves' row updates do: a product of zeros and a finite x adds only zeros to `ODotAcc`'s levels,
+/// which leaves their bits as they were, since a level is never -0.
+#[inline(always)]
+fn zero_rows(lead: &[f64]) -> bool {
+    lead.iter().all(|&v| v == 0.0)
+}
+
 /// out_i = b_i - sum_k a_ik x_k for the n rows of A, in octo-double and rounded to quad-double: 8 rows at a time on
-/// `ODotAcc`, b first and then the columns in order (A's parts column-major with leading dimension ld, the padding
-/// rows zero)
+/// `ODotAcc`, b first and then the columns in order, skipping 8 rows of a column that are zero (A's parts
+/// column-major with leading dimension ld, the padding rows zero)
 #[inline(always)]
 fn resid_od<S: Simd>(ld: usize, a: &[Vec<f64>; 4], b: &[QD], x: &[OD], out: &mut [QD]) {
     let n = b.len();
@@ -3222,6 +3230,9 @@ fn resid_od<S: Simd>(ld: usize, a: &[Vec<f64>; 4], b: &[QD], x: &[OD], out: &mut
         let mut acc = ODotAcc::<S>::zero().add(OV::from_qv(qd_rows(b, i)));
         for (k, xk) in nx.iter().enumerate() {
             let o = k * ld + i;
+            if zero_rows(&a[0][o..o + 8]) {
+                continue;
+            }
             let col = QV::<S>::load(&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]);
             acc.add_prod_mut(&OV::from_qv(col), xk);
         }
@@ -3935,12 +3946,13 @@ pub const OD_REFINE_STEPS: usize = 10;
 /// each solve refined in octo-double (Moler's iterative refinement, as `QDLu::solve_refined`), and `ODLu` factored
 /// only where the refinement cannot reach its accuracy. The quad-double LU takes about a quarter of `ODLu`'s time and a
 /// step costs about n^2 octo-double products, so that a well-conditioned solve (two steps) takes about a third of
-/// `ODLu`'s time. Its x is more accurate than `ODLu`'s: the residual on `ODotAcc` errs far less than `ODLu`'s factors,
-/// each update of which rounds to octo-double. Where the refinement falls back, the solve costs about a third more
-/// than `ODLu`'s. `solve_t` solves A^T x = b the same way, and `solve_many` several right-hand sides. A column of
-/// A x = b costs about 1.8 of `ODLu`'s solves, so that past about 15 right-hand sides (at n = 100 and 200, measured)
-/// `ODLu` takes less time, while this x stays the more accurate; a column of A^T x = b costs about what the scalar
-/// `ODLu::solve_t` does.
+/// `ODLu`'s time. A step's residual skips 8 rows of a column of A that are zero, as `ODLu`'s solve skips them in its
+/// factors, so that a block-sparse A's solve keeps about the same ratio to `ODLu`'s as a dense one's. Its x is more
+/// accurate than `ODLu`'s: the residual on `ODotAcc` errs far less than `ODLu`'s factors, each update of which rounds
+/// to octo-double. Where the refinement falls back, the solve costs about a third more than `ODLu`'s. `solve_t` solves
+/// A^T x = b the same way, and `solve_many` several right-hand sides. A column of A x = b costs about 1.8 of `ODLu`'s
+/// solves, so that past about 15 right-hand sides (at n = 100 and 200, measured) `ODLu` takes less time, while this x
+/// stays the more accurate; a column of A^T x = b costs about what the scalar `ODLu::solve_t` does.
 pub struct ODMixedLu {
     /// the order
     pub n: usize,
@@ -4232,8 +4244,8 @@ fn od_rows<S: Simd>(v: &[OD], i: usize) -> OV<S> {
 }
 
 /// out_i = b_i - sum_k a_ik x_k for the n rows of A, in octo-double and rounded to quad-double: 8 rows at a time on
-/// `ODotAcc`, b first and then the columns in order (A's parts column-major with leading dimension ld, the padding
-/// rows zero)
+/// `ODotAcc`, b first and then the columns in order, skipping 8 rows of a column that are zero (A's parts
+/// column-major with leading dimension ld, the padding rows zero)
 #[inline(always)]
 fn resid_mixed<S: Simd>(ld: usize, a: &[Vec<f64>; 8], b: &[OD], x: &[OD], out: &mut [QD]) {
     let n = b.len();
@@ -4242,6 +4254,9 @@ fn resid_mixed<S: Simd>(ld: usize, a: &[Vec<f64>; 8], b: &[OD], x: &[OD], out: &
         let mut acc = ODotAcc::<S>::zero().add(od_rows(b, i));
         for (k, xk) in nx.iter().enumerate() {
             let o = k * ld;
+            if zero_rows(&a[0][o + i..o + i + 8]) {
+                continue;
+            }
             acc.add_prod_mut(&load_ov::<S>(std::array::from_fn(|q| &a[q][o..]), i), xk);
         }
         let v = acc.finish();
@@ -4410,6 +4425,115 @@ mod od_lu_tests {
         assert_eq!(want.iter().zip(&wrong).filter(|(a, b)| a != b).count(), 1);
         println!(
             "ODLu bitwise the same on {:?}",
+            ran.iter().map(|r| r.0).collect::<Vec<_>>()
+        );
+    }
+
+    /// `resid_mixed` of A and b, and `resid_od` of their quad-double leading parts, on one backend
+    #[derive(Clone)]
+    struct ResidOnBackend {
+        ld: usize,
+        a: [Vec<f64>; 8],
+        b: Vec<OD>,
+        x: Vec<OD>,
+    }
+
+    impl Kernel for ResidOnBackend {
+        type Output = [Vec<QD>; 2];
+        #[inline(always)]
+        fn run<S: Simd>(self) -> [Vec<QD>; 2] {
+            let n = self.b.len();
+            let a4: [Vec<f64>; 4] = std::array::from_fn(|q| self.a[q].clone());
+            let b4: Vec<QD> = self.b.iter().map(|v| v.to_qd()).collect();
+            let (mut m, mut o) = (vec![QD::ZERO; n], vec![QD::ZERO; n]);
+            resid_mixed::<S>(self.ld, &self.a, &self.b, &self.x, &mut m);
+            resid_od::<S>(self.ld, &a4, &b4, &self.x, &mut o);
+            [m, o]
+        }
+    }
+
+    /// b_i - sum_k a_ik x_k for every row on the scalar `OdAcc`, b first and then every column in order, except the
+    /// 8 rows of column k from row 8 r where drop is (r, k)
+    fn resid_every_column(
+        b: impl Fn(usize) -> OD,
+        a: impl Fn(usize, usize) -> OD,
+        x: &[OD],
+        drop: Option<(usize, usize)>,
+    ) -> Vec<QD> {
+        (0..x.len())
+            .map(|i| {
+                (0..x.len())
+                    .filter(|&k| drop != Some((i / 8, k)))
+                    .fold(crate::od::OdAcc::zero().add(b(i)), |acc, k| {
+                        acc.add_prod(a(i, k), -x[k])
+                    })
+                    .finish()
+                    .to_qd()
+            })
+            .collect()
+    }
+
+    /// The refinement residuals skip 8 rows of a column that are zero. Pass: on every backend, `resid_mixed` and
+    /// `resid_od` of a banded A (zero 8-row blocks off the band, and rows 16..24 zero in every column) with b holding
+    /// zeros and -0 and x of both signs give the bits of the sums over every column on `OdAcc`. Control: the sums with
+    /// one nonzero 8-row block left out differ.
+    #[test]
+    fn resid_skips_zero_rows_bitwise() {
+        let n = 45;
+        let (ld, mut a, b) = od_case(n, 1);
+        for part in a.iter_mut() {
+            for k in 0..n {
+                part[k * ld + 16..k * ld + 24].fill(0.0);
+            }
+        }
+        let x: Vec<OD> = (0..n)
+            .map(|k| {
+                let v = b[(7 * k + 3) % n] + OD::from_f64(0.5);
+                if k % 2 == 0 {
+                    v
+                } else {
+                    -v
+                }
+            })
+            .collect();
+        let mut skipped = 0;
+        for i in (0..n).step_by(8) {
+            skipped += (0..n).filter(|&k| zero_rows(&a[0][k * ld + i..k * ld + i + 8])).count();
+        }
+        assert!(skipped > n, "only {skipped} zero blocks");
+        let a8 = |i: usize, k: usize| OD {
+            x: std::array::from_fn(|q| a[q][k * ld + i]),
+        };
+        let a4 = |i: usize, k: usize| {
+            OD::from_qd(QD {
+                x: std::array::from_fn(|q| a[q][k * ld + i]),
+            })
+        };
+        let want = [
+            resid_every_column(|i| b[i], a8, &x, None),
+            resid_every_column(|i| OD::from_qd(b[i].to_qd()), a4, &x, None),
+        ];
+        let bits = |v: &[QD]| v.iter().flat_map(|q| q.x.map(f64::to_bits)).collect::<Vec<u64>>();
+        let ran = simd::for_each_available(ResidOnBackend {
+            ld,
+            a: a.clone(),
+            b: b.clone(),
+            x: x.clone(),
+        });
+        for (name, got) in &ran {
+            for (f, (g, w)) in ["resid_mixed", "resid_od"].iter().zip(got.iter().zip(&want)) {
+                let differ = bits(g).iter().zip(&bits(w)).filter(|(p, q)| p != q).count();
+                assert_eq!(differ, 0, "{f} on {name}: {differ} of {} words differ", 4 * n);
+            }
+        }
+        let wrong = resid_every_column(|i| b[i], a8, &x, Some((0, 0)));
+        assert_ne!(
+            bits(&wrong),
+            bits(&want[0]),
+            "control: a nonzero block left out went unseen"
+        );
+        println!(
+            "{skipped} zero blocks skipped, the sums' bits on {:?}",
             ran.iter().map(|r| r.0).collect::<Vec<_>>()
         );
     }
