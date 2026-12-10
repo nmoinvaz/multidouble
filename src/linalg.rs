@@ -4005,6 +4005,16 @@ impl ODMixedLu {
         Ok(lu)
     }
 
+    /// min and max |u_kk| (leading parts) of the quad-double LU, or of `ODLu` where the quad-double LU had a zero
+    /// pivot. The quad-double LU's are the pivots of A rounded to quad-double.
+    pub fn pivot_range(&self) -> (f64, f64) {
+        match &self.qd {
+            Some(qd) => qd.pivot_range(),
+            // factor formed ODLu at once and returned its error, so it is here
+            None => self.od().expect("factor kept ODLu").pivot_range(),
+        }
+    }
+
     /// `ODLu` of A, factored on first use
     fn od(&self) -> Result<&ODLu, String> {
         self.od
