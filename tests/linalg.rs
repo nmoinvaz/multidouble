@@ -7,8 +7,8 @@ mod common;
 use common::Rng;
 use multidouble::dd::DD;
 use multidouble::linalg::{
-    clu_logdet, clu_logdet_control, clu_pivots, clu_pivots_control, gram, ld_for, CluControl, CluPivots, ColumnGroup,
-    DDLu, StaircaseControl, StaircaseLu,
+    clu_logdet, clu_logdet_control, clu_pivots, clu_pivots_control, gram, ld_for, lu_rect_dd, CluControl, CluPivots,
+    ColumnGroup, DDLu, StaircaseControl, StaircaseLu,
 };
 use multidouble::od::OD;
 use multidouble::qd::QD;
@@ -530,6 +530,230 @@ fn staircase_lu_matches_dense() {
             res[2]
         );
     }
+}
+
+/// the staircase LU in double-double (`factor_params_dd`) of the dense matrix (m, ml) with npar parameters, filled
+/// from it as `staircase_p` does
+#[allow(clippy::too_many_arguments)]
+fn staircase_dd(
+    m: &[f64],
+    ml: &[f64],
+    n: usize,
+    ld: usize,
+    groups: &[ColumnGroup],
+    rblocks: &[(usize, usize)],
+    npar: usize,
+    control: StaircaseControl,
+) -> StaircaseLu {
+    let gs = groups.to_vec();
+    let fill = |s: usize, w: &mut [f64], wl: &mut [f64], wld: usize, r0: usize| -> Result<(), String> {
+        let (p, q) = (gs[s], gs[s + 1]);
+        let np = p.len_for(npar);
+        let (roff, rlen) = rblocks[s];
+        let pos = |zi: usize| -> Option<usize> {
+            if zi >= n - npar {
+                Some(np + zi - (n - npar))
+            } else if zi >= p.zoff && zi < p.zoff + p.zlen {
+                Some(p.len_for(npar) - p.zlen + zi - p.zoff)
+            } else if zi >= q.zoff && zi < q.zoff + q.zlen {
+                Some(np + q.len_for(npar) - q.zlen + zi - q.zoff)
+            } else {
+                None
+            }
+        };
+        for zi in 0..n {
+            for i in 0..rlen {
+                let (v, u) = (m[zi * ld + roff + i], ml[zi * ld + roff + i]);
+                if v != 0.0 {
+                    let c = pos(zi).ok_or(format!("entry outside the step's groups: row {} col {zi}", roff + i))?;
+                    w[c * wld + r0 + i] = v;
+                    wl[c * wld + r0 + i] = u;
+                }
+            }
+            if s == 0 {
+                for j in 0..npar {
+                    let (v, u) = (m[zi * ld + n - npar + j], ml[zi * ld + n - npar + j]);
+                    if v != 0.0 {
+                        let c = pos(zi).unwrap();
+                        w[c * wld + r0 - npar + j] = v;
+                        wl[c * wld + r0 - npar + j] = u;
+                    }
+                }
+            }
+        }
+        Ok(())
+    };
+    let last: Vec<usize> = (n - npar..n).collect();
+    StaircaseLu::factor_params_dd(n, groups.to_vec(), rblocks, &last, &last, fill, true, control).unwrap()
+}
+
+/// The staircase LU in double-double (`factor_params_dd`) of a matrix with nonzero low parts agrees with the
+/// double-double LU of the same matrix (`DDLu::factor`) to the conditioning times 1e-31, with one parameter and with
+/// two and three. The controls (a pivot scaled by 1 + 1e-6; the parameter copies untied; the low parts of the factors
+/// dropped) must fail the check, and the f64 factors of the high parts only (the plateau of the f64 stage) must too.
+#[test]
+fn staircase_dd_matches_dense_dd() {
+    for (a, b, k, inward, seed, npar) in [
+        (10, 20, 4, 9, 1, 1),
+        (16, 32, 6, 4, 2, 1),
+        (40, 80, 12, 99, 3, 1),
+        (10, 20, 4, 9, 5, 2),
+        (24, 48, 13, 8, 7, 2),
+        (12, 24, 5, 3, 8, 3),
+        (13, 26, 5, 3, 9, 1),
+        (11, 22, 6, 4, 10, 2),
+    ] {
+        let (m, n, ld, groups, rblocks) = staircase_system_p(a, b, k, inward, seed, npar);
+        let mut r = Rng(seed + 100);
+        let ml: Vec<f64> = m
+            .iter()
+            .map(|&v| if v != 0.0 { v * 1e-17 * r.sym() } else { 0.0 })
+            .collect();
+        let dense = DDLu::factor(n, ld, m.clone(), ml.clone(), false).unwrap();
+        let rhs: Vec<DD> = (0..n)
+            .map(|i| DD::from_f64(((i * 37) % 11) as f64 - 5.0 + 0.1 * (i % 3) as f64))
+            .collect();
+        let mut y = rhs.clone();
+        dense.solve(&mut y);
+        let err = |lu: &StaircaseLu| {
+            let mut x = rhs.clone();
+            lu.solve(&mut x);
+            rel_dd(&x, &y)
+        };
+        let good = err(&staircase_dd(
+            &m,
+            &ml,
+            n,
+            ld,
+            &groups,
+            &rblocks,
+            npar,
+            StaircaseControl::None,
+        ));
+        let ctl: Vec<f64> = [StaircaseControl::Pivot, StaircaseControl::Link, StaircaseControl::Lo]
+            .into_iter()
+            .map(|c| err(&staircase_dd(&m, &ml, n, ld, &groups, &rblocks, npar, c)))
+            .collect();
+        let f64only = err(&staircase_p(&m, n, ld, &groups, &rblocks, npar, StaircaseControl::None));
+        println!(
+            "a {a} b {b} k {k} P {npar} (n {n}): error against the dd LU: staircase dd {good:.1e}; pivot control {:.1e}, \
+             link control {:.1e}, lo control {:.1e}; f64 factors of the high parts {f64only:.1e}",
+            ctl[0], ctl[1], ctl[2]
+        );
+        assert!(good <= 1e-26, "dd staircase LU differs from the dense dd LU: {good:e}");
+        for (name, e) in [
+            ("pivot", ctl[0]),
+            ("link", ctl[1]),
+            ("lo", ctl[2]),
+            ("f64 factors", f64only),
+        ] {
+            assert!(
+                e > 1e3 * good.max(1e-30),
+                "the {name} control does not fire: {e:e} (good {good:e})"
+            );
+        }
+    }
+}
+
+/// `lu_rect_dd` of a square matrix gives `DDLu::factor_blocked`'s factors (equal as numbers) and pivots, at sizes
+/// that are and are not multiples of 8 and 32; of a rectangle (np < nr, ncol) it gives the dense factors of the
+/// leading columns and the Schur complement of the rest; with one low entry of the input changed, the factors differ.
+#[test]
+fn lu_rect_dd_matches_dense() {
+    for (n, seed) in [(40usize, 1u64), (100, 2), (131, 3), (200, 4)] {
+        let ld = ld_for(n);
+        let mut r = Rng(seed);
+        let mut hi = vec![0.0f64; ld * n];
+        let mut lo = vec![0.0f64; ld * n];
+        for c in 0..n {
+            for i in 0..n {
+                let v = r.sym();
+                hi[c * ld + i] = if (i * 7 + c * 3) % 5 == 0 { 0.0 } else { v };
+                lo[c * ld + i] = hi[c * ld + i] * 1e-17 * r.sym();
+            }
+            hi[c * ld + c] += 2.0;
+        }
+        let dense = DDLu::factor_blocked(n, ld, hi.clone(), lo.clone(), false).unwrap();
+        let (mut h, mut l) = (hi.clone(), lo.clone());
+        let mut perm = vec![0usize; n];
+        lu_rect_dd(n, n, n, ld, &mut h, &mut l, &mut perm, true).unwrap();
+        assert_eq!(perm, dense.perm, "pivots, n = {n}");
+        let d = |h: &[f64], l: &[f64]| {
+            (0..ld * n)
+                .map(|i| ((h[i] - dense.hi[i]) + (l[i] - dense.lo[i])).abs())
+                .fold(0.0, f64::max)
+        };
+        let good = d(&h, &l);
+        assert!(
+            good <= 1e-28,
+            "n = {n}: factors differ from the dense dd LU by {good:e}"
+        );
+        // the control: one low entry changed in the input
+        let (mut h2, mut l2) = (hi.clone(), lo.clone());
+        l2[(n / 2) * ld + n / 3] += 1e-12;
+        let mut perm2 = vec![0usize; n];
+        lu_rect_dd(n, n, n, ld, &mut h2, &mut l2, &mut perm2, true).unwrap();
+        let bad = d(&h2, &l2);
+        println!("n {n}: max difference from the dense dd factors {good:.1e}, control {bad:.1e}");
+        assert!(bad > 1e-16, "n = {n}: the control does not fire ({bad:e})");
+        // a rectangle: the first np columns factored, the Schur complement in the rest
+        let np = n - n / 3;
+        let ncol = n;
+        let (mut hr, mut lr) = (hi.clone(), lo.clone());
+        let mut permr = vec![0usize; np];
+        lu_rect_dd(n, ncol, np, ld, &mut hr, &mut lr, &mut permr, true).unwrap();
+        assert_eq!(permr[..], dense.perm[..np], "rectangle pivots, n = {n}");
+        // all columns equal a dd elimination of the same np steps with the pivots found (the later steps' swaps and
+        // updates are not applied, so the dense factors' final columns are not the reference)
+        let ds = rect_schur_diff(n, ld, np, &hi, &lo, &hr, &lr, &permr);
+        assert!(
+            ds <= 1e-26,
+            "n = {n}: the rectangle differs from the dd elimination of its steps by {ds:e}"
+        );
+        // the control: the same check on the rectangle with one low entry changed in the result must fail
+        lr[(np + 1) * ld + n / 2] += 1e-12;
+        let dc = rect_schur_diff(n, ld, np, &hi, &lo, &hr, &lr, &permr);
+        assert!(dc > 1e-16, "n = {n}: the rectangle control does not fire ({dc:e})");
+    }
+}
+
+/// max |the rectangle's columns - the dd elimination of the same np steps of (hi, lo)| (scalar dd code, the reference
+/// of `lu_rect_dd_matches_dense`), all rows of every column
+#[allow(clippy::too_many_arguments)]
+fn rect_schur_diff(
+    n: usize,
+    ld: usize,
+    np: usize,
+    hi: &[f64],
+    lo: &[f64],
+    hr: &[f64],
+    lr: &[f64],
+    perm: &[usize],
+) -> f64 {
+    let mut a: Vec<DD> = (0..ld * n).map(|i| DD { hi: hi[i], lo: lo[i] }).collect();
+    for k in 0..np {
+        let p = perm[k];
+        for c in 0..n {
+            a.swap(c * ld + k, c * ld + p);
+        }
+        for i in k + 1..n {
+            a[k * ld + i] = a[k * ld + i] / a[k * ld + k];
+        }
+        for c in k + 1..n {
+            let t = a[c * ld + k];
+            for i in k + 1..n {
+                a[c * ld + i] = a[c * ld + i] - a[k * ld + i] * t;
+            }
+        }
+    }
+    let mut mx = 0.0f64;
+    for c in 0..n {
+        for i in 0..n {
+            let e = a[c * ld + i];
+            mx = mx.max(((hr[c * ld + i] - e.hi) + (lr[c * ld + i] - e.lo)).abs());
+        }
+    }
+    mx
 }
 
 /// solve_many gives each right-hand side bitwise as solve / solve_t; a bad layout is reported

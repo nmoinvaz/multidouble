@@ -949,6 +949,172 @@ impl DDLu {
     }
 }
 
+/// `lu_rect_f64` in double-double: the first `np` columns of an `nr` x `ncol` matrix given as its high parts `hi` and
+/// low parts `lo` (column-major, leading dimension `ld`, a multiple of 8, rows `nr..ld` zero), factored in place with
+/// partial pivoting, the Schur complement left in the rows `np..nr` of the columns `np..ncol`. The panels, pivot
+/// search, skipped zero blocks and register tiles are those of `DDLu::factor_blocked`; the triangular update within a
+/// panel runs row by row, so that `np` need not be a multiple of 8. With `nr = ncol = np` the pivots are
+/// `DDLu::factor_blocked`'s and the factors agree with its to rounding (within 1e-28 on the tests' matrices).
+#[allow(clippy::too_many_arguments)]
+pub fn lu_rect_dd(
+    nr: usize,
+    ncol: usize,
+    np: usize,
+    ld: usize,
+    hi: &mut [f64],
+    lo: &mut [f64],
+    perm: &mut [usize],
+    par: bool,
+) -> Result<(), String> {
+    simd::dispatch(LuRectDd {
+        nr,
+        ncol,
+        np,
+        ld,
+        hi,
+        lo,
+        perm,
+        par,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lu_rect_dd_on<S: Simd>(
+    nr: usize,
+    ncol: usize,
+    np: usize,
+    ld: usize,
+    hi: &mut [f64],
+    lo: &mut [f64],
+    perm: &mut [usize],
+    par: bool,
+) -> Result<(), String> {
+    S::vectorize(
+        #[inline(always)]
+        move || {
+            assert!(
+                ld.is_multiple_of(8)
+                    && ld >= nr
+                    && np <= nr
+                    && np <= ncol
+                    && hi.len() >= ld * ncol
+                    && lo.len() >= ld * ncol
+                    && perm.len() >= np
+            );
+            let mut j0 = 0;
+            while j0 < np {
+                let jb = NB.min(np - j0);
+                let je = j0 + jb;
+                let (left_h, rest_h) = hi.split_at_mut(j0 * ld);
+                let (left_l, rest_l) = lo.split_at_mut(j0 * ld);
+                let (pan_h, right_h) = rest_h.split_at_mut(jb * ld);
+                let (pan_l, right_l) = rest_l.split_at_mut(jb * ld);
+                panel_getf2::<S>(nr, ld, j0, jb, pan_h, pan_l, perm, DdLuControl::None)?;
+                let pv = &perm[j0..je];
+                for (ch, cl) in left_h.chunks_mut(ld).zip(left_l.chunks_mut(ld)) {
+                    for (c, &p) in pv.iter().enumerate() {
+                        if p != j0 + c {
+                            ch.swap(j0 + c, p);
+                            cl.swap(j0 + c, p);
+                        }
+                    }
+                }
+                if je == ncol {
+                    break;
+                }
+                let pan_h: &[f64] = pan_h;
+                let pan_l: &[f64] = pan_l;
+                // the multipliers packed by 8-row blocks from the aligned row r0 below je for the tiles (zero for rows
+                // < je, which the row-by-row update takes from the panel, and for rows >= nr)
+                let r0 = 8 * (je / 8);
+                let nrb = (ld - r0) / 8;
+                let mut ph = vec![0.0f64; nrb * jb * 8];
+                let mut pl = vec![0.0f64; nrb * jb * 8];
+                let mut rows: Vec<(usize, usize)> = Vec::with_capacity(nrb);
+                for rb in 0..nrb {
+                    let mut nz = false;
+                    for c in 0..jb {
+                        for r in 0..8 {
+                            let i = r0 + rb * 8 + r;
+                            if i >= je && i < nr {
+                                let (x, y) = (pan_h[c * ld + i], pan_l[c * ld + i]);
+                                ph[(rb * jb + c) * 8 + r] = x;
+                                pl[(rb * jb + c) * 8 + r] = y;
+                                nz |= x != 0.0 || y != 0.0;
+                            }
+                        }
+                    }
+                    if nz {
+                        rows.push((r0 + rb * 8, rb * jb * 8));
+                    }
+                }
+                let ncr = ncol - je;
+                let task = |(ch, cl): (&mut [f64], &mut [f64])| {
+                    S::vectorize(
+                        #[inline(always)]
+                        || {
+                            let w = ch.len() / ld;
+                            let mut nth = vec![0.0f64; w * jb];
+                            let mut ntl = vec![0.0f64; w * jb];
+                            let mut cols: Vec<usize> = Vec::with_capacity(w);
+                            let mut nto: Vec<usize> = Vec::with_capacity(w);
+                            for j in 0..w {
+                                let (h, l) = (&mut ch[j * ld..(j + 1) * ld], &mut cl[j * ld..(j + 1) * ld]);
+                                for (c, &p) in pv.iter().enumerate() {
+                                    if p != j0 + c {
+                                        h.swap(j0 + c, p);
+                                        l.swap(j0 + c, p);
+                                    }
+                                }
+                                if h[j0..je].iter().all(|&x| x == 0.0) && l[j0..je].iter().all(|&x| x == 0.0) {
+                                    continue;
+                                }
+                                for c in 0..jb {
+                                    let k = j0 + c;
+                                    let (a, b) = (-h[k], -l[k]);
+                                    nth[j * jb + c] = a;
+                                    ntl[j * jb + c] = b;
+                                    if a == 0.0 && b == 0.0 {
+                                        continue;
+                                    }
+                                    let nt = DD { hi: a, lo: b };
+                                    for i in k + 1..je {
+                                        let m = DD {
+                                            hi: pan_h[c * ld + i],
+                                            lo: pan_l[c * ld + i],
+                                        };
+                                        let v = dd_axpy(DD { hi: h[i], lo: l[i] }, m, nt);
+                                        (h[i], l[i]) = (v.hi, v.lo);
+                                    }
+                                }
+                                if nth[j * jb..(j + 1) * jb].iter().any(|&x| x != 0.0)
+                                    || ntl[j * jb..(j + 1) * jb].iter().any(|&x| x != 0.0)
+                                {
+                                    cols.push(j * ld);
+                                    nto.push(j * jb);
+                                }
+                            }
+                            if !rows.is_empty() {
+                                gemm::<S>(ld, jb, ch, cl, &cols, &nto, &nth, &ntl, &rows, &ph, &pl);
+                            }
+                        },
+                    )
+                };
+                let (rh, rl) = (&mut right_h[..ncr * ld], &mut right_l[..ncr * ld]);
+                if par && ncr * (ld - j0) > 16384 {
+                    rh.par_chunks_mut(CW * ld)
+                        .zip(rl.par_chunks_mut(CW * ld))
+                        .for_each(task);
+                } else {
+                    rh.chunks_mut(CW * ld).zip(rl.chunks_mut(CW * ld)).for_each(task);
+                }
+                j0 = je;
+            }
+            Ok(())
+        },
+    )
+}
+
 /// Gram matrix G = J^T J and g = J^T b for a column-major J (n x n, leading dimension ld): G column-major with
 /// leading dimension ld (only what LU needs; G is symmetric and filled completely).
 pub fn gram(n: usize, ld: usize, jh: &[f64], jl: &[f64], bh: &[f64], bl: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<DD>) {
@@ -1043,6 +1209,27 @@ impl Kernel for FactorBlocked {
     #[inline(always)]
     fn run<S: Simd>(self) -> Self::Output {
         DDLu::factor_blocked_on::<S>(self.n, self.ld, self.hi, self.lo, self.par, self.ctl)
+    }
+}
+
+struct LuRectDd<'a> {
+    nr: usize,
+    ncol: usize,
+    np: usize,
+    ld: usize,
+    hi: &'a mut [f64],
+    lo: &'a mut [f64],
+    perm: &'a mut [usize],
+    par: bool,
+}
+
+impl Kernel for LuRectDd<'_> {
+    type Output = Result<(), String>;
+    #[inline(always)]
+    fn run<S: Simd>(self) -> Self::Output {
+        lu_rect_dd_on::<S>(
+            self.nr, self.ncol, self.np, self.ld, self.hi, self.lo, self.perm, self.par,
+        )
     }
 }
 
