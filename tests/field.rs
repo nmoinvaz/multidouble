@@ -451,8 +451,9 @@ fn chunked_all() -> (usize, usize) {
 /// The f64 lanes' matrix products, formed by chunks of 8 columns, are bit for bit the scalar fused multiply-add chains
 /// over the columns in column order (`Dtn`'s value `DMat::apply_dd`'s on DV), for F8, Fu, Fun<1>, Fun<2>, Fun<4>,
 /// Fun<8>, Dtn<1> and Dtn<4> at M = 8, 16, 24, 48, 168 and 192 (the last two by SME's outer products where the CPU
-/// has them, 168 with its last group of 8 blocks overlapping), on random entries, signed zeros, zero tangents, extreme
-/// magnitudes and NaN or infinite entries (a NaN matching any NaN).
+/// has them and no other test holds them, 168 with its last group of 8 blocks overlapping), on random entries, signed
+/// zeros, zero tangents, extreme magnitudes and NaN or infinite entries (a NaN matching any NaN). The crate's
+/// `sme_tests` check that SME formed its products.
 #[test]
 fn f64_matrix_products_are_the_column_chains() {
     let (nd, nt) = chunked_all();

@@ -1268,6 +1268,12 @@ impl Drop for SmeSeat {
     }
 }
 
+#[cfg(test)]
+std::thread_local!(
+    /// the products this thread formed by SME's outer products, for the tests to see which path ran
+    static SME_DMAT_PRODUCTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }
+);
+
 /// D's data for the products by residues in one format, per 8-row block: its residues in f32 (exact, below 2^24 in
 /// magnitude) and the rest of `crate::ozaki::Fmt::residues_l`'s data
 #[derive(Clone)]
@@ -1339,6 +1345,8 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             out.as_flattened_mut().as_flattened_mut(),
             k,
         );
+        #[cfg(test)]
+        SME_DMAT_PRODUCTS.with(|c| c.set(c.get() + 1));
         Some(out)
     }
 
@@ -2388,7 +2396,27 @@ mod sme_tests {
         }))
     }
 
-    /// the number of entries of `dmat_apply` (SME where the CPU has it) whose bits differ from the lanes' fused
+    /// D f by `dmat_apply`, formed by SME's outer products wherever they apply: another test may hold SME's seat, so
+    /// the product is taken again until SME forms it. Below the threshold, or without SME, SME must not form it.
+    fn apply_sme<const N: usize, const B: usize>(
+        d: &DMat<Native, B>,
+        f: &Fl<Fun<Native, N>, B>,
+    ) -> Fl<Fun<Native, N>, B> {
+        let sme = B >= SME_DMAT_MIN_B && Native::NAME == "neon" && crate::sme::available();
+        for _ in 0..100_000 {
+            let n = SME_DMAT_PRODUCTS.with(|c| c.get());
+            let x = d.apply(f);
+            let took = SME_DMAT_PRODUCTS.with(|c| c.get()) > n;
+            assert!(sme || !took, "SME formed a product it does not apply to");
+            if took == sme {
+                return x;
+            }
+            std::thread::yield_now();
+        }
+        panic!("SME's seat stayed taken");
+    }
+
+    /// the number of entries of `dmat_apply` (SME wherever it applies) whose bits differ from the lanes' fused
     /// multiply-adds; `wrong` perturbs one input of the second
     fn mismatches<const N: usize, const B: usize>(wrong: bool) -> usize {
         let mut r = Rng(0x2545_f491_4f6c_dd1d ^ (N * 1000 + B) as u64);
@@ -2400,7 +2428,7 @@ mod sme_tests {
             a[3] = a[3] * 3.0 + 1.0;
             g.0[B / 2].d[N - 1] = V8::from_array(a);
         }
-        let (x, y) = (d.apply(&f), Fun::dmat_apply_fma(&d, &g));
+        let (x, y) = (apply_sme(&d, &f), Fun::dmat_apply_fma(&d, &g));
         let mut bad = 0;
         for b in 0..B {
             let (xa, ya) = (x.0[b].v.to_array(), y.0[b].v.to_array());
