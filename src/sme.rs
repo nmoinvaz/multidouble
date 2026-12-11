@@ -41,12 +41,31 @@ pub(crate) fn sums<const Q: usize>(kk: usize, a: &[f64], b: &[f64], out: &mut [f
     imp::sums(kk, a, b, &mut out[..Q * 64], Q / 8, Q % 8);
 }
 
+/// out[(b * 8 + t) * 8 + r] = the sum over the columns j of d[j * 8 nb + 8 b + r] ft[j * 8 + t], for the nb >= 8
+/// blocks b of 8 rows and the k <= 8 vectors t (columns t >= k of out are zero): a matrix of order 8 nb stored by
+/// columns times k vectors stored by rows (`field::DMat`'s products on the f64 lanes). Each sum is fused
+/// multiply-adds of the columns in order from 0, as the NEON loops form them, so it has their bits. Panics unless
+/// `available()`.
+pub(crate) fn dmat(nb: usize, d: &[f64], ft: &[f64], out: &mut [f64], k: usize) {
+    let m = 8 * nb;
+    assert!(nb >= 8 && (1..=8).contains(&k) && d.len() >= m * m && ft.len() >= m * 8 && out.len() >= nb * 64);
+    imp::dmat(m, d, ft, out, k, nb / 8);
+    if !nb.is_multiple_of(8) {
+        // the last 8 blocks once more, the first of them recomputed with the same bits
+        let b0 = nb - 8;
+        imp::dmat(m, &d[8 * b0..], ft, &mut out[64 * b0..], k, 1);
+    }
+}
+
 #[cfg(not(target_arch = "aarch64"))]
 mod imp {
     pub fn available() -> bool {
         false
     }
     pub fn sums(_: usize, _: &[f64], _: &[f64], _: &mut [f64], _: usize, _: usize) {
+        unreachable!("SME outer products on a target without them")
+    }
+    pub fn dmat(_: usize, _: &[f64], _: &[f64], _: &mut [f64], _: usize, _: usize) {
         unreachable!("SME outer products on a target without them")
     }
 }
@@ -327,6 +346,90 @@ mod imp {
             );
         }
     }
+
+    /// `super::dmat` for g groups of 8 row blocks from the start of d and out: tile s holds block s of the group, its
+    /// column t vector t's sums
+    pub fn dmat(m: usize, d: &[f64], ft: &[f64], out: &mut [f64], k: usize, g: usize) {
+        assert!(available(), "SME outer products on a CPU without them");
+        assert!(g >= 1 && (1..=8).contains(&k) && ft.len() >= m * 8 && out.len() >= g * 512);
+        assert!(d.len() >= (m - 1) * m + g * 64);
+        // SAFETY: SME with F64F64 and a 512-bit vector length (`available`); the loads of group q and column j lie in
+        // d[j m + 64 q ..][..64] (j < m, q < g) and ft[8 j..][..8], every store in out[512 q..][..512]; streaming mode
+        // and ZA are entered and left within the block, whose vector, predicate and flag registers are clobbered.
+        unsafe {
+            asm!(
+                ".arch_extension sme",
+                ".arch_extension sme-f64f64",
+                "smstart",
+                "ptrue p0.d",
+                // the first k columns of each tile
+                "whilelo p1.d, xzr, {k}",
+                "2:",
+                "zero {{za}}",
+                "mov {j}, {m}",
+                "mov {pa}, {a}",
+                "mov {pf}, {f}",
+                "3:",
+                "ld1d {{z8.d}}, p1/z, [{pf}]",
+                "ld1d {{z0.d}}, p0/z, [{pa}]",
+                "ld1d {{z1.d}}, p0/z, [{pa}, #1, mul vl]",
+                "ld1d {{z2.d}}, p0/z, [{pa}, #2, mul vl]",
+                "ld1d {{z3.d}}, p0/z, [{pa}, #3, mul vl]",
+                "ld1d {{z4.d}}, p0/z, [{pa}, #4, mul vl]",
+                "ld1d {{z5.d}}, p0/z, [{pa}, #5, mul vl]",
+                "ld1d {{z6.d}}, p0/z, [{pa}, #6, mul vl]",
+                "ld1d {{z7.d}}, p0/z, [{pa}, #7, mul vl]",
+                "fmopa za0.d, p0/m, p1/m, z0.d, z8.d",
+                "fmopa za1.d, p0/m, p1/m, z1.d, z8.d",
+                "fmopa za2.d, p0/m, p1/m, z2.d, z8.d",
+                "fmopa za3.d, p0/m, p1/m, z3.d, z8.d",
+                "fmopa za4.d, p0/m, p1/m, z4.d, z8.d",
+                "fmopa za5.d, p0/m, p1/m, z5.d, z8.d",
+                "fmopa za6.d, p0/m, p1/m, z6.d, z8.d",
+                "fmopa za7.d, p0/m, p1/m, z7.d, z8.d",
+                "add {pa}, {pa}, {cs}",
+                "add {pf}, {pf}, #64",
+                "subs {j}, {j}, #1",
+                "b.ne 3b",
+                "mov w12, #0",
+                "mov {out}, {o}",
+                "4:",
+                store8!(),
+                "add {out}, {out}, #64",
+                "add w12, w12, #1",
+                "cmp w12, #8",
+                "b.ne 4b",
+                // the next 64 rows, the next 8 blocks of out
+                "add {a}, {a}, #512",
+                "add {o}, {o}, #4096",
+                "subs {g}, {g}, #1",
+                "b.ne 2b",
+                "smstop",
+                m = in(reg) m,
+                cs = in(reg) m * 8,
+                k = in(reg) k,
+                a = inout(reg) d.as_ptr() => _,
+                f = in(reg) ft.as_ptr(),
+                o = inout(reg) out.as_mut_ptr() => _,
+                g = inout(reg) g => _,
+                j = out(reg) _,
+                pa = out(reg) _,
+                pf = out(reg) _,
+                out = out(reg) _,
+                t = out(reg) _,
+                out("w12") _,
+                out("p0") _, out("p1") _, out("p2") _, out("p3") _, out("p4") _, out("p5") _, out("p6") _,
+                out("p7") _, out("p8") _, out("p9") _, out("p10") _, out("p11") _, out("p12") _, out("p13") _,
+                out("p14") _, out("p15") _, out("ffr") _,
+                out("v0") _, out("v1") _, out("v2") _, out("v3") _, out("v4") _, out("v5") _, out("v6") _,
+                out("v7") _, out("v8") _, out("v9") _, out("v10") _, out("v11") _, out("v12") _, out("v13") _,
+                out("v14") _, out("v15") _, out("v16") _, out("v17") _, out("v18") _, out("v19") _, out("v20") _,
+                out("v21") _, out("v22") _, out("v23") _, out("v24") _, out("v25") _, out("v26") _, out("v27") _,
+                out("v28") _, out("v29") _, out("v30") _, out("v31") _,
+                options(nostack),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -420,6 +523,92 @@ mod tests {
         }
         assert!(mismatches::<18>(true) > 0);
         assert!(mismatches::<36>(true) > 0);
+    }
+
+    impl Rng {
+        /// an entry of the f64 products: an edge value (0, -0, the smallest subnormal, a subnormal, the largest
+        /// finite, an infinity) or a random one with an exponent to +-60
+        fn entry(&mut self) -> f64 {
+            let s = if self.next().is_multiple_of(2) { 1.0 } else { -1.0 };
+            match self.next() % 16 {
+                0 => 0.0,
+                1 => -0.0,
+                2 => s * f64::from_bits(1),
+                3 => s * f64::from_bits(self.next() >> 12),
+                4 => s * f64::MAX,
+                5 if self.next().is_multiple_of(8) => s * f64::INFINITY,
+                _ => {
+                    let x = (self.next() >> 11) as f64 / (1u64 << 53) as f64;
+                    s * (0.5 + x) * 2f64.powi((self.next() % 121) as i32 - 60)
+                }
+            }
+        }
+    }
+
+    /// `dmat`'s sums in f64 fused multiply-adds, the columns in order j (reversed: the control's wrong order)
+    fn dmat_reference(nb: usize, d: &[f64], ft: &[f64], k: usize, reversed: bool) -> Vec<f64> {
+        let m = 8 * nb;
+        let mut out = vec![0.0; nb * 64];
+        for i in 0..m {
+            for t in 0..k {
+                let mut s = 0.0f64;
+                for jj in 0..m {
+                    let j = if reversed { m - 1 - jj } else { jj };
+                    s = d[j * m + i].mul_add(ft[j * 8 + t], s);
+                }
+                out[(i / 8 * 8 + t) * 8 + i % 8] = s;
+            }
+        }
+        out
+    }
+
+    /// the number of `dmat`'s sums whose bits differ from the reference's, on matrices of 8 to 21 blocks (whole
+    /// groups of 8 and the last group's overlap) and every k
+    fn dmat_mismatches(reversed: bool) -> usize {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut bad = 0;
+        for nb in [8, 9, 13, 16, 21] {
+            let m = 8 * nb;
+            for k in 1..=8 {
+                let d: Vec<f64> = (0..m * m).map(|_| rng.entry()).collect();
+                let ft: Vec<f64> = (0..m * 8)
+                    .map(|x| if x % 8 < k { rng.entry() } else { f64::NAN })
+                    .collect();
+                let want = dmat_reference(nb, &d, &ft, k, reversed);
+                let mut out = vec![f64::NAN; nb * 64];
+                dmat(nb, &d, &ft, &mut out, k);
+                bad += (0..nb * 64)
+                    .filter(|&x| x / 8 % 8 < k && out[x].to_bits() != want[x].to_bits())
+                    .count();
+                // the columns past k are zero
+                bad += (0..nb * 64)
+                    .filter(|&x| x / 8 % 8 >= k && out[x].to_bits() != 0)
+                    .count();
+            }
+        }
+        bad
+    }
+
+    /// `dmat`'s sums are bitwise those of the fused multiply-adds in column order, with zeros, subnormals, the
+    /// largest values and infinities (their overflows and invalid sums included), the columns past k untouched by
+    /// the NaNs there.
+    #[test]
+    fn dmat_matches_fused_multiply_adds() {
+        if !available() {
+            println!("sme: not on this CPU, skipped");
+            return;
+        }
+        assert_eq!(dmat_mismatches(false), 0);
+    }
+
+    /// Control: the same comparison against the columns summed in the reverse order finds differences.
+    #[test]
+    fn control_dmat_wrong_order_is_caught() {
+        if !available() {
+            println!("sme: not on this CPU, skipped");
+            return;
+        }
+        assert!(dmat_mismatches(true) > 0);
     }
 
     /// A caller's ZA left dormant for a lazy save (AAPCS64), across a call into the crate

@@ -31,6 +31,7 @@ use crate::simd::Simd;
 use crate::v8::{M8, V8};
 use rayon::prelude::*;
 use std::ops::{Add, Div, Mul, Neg, Sub};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 /// 8 B values of the lane type T as B lane vectors: value j is lane j % 8 of vector j / 8.
@@ -1229,6 +1230,42 @@ pub struct DMat<S: Simd, const B: usize> {
     pub cols64: Vec<[V8<S>; B]>,
     /// the data of the 8-row blocks for the products by residues (`Wide::FMT`: quad-double, octo-double)
     wide: [OnceLock<WideData>; 2],
+    /// `cols64` as one slice, column j at j 8 B, for SME's outer products (`DMat::apply_f64_sme`)
+    flat64: OnceLock<Vec<f64>>,
+}
+
+/// The fewest 8-row blocks whose f64 lanes take D's products by SME's outer products (on an Apple M5, on 1 to 8
+/// threads, they took 0.8 to 1.2 times NEON's time at order 128, 0.63 to 1.03 times at 160 and 0.3 to 0.98 times at
+/// 192 to 384)
+const SME_DMAT_MIN_B: usize = 20;
+
+/// The most threads in SME's products at once (`DMat::apply_f64_sme`): one, the others taking the lanes' fused
+/// multiply-adds, which give the same bits. A core cluster shares one SME unit: on an Apple M5, 8 threads in it at
+/// once took longer per product than NEON.
+static SME_DMAT_USERS_MAX: AtomicUsize = AtomicUsize::new(1);
+
+/// the threads in SME's products now
+static SME_DMAT_USERS: AtomicUsize = AtomicUsize::new(0);
+
+/// a place among `SME_DMAT_USERS`, given back on drop
+struct SmeSeat;
+
+impl SmeSeat {
+    fn take() -> Option<Self> {
+        let n = SME_DMAT_USERS.fetch_add(1, Ordering::Relaxed);
+        if n < SME_DMAT_USERS_MAX.load(Ordering::Relaxed) {
+            Some(SmeSeat)
+        } else {
+            SME_DMAT_USERS.fetch_sub(1, Ordering::Relaxed);
+            None
+        }
+    }
+}
+
+impl Drop for SmeSeat {
+    fn drop(&mut self) {
+        SME_DMAT_USERS.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// D's data for the products by residues in one format, per 8-row block: its residues in f32 (exact, below 2^24 in
@@ -1266,7 +1303,43 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             cols,
             cols64,
             wide: Default::default(),
+            flat64: OnceLock::new(),
         }
+    }
+
+    /// D times k <= 8 f64 vectors by SME's outer products (`crate::sme::dmat`), where the CPU has them and
+    /// B >= `SME_DMAT_MIN_B`: x(jb, t) is lane vector jb of vector t, and the result's [b][t] lane vector b of its
+    /// product. Each sum is the fused multiply-adds of the columns in order, as the f64 lanes' loops form them, so the
+    /// bits are theirs. None elsewhere.
+    fn apply_f64_sme(&self, k: usize, x: impl Fn(usize, usize) -> V8<S>) -> Option<[[[f64; 8]; 8]; B]> {
+        if B < SME_DMAT_MIN_B || k > 8 || S::NAME != "neon" || !crate::sme::available() {
+            return None;
+        }
+        let _seat = SmeSeat::take()?;
+        let d = self.flat64.get_or_init(|| {
+            self.cols64
+                .iter()
+                .flat_map(|c| c.iter().flat_map(|v| v.to_array()))
+                .collect()
+        });
+        // vector t's entry j at ft[j / 8][j % 8][t]
+        let mut ft = [[[0.0f64; 8]; 8]; B];
+        for (jb, fb) in ft.iter_mut().enumerate() {
+            for t in 0..k {
+                for (jl, v) in x(jb, t).to_array().into_iter().enumerate() {
+                    fb[jl][t] = v;
+                }
+            }
+        }
+        let mut out = [[[0.0f64; 8]; 8]; B];
+        crate::sme::dmat(
+            B,
+            d,
+            ft.as_flattened().as_flattened(),
+            out.as_flattened_mut().as_flattened_mut(),
+            k,
+        );
+        Some(out)
     }
 
     /// D f in the lane type's precision (`MatLane::dmat_apply`)
@@ -1699,6 +1772,13 @@ impl<S: Simd> MatLane for F8<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(p) = d.apply_f64_sme(1, |jb, _| f.0[jb].0) {
+            let mut out: [Self; B] = std::array::from_fn(|b| F8(V8::from_array(p[b][0])));
+            if let Some(o) = out.last_mut() {
+                o.0 = dmat_mutated(o.0);
+            }
+            return Fl(out);
+        }
         let mut acc = [V8::zero(); B];
         for jb in 0..B {
             let s = f.0[jb].0.to_array();
@@ -1727,6 +1807,16 @@ impl<S: Simd> MatLane for Fu<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(p) = d.apply_f64_sme(2, |jb, t| if t == 0 { f.0[jb].v } else { f.0[jb].d }) {
+            let mut out: [Self; B] = std::array::from_fn(|b| Fu {
+                v: V8::from_array(p[b][0]),
+                d: V8::from_array(p[b][1]),
+            });
+            if let Some(o) = out.last_mut() {
+                o.v = dmat_mutated(o.v);
+            }
+            return Fl(out);
+        }
         let mut out = [Fu::zero(); B];
         for jb in 0..B {
             let (sv, sd) = (f.0[jb].v.to_array(), f.0[jb].d.to_array());
@@ -1804,6 +1894,25 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(p) = dm.apply_f64_sme(N + 1, |jb, t| if t == 0 { f.0[jb].v } else { f.0[jb].d[t - 1] }) {
+            let mut out: [Self; B] = std::array::from_fn(|b| Fun {
+                v: V8::from_array(p[b][0]),
+                d: std::array::from_fn(|i| V8::from_array(p[b][1 + i])),
+            });
+            if let Some(o) = out.last_mut() {
+                o.v = dmat_mutated(o.v);
+            }
+            return Fl(out);
+        }
+        Self::dmat_apply_fma(dm, f)
+    }
+}
+
+impl<S: Simd, const N: usize> Fun<S, N> {
+    /// `MatLane::dmat_apply` by the lanes' fused multiply-adds, without SME
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    pub(crate) fn dmat_apply_fma<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let mut out = [Self::zero(); B];
         for jb in 0..B {
             let sv = f.0[jb].v.to_array();
@@ -2234,5 +2343,148 @@ impl TangentTail {
         self.big = self.big.max(t);
         self.run = if t <= self.tol * self.big { self.run + 1 } else { 0 };
         self.big > 0.0 && k >= self.kmin && self.run >= self.run_len
+    }
+}
+
+#[cfg(test)]
+mod sme_tests {
+    use super::*;
+    use crate::simd::Native;
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        /// a value with an exponent to +-30, or 0 or -0
+        fn val(&mut self) -> f64 {
+            match self.next() % 16 {
+                0 => 0.0,
+                1 => -0.0,
+                _ => {
+                    let x = (self.next() >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
+                    x * 2f64.powi((self.next() % 61) as i32 - 30)
+                }
+            }
+        }
+        fn v8(&mut self) -> V8<Native> {
+            V8::from_array(std::array::from_fn(|_| self.val()))
+        }
+    }
+
+    fn dmat<const B: usize>(r: &mut Rng) -> DMat<Native, B> {
+        let m = 8 * B;
+        let hi: Vec<f64> = (0..m * m).map(|_| r.val()).collect();
+        DMat::from_rows(&hi, &vec![0.0; m * m])
+    }
+
+    fn field<const N: usize, const B: usize>(r: &mut Rng) -> Fl<Fun<Native, N>, B> {
+        Fl(std::array::from_fn(|_| Fun {
+            v: r.v8(),
+            d: std::array::from_fn(|_| r.v8()),
+        }))
+    }
+
+    /// the number of entries of `dmat_apply` (SME where the CPU has it) whose bits differ from the lanes' fused
+    /// multiply-adds; `wrong` perturbs one input of the second
+    fn mismatches<const N: usize, const B: usize>(wrong: bool) -> usize {
+        let mut r = Rng(0x2545_f491_4f6c_dd1d ^ (N * 1000 + B) as u64);
+        let d = dmat::<B>(&mut r);
+        let f = field::<N, B>(&mut r);
+        let mut g = f;
+        if wrong {
+            let mut a = g.0[B / 2].d[N - 1].to_array();
+            a[3] = a[3] * 3.0 + 1.0;
+            g.0[B / 2].d[N - 1] = V8::from_array(a);
+        }
+        let (x, y) = (d.apply(&f), Fun::dmat_apply_fma(&d, &g));
+        let mut bad = 0;
+        for b in 0..B {
+            let (xa, ya) = (x.0[b].v.to_array(), y.0[b].v.to_array());
+            bad += (0..8).filter(|&l| xa[l].to_bits() != ya[l].to_bits()).count();
+            for i in 0..N {
+                let (xa, ya) = (x.0[b].d[i].to_array(), y.0[b].d[i].to_array());
+                bad += (0..8).filter(|&l| xa[l].to_bits() != ya[l].to_bits()).count();
+            }
+        }
+        bad
+    }
+
+    /// The f64 tangent lanes' products are the same bits with SME's outer products as with the lanes' fused
+    /// multiply-adds, below SME's threshold, at whole groups of 8 blocks and with the last group overlapping.
+    #[test]
+    fn fun_products_match_the_lanes() {
+        println!("sme: {}", crate::sme::available());
+        assert_eq!(mismatches::<4, 4>(false), 0);
+        assert_eq!(mismatches::<4, 21>(false), 0);
+        assert_eq!(mismatches::<4, 40>(false), 0);
+        assert_eq!(mismatches::<1, 48>(false), 0);
+        assert_eq!(mismatches::<7, 24>(false), 0);
+    }
+
+    /// Control: one input of the reference changed is caught.
+    #[test]
+    fn control_fun_wrong_input_is_caught() {
+        assert!(mismatches::<4, 40>(true) > 0);
+    }
+
+    /// microseconds per product of `Fun<4>` (the f64 Jacobian's lanes) on `threads` threads at once, each on its own
+    /// field, by `dmat_apply` and by the lanes' fused multiply-adds
+    fn time<const B: usize>(threads: usize) -> (f64, f64) {
+        let mut r = Rng(7);
+        let d = dmat::<B>(&mut r);
+        let fs: Vec<_> = (0..threads).map(|_| field::<4, B>(&mut r)).collect();
+        let reps = (4_000_000 / (B * B)).max(20);
+        let run = |sme: bool| {
+            let t0 = std::time::Instant::now();
+            std::thread::scope(|s| {
+                for f in &fs {
+                    let d = &d;
+                    s.spawn(move || {
+                        let mut x = *f;
+                        for _ in 0..reps {
+                            let y = if sme { d.apply(&x) } else { Fun::dmat_apply_fma(d, &x) };
+                            // keep the values bounded and dependent
+                            x.0[0].v = y.0[B - 1].v.mul(V8::splat(2f64.powi(-40)));
+                        }
+                        std::hint::black_box(x);
+                    });
+                }
+            });
+            t0.elapsed().as_secs_f64() * 1e6 / reps as f64
+        };
+        let (mut a, mut b) = (f64::INFINITY, f64::INFINITY);
+        for _ in 0..3 {
+            b = b.min(run(false));
+            a = a.min(run(true));
+        }
+        (a, b)
+    }
+
+    /// `cargo test --release --lib sme_tests::timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn timing() {
+        for cap in [1, 2, 3, 4, 8] {
+            SME_DMAT_USERS_MAX.store(cap, Ordering::Relaxed);
+            for threads in [1, 2, 4, 8] {
+                for (m, (a, b)) in [
+                    (160, time::<20>(threads)),
+                    (192, time::<24>(threads)),
+                    (256, time::<32>(threads)),
+                    (320, time::<40>(threads)),
+                    (384, time::<48>(threads)),
+                ] {
+                    println!(
+                        "SME users at most {cap}, M {m:3}, {threads} threads: dmat_apply {a:7.2} us, fused \
+                         multiply-adds {b:7.2} us ({:.2}x)",
+                        b / a
+                    );
+                }
+            }
+        }
     }
 }

@@ -426,7 +426,7 @@ fn chunked_products<const B: usize>(seed: u64, edge: usize) -> (usize, usize) {
     (nd, nt)
 }
 
-/// every edge kind with three seeds at M = 8, 16, 24 and 48
+/// every edge kind with three seeds at M = 8, 16, 24, 48, 168 and 192
 fn chunked_all() -> (usize, usize) {
     let (mut nd, mut nt) = (0, 0);
     for edge in 0..5 {
@@ -437,6 +437,8 @@ fn chunked_all() -> (usize, usize) {
                 chunked_products::<2>(seed, edge),
                 chunked_products::<3>(seed, edge),
                 chunked_products::<6>(seed, edge),
+                chunked_products::<21>(seed, edge),
+                chunked_products::<24>(seed, edge),
             ] {
                 nd += d;
                 nt += t;
@@ -448,7 +450,8 @@ fn chunked_all() -> (usize, usize) {
 
 /// The f64 lanes' matrix products, formed by chunks of 8 columns, are bit for bit the scalar fused multiply-add chains
 /// over the columns in column order (`Dtn`'s value `DMat::apply_dd`'s on DV), for F8, Fu, Fun<1>, Fun<2>, Fun<4>,
-/// Fun<8>, Dtn<1> and Dtn<4> at M = 8, 16, 24, 48, on random entries, signed zeros, zero tangents, extreme
+/// Fun<8>, Dtn<1> and Dtn<4> at M = 8, 16, 24, 48, 168 and 192 (the last two by SME's outer products where the CPU
+/// has them, 168 with its last group of 8 blocks overlapping), on random entries, signed zeros, zero tangents, extreme
 /// magnitudes and NaN or infinite entries (a NaN matching any NaN).
 #[test]
 fn f64_matrix_products_are_the_column_chains() {
