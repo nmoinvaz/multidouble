@@ -15,13 +15,14 @@
 //! stays inside the steps (the almost-block-diagonal solvers of de Boor and Weiss, ACM TOMS 6 (1980) 80,
 //! doi:10.1145/355873.355880, and Diaz, Fairweather and Keast, ACM TOMS 9 (1983) 358, doi:10.1145/356044.356053, factor
 //! the same structure with alternate row and column pivoting). Stored per step: L and U11 (rows x pivot columns) and U12
-//! (pivot rows x next group), f64; each step is `lu_rect_f64`.
+//! (pivot rows x next group), f64; each step is `lu_rect_f64` (with `factor_params_dd`, double-double factors by
+//! `lu_rect_dd`, which `solve` takes).
 //!
 //! The solves are in double-double with the f64 factors, as DDLu's solves with an f64 factorization. With E the copy of
 //! the parameter into every p_s and S the selection of the non-link rows, J = S J_aug E, so J^-1 = P J_aug^-1 S^T and
 //! J^-T = S J_aug^-T P^T for any P with P E = I; P reads the parameter from its first copy.
 
-use super::{axpy8, axpy_rows, dd_axpy, ld_for, lu_rect_f64, sel_dv};
+use super::{axpy8, axpy_rows, dd_axpy, ld_for, lu_rect_dd, lu_rect_f64, sel_dv};
 use crate::dd::DD;
 use crate::dv::DV;
 use crate::simd::{self, Kernel, Simd};
@@ -63,6 +64,9 @@ pub(super) struct Step {
     /// np x nrc, column-major with leading dimension ldu = ld_for(np) (zero below row np): U12
     pub(super) u12: Vec<f64>,
     pub(super) ldu: usize,
+    /// the low parts of l and u12 of a double-double factorization (`factor_params_dd`); empty for f64 factors
+    pub(super) ll: Vec<f64>,
+    pub(super) u12l: Vec<f64>,
     pub(super) perm: Vec<usize>,
     pub(super) roff: usize,
     pub(super) rlen: usize,
@@ -86,12 +90,14 @@ pub struct StaircaseLu {
 
 /// Deliberate breakage of `StaircaseLu::factor_control`, for checks that must be able to fail: `Pivot` scales one
 /// pivot of the middle step by 1 + 1e-6; `Link` replaces the link rows by p_s = 0 (the copies are no longer tied to
-/// the parameter).
+/// the parameter); `Lo` (`factor_params_dd` only) zeroes the low parts of the factors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StaircaseControl {
     None,
     Pivot,
     Link,
+    /// double-double factors only: the low parts of the factors are dropped after the factorization
+    Lo,
 }
 
 #[inline(always)]
@@ -169,6 +175,58 @@ impl StaircaseLu {
     where
         F: FnMut(usize, &mut [f64], usize, usize) -> Result<(), String>,
     {
+        if control == StaircaseControl::Lo {
+            return Err("staircase LU: the Lo control is for double-double factors".into());
+        }
+        Self::factor_core(
+            n,
+            groups,
+            rblocks,
+            irows0,
+            iparams,
+            |s, w, _wl, ld, r0| fill(s, w, ld, r0),
+            par,
+            control,
+            false,
+        )
+    }
+
+    /// `factor_params` in double-double: the blocks are double-double, with fill(s, w, wl, ld, r0) writing the high
+    /// parts into w and the low parts into wl (both ld x (np + nrc), zero elsewhere, the link rows already written),
+    /// and the steps are factored by `lu_rect_dd`. `solve` then solves with the double-double factors; `solve_t` and
+    /// `solve_many` are for f64 factors only.
+    #[allow(clippy::too_many_arguments)]
+    pub fn factor_params_dd<F>(
+        n: usize,
+        groups: Vec<ColumnGroup>,
+        rblocks: &[(usize, usize)],
+        irows0: &[usize],
+        iparams: &[usize],
+        fill: F,
+        par: bool,
+        control: StaircaseControl,
+    ) -> Result<StaircaseLu, String>
+    where
+        F: FnMut(usize, &mut [f64], &mut [f64], usize, usize) -> Result<(), String>,
+    {
+        Self::factor_core(n, groups, rblocks, irows0, iparams, fill, par, control, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn factor_core<F>(
+        n: usize,
+        groups: Vec<ColumnGroup>,
+        rblocks: &[(usize, usize)],
+        irows0: &[usize],
+        iparams: &[usize],
+        mut fill: F,
+        par: bool,
+        control: StaircaseControl,
+        dd: bool,
+    ) -> Result<StaircaseLu, String>
+    where
+        F: FnMut(usize, &mut [f64], &mut [f64], usize, usize) -> Result<(), String>,
+    {
         let ns = groups.len();
         let npar = iparams.len();
         if ns < 2 || rblocks.len() != ns - 1 || groups[0].param || npar == 0 || irows0.len() != npar {
@@ -205,6 +263,7 @@ impl StaircaseLu {
         let mut steps: Vec<Step> = Vec::with_capacity(ns);
         // carried rows: (count, column-major nc x np of the coming step, leading dimension nc)
         let mut carry: Vec<f64> = Vec::new();
+        let mut carry_l: Vec<f64> = Vec::new();
         let mut nc = 0usize;
         let (mut t_fill, mut t_factor) = (0.0f64, 0.0f64);
         for s in 0..ns {
@@ -222,8 +281,12 @@ impl StaircaseLu {
             let ld = ld_for(nr);
             let ncol = np + nrc;
             let mut w = vec![0.0f64; ld * ncol];
+            let mut wl = vec![0.0f64; if dd { ld * ncol } else { 0 }];
             for c in 0..np {
                 w[c * ld..c * ld + nc].copy_from_slice(&carry[c * nc..(c + 1) * nc]);
+                if dd {
+                    wl[c * ld..c * ld + nc].copy_from_slice(&carry_l[c * nc..(c + 1) * nc]);
+                }
             }
             if s + 1 < ns {
                 if s > 0 {
@@ -239,29 +302,49 @@ impl StaircaseLu {
                     }
                 }
                 let t = std::time::Instant::now();
-                fill(s, &mut w, ld, nc + npar)?;
+                fill(s, &mut w, &mut wl, ld, nc + npar)?;
                 t_fill += t.elapsed().as_secs_f64();
             }
             let mut perm = vec![0usize; np];
             let t = std::time::Instant::now();
-            lu_rect_f64(nr, ncol, np, ld, &mut w, &mut perm, par)?;
+            if dd {
+                lu_rect_dd(nr, ncol, np, ld, &mut w, &mut wl, &mut perm, par)?;
+            } else {
+                lu_rect_f64(nr, ncol, np, ld, &mut w, &mut perm, par)?;
+            }
             t_factor += t.elapsed().as_secs_f64();
             if control == StaircaseControl::Pivot && s == ns / 2 {
                 let k = np / 2;
                 w[k * ld + k] *= 1.0 + 1e-6;
+                if dd {
+                    wl[k * ld + k] *= 1.0 + 1e-6;
+                }
             }
             // U12 (rows 0..np of the right columns) and the next carry (rows np..nr of the right columns)
             let ldu = ld_for(np);
             let mut u12 = vec![0.0f64; ldu * nrc];
+            let mut u12l = vec![0.0f64; if dd { ldu * nrc } else { 0 }];
             let nc2 = nr - np;
             let mut carry2 = vec![0.0f64; nc2 * nrc];
+            let mut carry2_l = vec![0.0f64; if dd { nc2 * nrc } else { 0 }];
             for c in 0..nrc {
                 let col = &w[(np + c) * ld..(np + c) * ld + nr];
                 u12[c * ldu..c * ldu + np].copy_from_slice(&col[..np]);
                 carry2[c * nc2..(c + 1) * nc2].copy_from_slice(&col[np..nr]);
+                if dd {
+                    let col = &wl[(np + c) * ld..(np + c) * ld + nr];
+                    u12l[c * ldu..c * ldu + np].copy_from_slice(&col[..np]);
+                    carry2_l[c * nc2..(c + 1) * nc2].copy_from_slice(&col[np..nr]);
+                }
             }
             w.truncate(ld * np);
             w.shrink_to_fit();
+            wl.truncate(if dd { ld * np } else { 0 });
+            wl.shrink_to_fit();
+            if control == StaircaseControl::Lo {
+                wl.fill(0.0);
+                u12l.fill(0.0);
+            }
             steps.push(Step {
                 nc,
                 nr,
@@ -271,11 +354,14 @@ impl StaircaseLu {
                 l: w,
                 u12,
                 ldu,
+                ll: wl,
+                u12l,
                 perm,
                 roff,
                 rlen,
             });
             carry = carry2;
+            carry_l = carry2_l;
             nc = nc2;
         }
         Ok(StaircaseLu {
@@ -290,17 +376,43 @@ impl StaircaseLu {
         })
     }
 
+    /// whether the factors carry low parts (`factor_params_dd`)
+    pub fn is_dd(&self) -> bool {
+        self.steps.iter().any(|s| !s.ll.is_empty())
+    }
+
     /// bytes held by the factors
     pub fn bytes(&self) -> usize {
         self.steps
             .iter()
-            .map(|s| 8 * (s.l.len() + s.u12.len()) + 8 * s.perm.len())
+            .map(|s| 8 * (s.l.len() + s.u12.len() + s.ll.len() + s.u12l.len()) + 8 * s.perm.len())
             .sum()
     }
 
     #[inline(always)]
     pub(super) fn lu(st: &Step, i: usize, k: usize) -> f64 {
         st.l[k * st.ld + i]
+    }
+
+    /// entry (i, k) of the step's l with its low part (zero for f64 factors)
+    #[inline(always)]
+    fn lu_dd(st: &Step, i: usize, k: usize) -> DD {
+        DD {
+            hi: st.l[k * st.ld + i],
+            lo: st.ll.get(k * st.ld + i).copied().unwrap_or(0.0),
+        }
+    }
+
+    /// the low parts of column k of l (None for f64 factors)
+    #[inline(always)]
+    fn l_lo(st: &Step, k: usize) -> Option<&[f64]> {
+        (!st.ll.is_empty()).then(|| &st.ll[k * st.ld..(k + 1) * st.ld])
+    }
+
+    /// the low parts of column j of u12 (None for f64 factors)
+    #[inline(always)]
+    fn u_lo(st: &Step, j: usize) -> Option<&[f64]> {
+        (!st.u12l.is_empty()).then(|| &st.u12l[j * st.ldu..(j + 1) * st.ldu])
     }
 
     /// min and max |u_kk| over all steps
@@ -356,7 +468,7 @@ impl StaircaseLu {
                             continue;
                         }
                         let col = &st.l[k * st.ld..(k + 1) * st.ld];
-                        axpy_rows::<S>(&mut vh, &mut vl, col, None, k + 1, st.nr, nt);
+                        axpy_rows::<S>(&mut vh, &mut vl, col, Self::l_lo(st, k), k + 1, st.nr, nt);
                     }
                     join(&mut v, &vh, &vl);
                     carry = v.split_off(st.np);
@@ -374,13 +486,13 @@ impl StaircaseLu {
                             continue;
                         }
                         let col = &st.u12[j * st.ldu..(j + 1) * st.ldu];
-                        axpy_rows::<S>(&mut yh, &mut yl, col, None, 0, st.np, nt);
+                        axpy_rows::<S>(&mut yh, &mut yl, col, Self::u_lo(st, j), 0, st.np, nt);
                     }
                     for k in (0..st.np).rev() {
-                        let q = DD { hi: yh[k], lo: yl[k] } / f64dd(Self::lu(st, k, k));
+                        let q = DD { hi: yh[k], lo: yl[k] } / Self::lu_dd(st, k, k);
                         (yh[k], yl[k]) = (q.hi, q.lo);
                         let col = &st.l[k * st.ld..(k + 1) * st.ld];
-                        axpy_rows::<S>(&mut yh, &mut yl, col, None, 0, k, -q);
+                        axpy_rows::<S>(&mut yh, &mut yl, col, Self::l_lo(st, k), 0, k, -q);
                     }
                     join(&mut y, &yh, &yl);
                     xr = y.clone();
@@ -402,6 +514,7 @@ impl StaircaseLu {
     /// Solve J^T y = b in place (b: n values indexed by the unknowns in, by the residual rows out).
     pub fn solve_t(&self, b: &mut [DD]) {
         assert_eq!(b.len(), self.n);
+        assert!(!self.is_dd(), "solve_t: double-double factors are for `solve` only");
         let ns = self.steps.len();
         // U^T w = P^T-placed b, forward over the groups
         let mut ws: Vec<Vec<DD>> = Vec::with_capacity(ns);
@@ -479,6 +592,7 @@ impl StaircaseLu {
     /// gives it. Eight right-hand sides share each lane vector (`solve_dv`, `solve_t_dv`), and the groups of eight run
     /// in parallel when par.
     pub fn solve_many(&self, bh: &mut [f64], bl: &mut [f64], nrhs: usize, transpose: bool, par: bool) {
+        assert!(!self.is_dd(), "solve_many: double-double factors are for `solve` only");
         simd::dispatch(StairSolveMany {
             lu: self,
             bh,
