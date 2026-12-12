@@ -1919,7 +1919,7 @@ wide_lane!([const N: usize] OJet<S, N>, OV<S>, N, |x, w| x.c[w], |y, v, u| y.c[v
 // The f64 lanes' products go through D by chunks of 8 columns (one input lane vector jb): each output lane vector's
 // accumulators are held in registers across the chunk, the chunk's input values broadcast from memory, so they are
 // loaded and stored once per chunk rather than once per column. Every accumulator still takes the columns in the order
-// j = 0..8B with the same fused multiply-adds (and `Dtn`'s value the same `DotAcc` steps) as a loop over the columns,
+// j = 0..8B with the same fused multiply-adds (and `Dtn`'s value the same `DDotAcc` steps) as a loop over the columns,
 // so the products are that loop's bit for bit.
 
 /// the control `mutate::DMAT_CHUNK`: lane 0 of v moved to the next f64 up

@@ -233,10 +233,6 @@ impl<S: Simd> Div for DV<S> {
     }
 }
 
-/// The accumulator's former name, kept so that code written for it still compiles.
-#[deprecated(note = "renamed `DDotAcc`, like `QDotAcc` and `ODotAcc`")]
-pub type DotAcc<S> = DDotAcc<S>;
-
 /// Accumulator for sums of double-double products (see the module doc).
 #[derive(Clone, Copy, Debug)]
 pub struct DDotAcc<S: Simd> {
