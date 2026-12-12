@@ -30,10 +30,11 @@ criterion = "0.8"
 
 # A library's profiles do not reach the crates that depend on it, so these serve only this
 # repository. The tests (cargo test --release) build without LTO, which would optimize std, the test
-# harness and the library again in each test binary and doctest, for the same results.
+# harness and the library again in each test binary and doctest, for the same results. They use
+# cargo's 16 codegen units, which generate each test binary's code on several threads: a rebuild after
+# a change to the library takes about half the time of one unit's, for the same fingerprint.
 [profile.release]
 opt-level = 3
-codegen-units = 1
 
 # The benchmarks measure the library at its fastest, as a fat-LTO release build of a dependent
 # crate would have it.
