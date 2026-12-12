@@ -170,7 +170,7 @@ fn main() {
         |h: f64, r: &mut Rng| {
             let b = h * U * r.s();
             let c = b * U * r.s();
-            QD::new(h, b, c, c * U * r.s())
+            QD::new([h, b, c, c * U * r.s()])
         },
         |c: &[QD]| QV::<Native>::from_lanes(c.try_into().unwrap()),
         |y: QD| y.x[0],

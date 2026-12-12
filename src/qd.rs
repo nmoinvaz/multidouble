@@ -336,19 +336,21 @@ impl QD {
     /// renormalized with error-free steps, and a result off the ladder (parts that overlap in one binade) is replaced
     /// by the parts' exact expansion, compressed. With an infinite or NaN part the result is not finite.
     #[inline(always)]
-    pub fn new(x0: f64, x1: f64, x2: f64, x3: f64) -> QD {
+    pub fn new(x: [f64; 4]) -> QD {
+        let [x0, x1, x2, x3] = x;
         if crate::any_order::mutate::on(crate::any_order::mutate::AS_GIVEN) {
             return QD {
                 x: renorm4(x0, x1, x2, x3),
             };
         }
         QD {
-            x: crate::any_order::exact_sum([x0, x1, x2, x3], |c| renorm4(c[0], c[1], c[2], c[3]), renorm4_exact),
+            x: crate::any_order::exact_sum(x, |c| renorm4(c[0], c[1], c[2], c[3]), renorm4_exact),
         }
     }
     /// the exact sum of four parts in any order, renormalized (`renorm4_any`); bitwise `new` on normalized parts
     #[inline(always)]
-    pub fn from_sum(x0: f64, x1: f64, x2: f64, x3: f64) -> QD {
+    pub fn from_sum(x: [f64; 4]) -> QD {
+        let [x0, x1, x2, x3] = x;
         QD {
             x: renorm4_any(x0, x1, x2, x3),
         }

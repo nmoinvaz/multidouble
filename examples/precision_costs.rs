@@ -199,11 +199,11 @@ fn main() {
         "quad-double",
         4,
         |c: &[Vec<f64>]| (0..N)
-            .map(|i| QD::new(c[0][i], c[1][i], c[2][i], c[3][i]))
+            .map(|i| QD::new([c[0][i], c[1][i], c[2][i], c[3][i]]))
             .collect::<Vec<_>>(),
         |c: &[Vec<f64>]| {
             (0..N / 8)
-                .map(|k| QV::<Native>::load(&c[0][8 * k..], &c[1][8 * k..], &c[2][8 * k..], &c[3][8 * k..]))
+                .map(|k| QV::<Native>::load([&c[0][8 * k..], &c[1][8 * k..], &c[2][8 * k..], &c[3][8 * k..]]))
                 .collect::<Vec<_>>()
         },
         |y: QD| y.x[0],

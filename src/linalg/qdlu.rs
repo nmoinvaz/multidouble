@@ -63,7 +63,7 @@ type Cols4<'a> = (((&'a mut [f64], &'a mut [f64]), &'a mut [f64]), &'a mut [f64]
 
 #[inline(always)]
 fn load_qv<S: Simd>(c: [&[f64]; 4], i: usize) -> QV<S> {
-    QV::load(&c[0][i..i + 8], &c[1][i..i + 8], &c[2][i..i + 8], &c[3][i..i + 8])
+    QV::load([&c[0][i..i + 8], &c[1][i..i + 8], &c[2][i..i + 8], &c[3][i..i + 8]])
 }
 
 #[inline(always)]
@@ -82,18 +82,18 @@ fn qd_axpy_rows<S: Simd>(b: [&mut [f64]; 4], l: [&[f64]; 4], lo: usize, hi: usiz
     let mut i = 8 * (lo / 8);
     while i < hi {
         if l[0][i..i + 8].iter().any(|&v| v != 0.0) {
-            let a = QV::<S>::load(&b0[i..i + 8], &b1[i..i + 8], &b2[i..i + 8], &b3[i..i + 8]);
+            let a = QV::<S>::load([&b0[i..i + 8], &b1[i..i + 8], &b2[i..i + 8], &b3[i..i + 8]]);
             let mut r = a + load_qv::<S>(l, i) * tv;
             if ctl == QdLuControl::UpdateDd {
                 r = QV::from_dv(r.to_dv());
             }
             let r = sel_qv(rows_in::<S>(i, lo, hi), r, a);
-            r.store(
+            r.store([
                 &mut b0[i..i + 8],
                 &mut b1[i..i + 8],
                 &mut b2[i..i + 8],
                 &mut b3[i..i + 8],
-            );
+            ]);
         }
         i += 8;
     }
@@ -159,12 +159,12 @@ impl QDLu {
                         let y = sel_qv(rows_in::<S>(i, k + 1, n), x / piv, x);
                         let [c0, c1, c2, c3] = &mut c;
                         let o = ck + i;
-                        y.store(
+                        y.store([
                             &mut c0[o..o + 8],
                             &mut c1[o..o + 8],
                             &mut c2[o..o + 8],
                             &mut c3[o..o + 8],
-                        );
+                        ]);
                         i += 8;
                     }
                     if k + 1 == n {
@@ -300,12 +300,12 @@ impl QDLu {
                             let y = sel_qv(rows_in::<S>(i, k + 1, n), x / piv, x);
                             let [c0, c1, c2, c3] = &mut c;
                             let o = ck + i;
-                            y.store(
+                            y.store([
                                 &mut c0[o..o + 8],
                                 &mut c1[o..o + 8],
                                 &mut c2[o..o + 8],
                                 &mut c3[o..o + 8],
-                            );
+                            ]);
                             i += 8;
                         }
                         if k + 1 == n {
@@ -441,12 +441,12 @@ impl QDLu {
                                         }
                                         r = sel_qv(flag, v, r);
                                     }
-                                    sel_qv(mask, r, a).store(
+                                    sel_qv(mask, r, a).store([
                                         &mut a0[o..o + 8],
                                         &mut a1[o..o + 8],
                                         &mut a2[o..o + 8],
                                         &mut a3[o..o + 8],
-                                    );
+                                    ]);
                                 };
                                 let sme = n >= SME_MIN_N;
                                 Qd::trailing::<S>(sme, jb, ar, kq, live, &br, qk, &cols, drop, |j, rb, p, f| {
@@ -764,7 +764,7 @@ pub(super) fn resid_od<S: Simd>(ld: usize, a: &[Vec<f64>; 4], b: &[QD], x: &[OD]
             if zero_rows(&a[0][o..o + 8]) {
                 continue;
             }
-            let col = QV::<S>::load(&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]);
+            let col = QV::<S>::load([&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]]);
             acc.add_prod_mut(&OV::from_qv(col), xk);
         }
         let v = acc.finish();
@@ -783,7 +783,7 @@ fn resid_qd<S: Simd>(ld: usize, a: &[Vec<f64>; 4], b: &[QD], x: &[OD], out: &mut
         let mut acc = QDotAcc::<S>::zero().add(qd_rows(b, i));
         for (k, xk) in nx.iter().enumerate() {
             let o = k * ld + i;
-            let col = QV::<S>::load(&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]);
+            let col = QV::<S>::load([&a[0][o..o + 8], &a[1][o..o + 8], &a[2][o..o + 8], &a[3][o..o + 8]]);
             acc.add_prod_mut(&col, xk);
         }
         let v = acc.finish();

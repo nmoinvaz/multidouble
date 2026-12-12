@@ -2,10 +2,10 @@
 //! double-double ([`Double`]), quad-double ([`Quad`]) and octo-double ([`Octo`]).
 //!
 //! The precisions have the same kinds of types (scalar, 8-lane vector, forward-mode dual, power series, dense LU
-//! and sum-of-products accumulator) with methods that differ in name or arity: `QD::new(a, b, c, d)` against
-//! `OD::new([..; 8])`, `Fl::load_parts` against `Fl::load_parts_od`, `coef_qd` against `coef_od`, `QDLu::factor` of
-//! four parts against `ODMixedLu::factor` of eight. [`Precision`] names each kind once and delegates to those
-//! methods, so a generic function gives bitwise the results of the code written for one precision.
+//! and sum-of-products accumulator) with methods whose names or array lengths follow the precision: `QD::new([..; 4])`
+//! against `OD::new([..; 8])`, `Fl::load_parts_qd` against `Fl::load_parts_od`, `coef_qd` against `coef_od`,
+//! `QDLu::factor` of four parts against `ODMixedLu::factor` of eight. [`Precision`] names each kind once and delegates
+//! to those methods, so a generic function gives bitwise the results of the code written for one precision.
 //!
 //! ```
 //! use multidouble::precision::{Octo, Precision, Quad};
@@ -95,7 +95,7 @@ pub trait Precision<S: Simd>: Copy + Send + Sync + 'static {
     /// set coefficient k of a lane from this precision (`Lane::set_coef_qd`, `Lane::set_coef_od`)
     fn set_coef<L: Lane<S = S>>(l: &mut L, k: usize, c: Self::V);
 
-    /// a field of 8 B values from PARTS part arrays of at least 8 B values each (`Fl::load_parts`,
+    /// a field of 8 B values from PARTS part arrays of at least 8 B values each (`Fl::load_parts_qd`,
     /// `Fl::load_parts_od`)
     ///
     /// # Panics
@@ -258,7 +258,7 @@ impl<S: Simd> Precision<S> for Quad {
     #[inline]
     fn new(p: &[f64]) -> QD {
         let x: [f64; 4] = parts_of(p, "Quad::new");
-        QD::new(x[0], x[1], x[2], x[3])
+        QD::new([x[0], x[1], x[2], x[3]])
     }
     #[inline]
     fn from_raw(p: &[f64]) -> QD {
@@ -304,7 +304,7 @@ impl<S: Simd> Precision<S> for Quad {
     }
     fn load_field<const B: usize>(parts: &[&[f64]]) -> Fl<QV<S>, B> {
         assert_eq!(parts.len(), 4, "Quad::load_field: 4 parts");
-        Fl::load_parts(parts[0], parts[1], parts[2], parts[3])
+        Fl::load_parts_qd([parts[0], parts[1], parts[2], parts[3]])
     }
     #[inline]
     fn field_get<const B: usize>(f: &Fl<QV<S>, B>, j: usize) -> QD {
@@ -468,8 +468,8 @@ mod tests {
     fn precision_scalars_match_their_types() {
         for s in 0..20 {
             let p = qd_parts(s);
-            assert_eq!(<Quad as Precision<N>>::new(&p), QD::new(p[0], p[1], p[2], p[3]));
-            assert_eq!(<Quad as Precision<N>>::new(&p[..2]), QD::new(p[0], p[1], 0.0, 0.0));
+            assert_eq!(<Quad as Precision<N>>::new(&p), QD::new([p[0], p[1], p[2], p[3]]));
+            assert_eq!(<Quad as Precision<N>>::new(&p[..2]), QD::new([p[0], p[1], 0.0, 0.0]));
             assert_eq!(<Quad as Precision<N>>::from_raw(&p).x, p);
             let o = od_parts(s);
             assert_eq!(<Octo as Precision<N>>::new(&o), OD::new(o));
@@ -514,7 +514,7 @@ mod tests {
             .collect();
         let refs: Vec<&[f64]> = cols.iter().map(|c| c.as_slice()).collect();
         let fq = <Quad as Precision<N>>::load_field::<B>(&refs[..4]);
-        let gq = Fl::<QV<N>, B>::load_parts(refs[0], refs[1], refs[2], refs[3]);
+        let gq = Fl::<QV<N>, B>::load_parts_qd(std::array::from_fn(|q| refs[q]));
         let fo = <Octo as Precision<N>>::load_field::<B>(&refs);
         let go = Fl::<OV<N>, B>::load_parts_od(std::array::from_fn(|q| refs[q]));
         let unit_q = Fl::<QV<N>, B>::unit(5);

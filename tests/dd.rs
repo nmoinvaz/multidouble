@@ -496,11 +496,11 @@ fn to_parts_and_from_parts_are_the_loops_and_inverses() {
     }
     for b in 0..n / 8 {
         let o = 8 * b;
-        let v = QV::load(&c[0][o..o + 8], &c[1][o..o + 8], &c[2][o..o + 8], &c[3][o..o + 8]);
+        let v = QV::load([&c[0][o..o + 8], &c[1][o..o + 8], &c[2][o..o + 8], &c[3][o..o + 8]]);
         assert!(same(&v.lanes(), &q[o..o + 8]), "lane vector {b}");
     }
     assert!(
-        (0..4).any(|k| QD::new(c[0][0], c[1][0], c[2][0], c[3][0]).x[k].to_bits() != c[k][0].to_bits()),
+        (0..4).any(|k| QD::new([c[0][0], c[1][0], c[2][0], c[3][0]]).x[k].to_bits() != c[k][0].to_bits()),
         "control: no overlap"
     );
     assert!(to_parts(&[]).iter().all(|p| p.is_empty()) && from_parts([&[], &[], &[], &[]]).is_empty());

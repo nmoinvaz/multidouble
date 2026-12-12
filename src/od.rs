@@ -877,7 +877,7 @@ impl OD {
     #[inline(always)]
     pub fn to_qd(self) -> QD {
         let [a, b, c, d] = alg::to_qd_parts(&self.x);
-        QD::new(a, b, c, d)
+        QD::new([a, b, c, d])
     }
     /// the leading part is zero (so, renormalized, every part is)
     #[inline(always)]

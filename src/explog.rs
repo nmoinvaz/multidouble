@@ -1371,13 +1371,13 @@ impl Prec for QD {
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn reduce(self, k: &[f64; 8], lo: &[f64; 8]) -> QD {
         let (x, k) = (self.x, k[0]);
-        QD::from_sum(x[0] - k * LN2_HI, x[1], x[2], x[3]) + QD::konst(lo).mul_f(-k)
+        QD::from_sum([x[0] - k * LN2_HI, x[1], x[2], x[3]]) + QD::konst(lo).mul_f(-k)
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn sub_one(self) -> QD {
         let x = self.x;
-        QD::from_sum(x[0] - 1.0, x[1], x[2], x[3])
+        QD::from_sum([x[0] - 1.0, x[1], x[2], x[3]])
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]

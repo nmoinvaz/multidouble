@@ -55,7 +55,7 @@ fn qds(r: &mut Rng) -> Vec<QD> {
                 0 => {
                     let x1 = r.sym() * x0.abs() * 2f64.powi(-53);
                     let x2 = r.sym() * x1.abs() * 2f64.powi(-53);
-                    QD::new(x0, x1, x2, r.sym() * x2.abs() * 2f64.powi(-53))
+                    QD::new([x0, x1, x2, r.sym() * x2.abs() * 2f64.powi(-53)])
                 }
                 // gaps between the parts
                 1 => {
@@ -63,7 +63,7 @@ fn qds(r: &mut Rng) -> Vec<QD> {
                     for k in 1..4 {
                         x[k] = r.sym() * x[k - 1].abs() * 2f64.powi(-53 - (r.next_u64() % 100) as i32);
                     }
-                    QD::new(x[0], x[1], x[2], x[3])
+                    QD::new([x[0], x[1], x[2], x[3]])
                 }
                 // ties: x0 + x1 exact in f128, x2 half an f128 ulp of it, x3 deciding the tie or zero
                 2 => {

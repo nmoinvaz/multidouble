@@ -453,26 +453,23 @@ impl<S: Simd, const B: usize> Fl<DV<S>, B> {
 }
 
 impl<S: Simd, const B: usize> Fl<QV<S>, B> {
-    /// from 8 B quad-double values given as their four parts' arrays (c0 + c1 + c2 + c3 each, `QV::load` per lane
-    /// vector: the parts as they are, not renormalized)
-    pub fn load_parts(c0: &[f64], c1: &[f64], c2: &[f64], c3: &[f64]) -> Self {
+    /// from 8 B quad-double values given as their four parts' arrays (part q of value j at `c[q][j]`, `QV::load` per
+    /// lane vector: the parts as they are, not renormalized). Arrays shorter than 8 B panic. Named by its precision,
+    /// as `load_parts_od`, so that each keeps its type inferred from where it is used.
+    pub fn load_parts_qd(c: [&[f64]; 4]) -> Self {
         let mut r = [QV::zero(); B];
         for b in 0..B {
             let o = 8 * b;
-            r[b] = QV::load(&c0[o..o + 8], &c1[o..o + 8], &c2[o..o + 8], &c3[o..o + 8]);
+            r[b] = QV::load(c.map(|p| &p[o..o + 8]));
         }
         Fl(r)
     }
-    /// the 8 B values' four parts into four arrays
-    pub fn store_parts(&self, c0: &mut [f64], c1: &mut [f64], c2: &mut [f64], c3: &mut [f64]) {
-        for b in 0..B {
-            let o = 8 * b;
-            self.0[b].store(
-                &mut c0[o..o + 8],
-                &mut c1[o..o + 8],
-                &mut c2[o..o + 8],
-                &mut c3[o..o + 8],
-            );
+    /// the 8 B values' four parts into four arrays, the inverse of `load_parts_qd`
+    pub fn store_parts_qd(&self, c: [&mut [f64]; 4]) {
+        for (q, part) in c.into_iter().enumerate() {
+            for b in 0..B {
+                self.0[b].c[q].store(&mut part[8 * b..8 * b + 8]);
+            }
         }
     }
     pub fn get(&self, j: usize) -> QD {
@@ -482,8 +479,7 @@ impl<S: Simd, const B: usize> Fl<QV<S>, B> {
 
 impl<S: Simd, const B: usize> Fl<OV<S>, B> {
     /// from 8 B octo-double values given as their eight parts' arrays (part q of value j at `c[q][j]`, `OV::load` per
-    /// lane vector: the parts as they are, not renormalized). Arrays shorter than 8 B panic. It has a name of its own
-    /// so that `Fl::load_parts(..)`, the quad-double one, keeps its type inferred from where it is used.
+    /// lane vector: the parts as they are, not renormalized). Arrays shorter than 8 B panic.
     pub fn load_parts_od(c: [&[f64]; 8]) -> Self {
         let mut r = [OV::zero(); B];
         for b in 0..B {

@@ -41,7 +41,7 @@ fn lu(c: &mut Criterion) {
         let qc: [Vec<f64>; 4] = {
             let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
             for k in 0..ld * n {
-                let v = QD::new(hi[k], lo[k], lo[k] * 3.1e-17, hi[k] * 7.3e-49);
+                let v = QD::new([hi[k], lo[k], lo[k] * 3.1e-17, hi[k] * 7.3e-49]);
                 for (q, part) in c.iter_mut().enumerate() {
                     part[k] = v.x[q];
                 }

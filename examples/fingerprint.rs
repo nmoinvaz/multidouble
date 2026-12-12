@@ -121,12 +121,12 @@ impl Rng {
     }
     fn qd(&mut self) -> QD {
         let x0 = self.sym();
-        QD::new(
+        QD::new([
             x0,
             self.sym() * pow2(-55),
             self.sym() * pow2(-110),
             self.sym() * pow2(-165),
-        )
+        ])
     }
     fn od(&mut self) -> OD {
         let p: [f64; 8] = std::array::from_fn(|k| self.sym() * pow2(-55 * k as i32));

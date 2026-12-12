@@ -281,7 +281,7 @@ mod tests {
             assert!(super::on_ladder(&q), "{q:?}");
             let rq = renorm4(q[0], q[1], q[2], q[3]);
             assert!(exact_on_ladder(&q, &rq), "{q:?} gives {rq:?}");
-            assert_eq!(bits(QD::new(q[0], q[1], q[2], q[3]).x), bits(rq));
+            assert_eq!(bits(QD::new([q[0], q[1], q[2], q[3]]).x), bits(rq));
             let o: [f64; 8] = laddered(&mut r);
             assert!(super::on_ladder(&o), "{o:?}");
             let ro = renorm_scalar(o);
@@ -319,7 +319,7 @@ mod tests {
             };
             let x = q.x;
             assert_eq!(
-                bits(QD::new(x[0], x[1], x[2], x[3]).x),
+                bits(QD::new([x[0], x[1], x[2], x[3]]).x),
                 bits(renorm4(x[0], x[1], x[2], x[3])),
                 "{x:?}"
             );

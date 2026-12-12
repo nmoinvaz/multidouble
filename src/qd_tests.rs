@@ -201,7 +201,7 @@ fn gapped(r: &mut Rng) -> QD {
         *xi = rand_dy(r, e).to_f64();
         e -= if r.coin() { r.int(54, 56) } else { r.int(60, 200) };
     }
-    QD::from_sum(x[0], x[1], x[2], x[3])
+    QD::from_sum([x[0], x[1], x[2], x[3]])
 }
 
 /// Control for the gap category: two values whose parts are not renormalized (b has a zero between nonzero parts) make
@@ -221,7 +221,7 @@ fn qd_noncanonical_add_control() {
         )
     };
     let (raw, eraw) = miss(b);
-    let (canon, ecanon) = miss(QD::from_sum(b.x[0], b.x[1], b.x[2], b.x[3]));
+    let (canon, ecanon) = miss(QD::from_sum([b.x[0], b.x[1], b.x[2], b.x[3]]));
     println!("sloppy add, b not renormalized: {eraw:.3e} units; renormalized: {ecanon:.3e}");
     assert!(
         raw && !canon,
