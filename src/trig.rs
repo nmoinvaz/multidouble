@@ -42,7 +42,7 @@
 //!
 //! The proven bounds are those of the paper (paper/expansion-error-bounds.pdf, the appendix on the trigonometric
 //! functions, constants from `paper/trig_consts.py`), rounded up; the tests check them against exact arithmetic
-//! (`trig_tests`). NaN and the infinities give NaN, a zero gives itself for `sin` and `tan` and one for `cos`, and
+//! (`trig::tests`). NaN and the infinities give NaN, a zero gives itself for `sin` and `tan` and one for `cos`, and
 //! |x_0| > 2^52 gives NaN: the reduction of larger arguments (M. H. Payne, R. N. Hanek, "Radian reduction for
 //! trigonometric functions", ACM SIGNUM Newsletter 18(1), 1983) is not implemented.
 //!
@@ -73,6 +73,8 @@ use std::ops::Neg;
 #[rustfmt::skip]
 pub(crate) mod tables;
 pub(crate) mod fast_reduce;
+#[cfg(test)]
+mod tests;
 
 /// Deliberate breakage for the controls (feature `mutate`; ids below, 0 = none).
 pub mod mutate {

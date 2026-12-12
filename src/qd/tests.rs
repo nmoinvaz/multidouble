@@ -3,7 +3,7 @@
 //! quad-double arithmetic, and every reference result is exact.
 //!
 //! ```text
-//! cargo test --release --lib qd_                                   accuracy, scalar/8-lane agreement, decimal I/O
+//! cargo test --release --lib qd::tests                             accuracy, scalar/8-lane agreement, decimal I/O
 //! cargo test --release --lib --features mutate qd_controls      every deliberate breakage must fail a check
 //! QD_DUMP=DIR cargo test --release --lib qd_dump -- --ignored      inputs for choptuik-large-d's hp/qd_check.py
 //! cargo test --release --lib bench_qd -- --ignored --nocapture     throughput per lane: f64, dd, qd
