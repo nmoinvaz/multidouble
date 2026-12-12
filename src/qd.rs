@@ -22,10 +22,13 @@
 //! round-to-nearest (error <= 2^-212 relative), `to_sci` prints the four-part sum correctly rounded.
 //!
 //! With the cargo feature `mutate`, `mutate::set(id)` breaks one algorithm on purpose in the current thread, for
-//! the controls of the accuracy tests (`qd_tests`); without it the hooks are compile-time `false`.
+//! the controls of the accuracy tests (`qd::tests`); without it the hooks are compile-time `false`.
 use crate::dd::{quick_two_sum, two_prod, two_sum, DD};
 use crate::exact::{BigU, DecRat, Dy};
 use std::ops::{Add, Div, Mul, Neg, Sub};
+
+#[cfg(test)]
+pub(crate) mod tests;
 
 /// Deliberate breakage for the controls (feature `mutate`; ids below, 0 = none).
 pub mod mutate {
@@ -297,8 +300,8 @@ fn quick_three_accum(a: &mut f64, b: &mut f64, c: f64) -> f64 {
 
 /// Quad-double `x[0] + x[1] + x[2] + x[3]`. The arithmetic expects parts as its own results, `new` and `from_sum` give
 /// them: decreasing in magnitude, with zeros only at the end. Parts with a zero between nonzero ones, as a `QD { x }`
-/// built by hand can have, can make a sum lose terms of about 2^-160 relative (`qd_tests::qd_noncanonical_add_control`);
-/// `new` and `from_sum` take parts in any order.
+/// built by hand can have, can make a sum lose terms of about 2^-160 relative
+/// (`qd::tests::qd_noncanonical_add_control`); `new` and `from_sum` take parts in any order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct QD {
     pub x: [f64; 4],

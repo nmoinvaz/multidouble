@@ -2,7 +2,7 @@
 //! overlap, about 126 significant digits (2^-418 relative, `OD::EPS`). A product, a quotient or a square root has
 //! |x_{i+1}| <= ulp(x_i)/2; a sum (od + od, od + f64) |x_{i+1}| <= ulp(x_i), since after cancelling operands its
 //! renormalization can leave a part past half the ulp of the one above, up to 0.74 ulp in the tests
-//! (`od_tests::od_results_do_not_overlap`; ulp-nonoverlapping in the sense of Joldes, Marty, Muller and Popescu,
+//! (`od::tests::od_results_do_not_overlap`; ulp-nonoverlapping in the sense of Joldes, Marty, Muller and Popescu,
 //! below). The 8-lane `ov::OV` runs the same algorithms with bitwise the same results.
 //!
 //! The algorithms are written once over `Limb`, a part position of one value (`f64`) or of eight (`V8`), so the
@@ -20,10 +20,10 @@
 //!   exact whatever the order of the first pass's output: a quick-two-sum is exact only when |acc| >= |c_i|, and a
 //!   product of a value with a part far below the one above it (x0 + x1 with |x1| far below ulp(x0), or zero parts
 //!   between nonzero ones) gives the first pass levels out of magnitude order, where a quick-two-sum dropped terms of
-//!   about 2^-325 (`od_tests`, category gap). The renormalization keeps the sum exact but does not sort, so parts out
+//!   about 2^-325 (`od::tests`, category gap). The renormalization keeps the sum exact but does not sort, so parts out
 //!   of magnitude order can leave it out of order. `OD::new` sorts its parts first and checks its result
 //!   (`any_order`). The arithmetic's results are checked to stay on the ladder for operands on it
-//!   (`od_tests::od_results_do_not_overlap`), not for the gap category's operands (`gapped`), among them values with
+//!   (`od::tests::od_results_do_not_overlap`), not for the gap category's operands (`gapped`), among them values with
 //!   zero parts between nonzero ones, which only a value built from raw parts can have.
 //! * Addition: the parts pairwise by two-sums, then each error carried down the levels below it, every level but
 //!   the last by two-sums (`dep`), and the nine levels renormalized: QD's sloppy add with its error terms kept to
@@ -39,7 +39,7 @@
 //!   error is the 64 roundings at level 7 and the dropped products of order above 8: at most 2^31.93 u^8 |a_0 b_0|
 //!   (u = 2^-53) for operands on the ladder |a_i| <= (2u)^i |a_0|, Theorem 30 of the error-bounds paper (constant from
 //!   `paper/sloppy_consts.py`). The bound is a triangle inequality over the 64 roundings: random operands give at most
-//!   98 u^8 |a_0 b_0| and a hill climb 582 (`od_tests`, `od_sloppy_mul`, `od_sloppy_worst_case`), where `*` errs by at
+//!   98 u^8 |a_0 b_0| and a hill climb 582 (`od::tests`, `od_sloppy_mul`, `od_sloppy_worst_case`), where `*` errs by at
 //!   most u^8. Its bits differ from `*`'s.
 //! * Division: long division, nine quotient terms q_k = r_0 / b_0 with the remainder r - b q_k updated in one pass
 //!   (QD's accurate divide); the square root by Newton's iteration on 1/sqrt(a), two steps from the reciprocal of
@@ -47,7 +47,7 @@
 //! * `OdAcc`: sums of products, each product's nine levels added into nine running levels with two-sums (the scalar
 //!   twin of `ov::ODotAcc`); `finish` adds the levels with octo-double + f64.
 //!
-//! The error bounds the tests check are stated per operation where it is defined (`od_tests`), measured against
+//! The error bounds the tests check are stated per operation where it is defined (`od::tests`), measured against
 //! exact arithmetic (`exact`). paper/expansion-error-bounds.pdf proves the bounds of the sum, product, quotient,
 //! square root and sums of products for operands on the ladder; the tests check them. Full precision
 //! needs every part to be a normal f64, |x| above about 2^-600 (424 bits above 2^-1022); below that the lower parts
@@ -60,6 +60,9 @@ use crate::exact::Dy;
 use crate::qd::QD;
 use std::cmp::Ordering;
 use std::ops::{Add, Div, Mul, Neg, Sub};
+
+#[cfg(test)]
+mod tests;
 
 /// Deliberate breakage for the controls (feature `mutate`; ids below, 0 = none).
 pub mod mutate {
@@ -1121,7 +1124,7 @@ pub fn from_parts(c: [&[f64]; 8]) -> Vec<OD> {
 /// Scalar sum-of-products accumulator, the twin of `ov::ODotAcc` (same algorithm, bitwise the same per lane): nine
 /// running levels, the first eight summed with two-sums and the last in plain f64. Each product's levels (`expand`,
 /// its terms to order 8) are added into them with their errors carried down. For K products of operands on the ladder
-/// the error is at most (|Z| + c_K W) u^8, W = sum |a_i b_i| and u = 2^-53, with c_K below 1 up to K = 50 (`od_tests`,
+/// the error is at most (|Z| + c_K W) u^8, W = sum |a_i b_i| and u = 2^-53, with c_K below 1 up to K = 50 (`od::tests`,
 /// `acc_thr`). c_K grows like K^9 u, and 2048 constructed terms reach 2^23.8 u^8 |Z|, while random sums stay near
 /// u^8 W. The proof is the section on sums of products of paper/expansion-error-bounds.pdf.
 #[derive(Clone, Copy, Debug, Default)]

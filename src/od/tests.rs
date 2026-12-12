@@ -3,13 +3,13 @@
 //! not by octo-double arithmetic, and every reference result is exact.
 //!
 //! ```text
-//! cargo test --release --lib od_                                  accuracy, scalar/8-lane agreement, decimal I/O
+//! cargo test --release --lib od::tests                            accuracy, scalar/8-lane agreement, decimal I/O
 //! cargo test --release --lib --features mutate od_controls        every deliberate breakage must fail a check
 //! ```
 //! OD_N sets the samples per operation and input category (default 2000), OD_SEED the seed (default 1),
 //! OD_REPORT=1 prints the tables. The thresholds, in units of 2^-418 (`OD::EPS`), were fixed before the first run:
 //! 1 for the adds (relative to |a| + |b|, Cray-style, as QD's `+`), the multiply and od x f64, 2 for the divide and
-//! the square root: the quad-double tests' (`qd_tests`) thresholds of the accurate operations. Dot products of n
+//! the square root: the quad-double tests' (`qd::tests`) thresholds of the accurate operations. Dot products of n
 //! terms are checked against the accumulator's proven bound, (|Z| + c_n W) u^8 with W = sum |a_i b_i| (`acc_thr`).
 //!
 //! The adds, the multiply and od x f64 have a proven bound, u^8 (1 + 2^-14) with u = 2^-53, which is 1/64 unit and
@@ -27,8 +27,8 @@ use crate::native::{ODotAcc, OV, V8};
 #[cfg(feature = "mutate")]
 use crate::od::mutate;
 use crate::od::{OdAcc, OD};
+use crate::qd::tests::Rng;
 use crate::qd::QD;
-use crate::qd_tests::Rng;
 use std::cmp::Ordering;
 
 /// 2^-418, the unit of the error tables
@@ -536,7 +536,7 @@ fn b_exact(op: Op, b: OD) -> Dy {
 
 /// (err, scale, rel, allow): the check is err <= thr 2^-418 scale + allow, the reported value err / scale; rel is the
 /// relative error of the result (= err / scale except for the Cray-style measure). In the near-underflow inputs
-/// allow is 16·2^-1074 on the result (its parts cannot go below 2^-1074), carried to err as in `qd_tests`.
+/// allow is 16·2^-1074 on the result (its parts cannot go below 2^-1074), carried to err as in `qd::tests`.
 fn exact_err(op: Op, a: OD, b: OD, r: OD, under: bool) -> (Dy, Dy, f64, Dy) {
     let (ae, be, re) = (a.exact(), b_exact(op, b), r.exact());
     let tiny = Dy::from_f64(16.0).ldexp(-1074);

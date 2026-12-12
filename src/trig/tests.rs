@@ -7,7 +7,7 @@
 //! and its planted-truth checks pin it to known values.
 //!
 //! ```text
-//! cargo test --release --lib trig_                                 tables, reference, accuracy, special values
+//! cargo test --release --lib trig::tests                           tables, reference, accuracy, special values
 //! cargo test --release --lib --features mutate trig_controls       every deliberate breakage must fail a check
 //! cargo test --release --lib trig_timing -- --ignored --nocapture  ns per call
 //! cargo test --release --lib trig_lanes_timing -- --ignored --nocapture  the lanes' ns per value against the scalar
@@ -20,8 +20,8 @@
 use crate::dd::DD;
 use crate::exact::{BigU, Dy};
 use crate::od::OD;
+use crate::qd::tests::Rng;
 use crate::qd::QD;
-use crate::qd_tests::Rng;
 #[cfg(feature = "mutate")]
 use crate::trig::mutate;
 use std::cmp::Ordering;
@@ -264,7 +264,7 @@ fn planted(p: &Fx) -> Vec<(String, f64)> {
     ));
     let mut rng = Rng::new(11);
     for i in 0..16 {
-        let r = Fx::from_dy(&crate::qd_tests::rand_dy(&mut rng, -1 - (i % 4)));
+        let r = Fx::from_dy(&crate::qd::tests::rand_dy(&mut rng, -1 - (i % 4)));
         let (s, c) = sin_cos_fx(&r);
         out.push((
             format!("sin^2 + cos^2 - 1 at {i}"),
@@ -587,7 +587,7 @@ fn greedy<T: Ty>(d: &Dy) -> T {
 
 /// a random exact value ±(1 + f) 2^e with a 255-bit fraction f
 fn rand_at(r: &mut Rng, e: i64) -> Dy {
-    crate::qd_tests::rand_dy(r, e)
+    crate::qd::tests::rand_dy(r, e)
 }
 
 /// a random exact value with a random exponent in [lo, hi]

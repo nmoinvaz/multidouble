@@ -326,7 +326,7 @@ fn via_qjet<const N: usize>(a: OJet<N>, b: OJet<N>, div: bool) -> OJet<N> {
 
 /// The worst ratio of error to bound over 20 random pairs of `OJet<16>` (all lanes, all coefficients): coefficient k of
 /// the product against the exact sum of its k + 1 terms, relative to the sum of their magnitudes, over the dot
-/// accumulator's bound (8 + k + 1)/8 units of 2^-418 (its k + 1 products, `od_tests`); and the quotient's residual
+/// accumulator's bound (8 + k + 1)/8 units of 2^-418 (its k + 1 products, `od::tests`); and the quotient's residual
 /// a_k - sum_{i<=k} b_i q_{k-i}, exactly, relative to |a_k| + sum |b_i q_{k-i}|, over (8 + k)/8 + 3 units (the
 /// accumulator's k products, one add and one divide). (product, quotient)
 fn bound_ratios(

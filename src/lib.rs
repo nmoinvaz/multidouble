@@ -149,13 +149,6 @@ pub mod native {
     pub type DMat<const B: usize> = crate::field::DMat<Native, B>;
 }
 
-#[cfg(test)]
-mod od_tests;
-#[cfg(test)]
-mod qd_tests;
-#[cfg(test)]
-mod trig_tests;
-
 /// The README's examples, compiled and run as doctests.
 #[doc = include_str!("../README.md")]
 #[cfg(doctest)]

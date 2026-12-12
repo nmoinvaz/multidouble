@@ -3,7 +3,7 @@
 
 usage: sloppy_emu.py [mode]   from this folder
   bound    hill climbs at p = 6..16 and n = 3..8 and at p = 53, n = 8: every error within the bound at its p and n
-  bits     the worst pair of the crate's hill climb (`od_tests::od_sloppy_worst_case`): the emulator gives the crate's
+  bits     the worst pair of the crate's hill climb (`od::tests::od_sloppy_worst_case`): the emulator gives the crate's
            eight parts bit for bit and the same error, 581.97 u^8 |a_0 b_0|
   control  the control of `bound`: with the carries out of level n-2 dropped (the crate's `mutate::SLOPPY_C6`), more
            than half of 60 random pairs at the top of the ladder (p = 53, n = 8) exceed the bound
@@ -82,7 +82,7 @@ def top_part(r, prev):
 
 
 def topped(r, n):
-    """x_0 in [1, 2), x_i = s m ulp(x_(i-1)) with m in [1/2, 1] (as od_tests' `topped`)"""
+    """x_0 in [1, 2), x_i = s m ulp(x_(i-1)) with m in [1/2, 1] (as od::tests' `topped`)"""
     xs = [flt(Fr(r.randrange(1 << (F.P - 1), 1 << F.P), 1 << (F.P - 1)))]
     for _ in range(1, n):
         xs.append(top_part(r, xs[-1]))
