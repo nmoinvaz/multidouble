@@ -128,8 +128,6 @@ pub mod native {
     pub type M8 = crate::v8::M8<Native>;
     pub type DV = crate::dv::DV<Native>;
     pub type DDotAcc = crate::dv::DDotAcc<Native>;
-    #[deprecated(note = "renamed `DDotAcc`, like `QDotAcc` and `ODotAcc`")]
-    pub type DotAcc = crate::dv::DDotAcc<Native>;
     pub type QV = crate::qv::QV<Native>;
     pub type QDotAcc = crate::qv::QDotAcc<Native>;
     pub type OV = crate::ov::OV<Native>;
