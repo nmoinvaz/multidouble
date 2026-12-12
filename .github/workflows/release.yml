@@ -105,8 +105,11 @@ jobs:
           - name: macOS ARM64 NEON
             os: macos-latest
 
+          # rustc crashes (STATUS_ACCESS_VIOLATION) building tests/octo.rs with the feature mutate in 16 codegen
+          # units on Windows; in one it builds.
           - name: Windows MSVC x64 SSE2
             os: windows-latest
+            cargo-args: --config profile.release.codegen-units=1
 
     runs-on: ${{ matrix.os }}
     env:
