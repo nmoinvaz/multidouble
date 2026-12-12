@@ -86,17 +86,12 @@ pub const OZAKI_MIN: usize = 128;
 enum Way {
     /// `dd_dot` with fast
     Fast,
-    /// the default: `Ozaki` without sme where `by_ozaki`, else `Exact`
+    /// the default: `Ozaki` where `by_ozaki`, else `Exact`
     Auto,
     /// `dd_dot`'s sums by `ExactRows`
     Exact,
-    /// Ozaki scheme II, on SME's outer products where sme and the CPU has them; drop_last zeroes the CRT's last
-    /// residue and no_fallback keeps the flagged entries' products
-    Ozaki {
-        sme: bool,
-        drop_last: bool,
-        no_fallback: bool,
-    },
+    /// Ozaki scheme II; drop_last zeroes the CRT's last residue and no_fallback keeps the flagged entries' products
+    Ozaki { drop_last: bool, no_fallback: bool },
 }
 
 /// whether `Way::Auto` takes Ozaki scheme II for A (n, m) by B (m, k): from `OZAKI_MIN` up, and while a panel of B's
@@ -107,9 +102,9 @@ fn by_ozaki(n: usize, m: usize, k: usize) -> bool {
 }
 
 /// the columns of B in a panel of `ozaki_matmul` for an inner dimension m: as many as `PANEL_BYTES` holds of their
-/// data and, on SME, their residues once more, 8 at least, in multiples of 8
+/// data, 8 at least, in multiples of 8
 fn panel(m: usize) -> usize {
-    (PANEL_BYTES / (2 * 8 * Dd::u_len(m.next_multiple_of(8))))
+    (PANEL_BYTES / (8 * Dd::u_len(m.next_multiple_of(8))))
         .max(8)
         .next_multiple_of(8)
 }
@@ -194,27 +189,15 @@ impl Kernel for MatMulOf<'_> {
         // B's columns, each contiguous
         let (bth, btl) = (transposed(b.0, m, k), transposed(b.1, m, k));
         let way = match way {
-            // Not on SME: on an Apple M5 its products at n = 256 and 512 took 11% to 12% more time than the backend's
-            // with the other cores idle, and 16% to 22% less only beside a busy one.
             Way::Auto if by_ozaki(n, m, k) => Way::Ozaki {
-                sme: false,
                 drop_last: false,
                 no_fallback: false,
             },
             Way::Auto => Way::Exact,
             w => w,
         };
-        if let Way::Ozaki {
-            sme,
-            drop_last,
-            no_fallback,
-        } = way
-        {
-            let ctl = OzakiCtl {
-                sme,
-                drop_last,
-                no_fallback,
-            };
+        if let Way::Ozaki { drop_last, no_fallback } = way {
+            let ctl = OzakiCtl { drop_last, no_fallback };
             ozaki_matmul::<S>(n, m, k, a, (&bth, &btl), ctl, (&mut oh, &mut ol));
             (oh, ol)
         } else if way == Way::Fast {
@@ -246,13 +229,12 @@ impl Kernel for MatMulOf<'_> {
 /// The controls of `ozaki_matmul` (`Way::Ozaki`)
 #[derive(Clone, Copy)]
 struct OzakiCtl {
-    sme: bool,
     drop_last: bool,
     no_fallback: bool,
 }
 
-/// the memory, in bytes, that a panel of B's columns takes at most in `ozaki_matmul`, beyond 8 columns
-const PANEL_BYTES: usize = 64 << 20;
+/// the memory, in bytes, that the data of a panel of B's columns take at most in `ozaki_matmul`, beyond 8 columns
+const PANEL_BYTES: usize = 32 << 20;
 
 /// A B into out (row-major (n, k)) by Ozaki scheme II in the double-double format (`crate::ozaki::Dd`), from A (n,
 /// m) row-major and B's columns bt (row j of B^T column j of B), m <= 2^16. B's columns go in panels (`panel`), each
@@ -317,7 +299,7 @@ fn ozaki_matmul<S: Simd>(
                 }
             }
         };
-        Dd::all_products::<S>(ctl.sme, mp, n.div_ceil(8), block, &cols, ctl.drop_last, put);
+        Dd::all_products::<S>(mp, n.div_ceil(8), block, &cols, ctl.drop_last, put);
     }
     for (i, j) in flagged {
         let (mut h, mut l) = ([0.0], [0.0]);
@@ -874,30 +856,14 @@ mod tests {
         }
     }
 
-    /// A (n, m) by B (m, k) row-major in the given way, on every backend (and with SME and without, for Ozaki), all
-    /// with the same bits; returns those
+    /// A (n, m) by B (m, k) row-major in the given way, on every backend, all with the same bits; returns those
     fn matmul_all(n: usize, m: usize, k: usize, a: (&[f64], &[f64]), b: (&[f64], &[f64]), way: Way) -> Vec<u64> {
-        let mut ways = vec![way];
-        if let Way::Ozaki {
-            drop_last, no_fallback, ..
-        } = way
-        {
-            ways = [true, false]
-                .map(|sme| Way::Ozaki {
-                    sme,
-                    drop_last,
-                    no_fallback,
-                })
-                .to_vec();
-        }
         let mut first: Option<Vec<u64>> = None;
-        for w in ways {
-            for (isa, (h, l)) in for_each_available(MatMulOf { n, m, k, a, b, way: w }) {
-                let v = bits(&h, &l);
-                match &first {
-                    None => first = Some(v),
-                    Some(f) => assert!(f == &v, "{isa} {w:?}"),
-                }
+        for (isa, (h, l)) in for_each_available(MatMulOf { n, m, k, a, b, way }) {
+            let v = bits(&h, &l);
+            match &first {
+                None => first = Some(v),
+                Some(f) => assert!(f == &v, "{isa} {way:?}"),
             }
         }
         first.unwrap()
@@ -921,14 +887,13 @@ mod tests {
     }
 
     const OZAKI: Way = Way::Ozaki {
-        sme: true,
         drop_last: false,
         no_fallback: false,
     };
 
     /// By Ozaki scheme II, A (21 x 77) by B (77 x 13), entries spanning 2^+-20 and sizes off the multiples of 8 (a
     /// padded row block, inner dimension and column group): every entry is the exact sum rounded to double-double,
-    /// the same bits on every backend, with SME and without. Control: the CRT with its last residue zeroed misses
+    /// the same bits on every backend. Control: the CRT with its last residue zeroed misses
     /// most entries.
     #[test]
     fn ozaki_products_are_the_exact_sums_rounded() {
@@ -939,7 +904,6 @@ mod tests {
         let (a, b) = ((&ah[..], &al[..]), (&bh[..], &bl[..]));
         assert_eq!(misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, OZAKI)), 0);
         let broken = Way::Ozaki {
-            sme: true,
             drop_last: true,
             no_fallback: false,
         };
@@ -973,7 +937,6 @@ mod tests {
         let (a, b) = ((&ah[..], &al[..]), (&bh[..], &bl[..]));
         assert_eq!(misses(n, m, k, a, b, &matmul_all(n, m, k, a, b, OZAKI)), 0);
         let kept = Way::Ozaki {
-            sme: true,
             drop_last: false,
             no_fallback: true,
         };

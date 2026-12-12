@@ -31,11 +31,11 @@
 //! of the format's own updates. That check uses products and sums in a fixed order, so it too is the same on every
 //! backend.
 //!
-//! The double-double format takes 18 moduli, as quad-double does, for SME's tiles (`crate::sme`) and the groups of
-//! `sums`, with B = 186: the unflagged entries err by at most about 2.5 2^-176 S_ij = 2^-174.7 S_ij before the
-//! rounding, which gives hi the float nearest X and lo the float nearest the rest, as the exact sums of `crate::dot`
-//! are rounded. Their bound is about 2^-142.6 S_ij, so the two give the same double-double but where X lies within
-//! about 2^-142 S_ij of a midpoint of that rounding.
+//! The double-double format takes 18 moduli, as quad-double does, for the groups of `sums`, with B = 186: the unflagged
+//! entries err by at most about 2.5 2^-176 S_ij = 2^-174.7 S_ij before the rounding, which gives hi the float nearest X
+//! and lo the float nearest the rest, as the exact sums of `crate::dot` are rounded. Their bound is about 2^-142.6
+//! S_ij, so the two give the same double-double but where X lies within about 2^-142 S_ij of a midpoint of that
+//! rounding.
 use crate::dd::{ilog2, pow2i as pow2};
 use crate::exact::BigU;
 use crate::od::Limb;
@@ -535,78 +535,13 @@ where
         Self::finish(kk, &ar[Q * kk * 8..], br, y, drop_last)
     }
 
-    /// The residues of an 8-row block or of up to 8 columns for `products_sme`: x's residues in the layout [k][h][lane]
-    /// over kk (`residues_l`, or `transpose_u` of the columns) copied chunk by chunk, KMAX of h at a time, each chunk
-    /// in the layout of `crate::sme::sums`.
-    fn chunked(kk: usize, x: &[f64], out: &mut [f64]) {
-        debug_assert!(x.len() >= Q * kk * 8 && out.len() >= Q * kk * 8);
-        for h0 in (0..kk).step_by(KMAX) {
-            let n = KMAX.min(kk - h0);
-            let o = &mut out[Q * h0 * 8..Q * (h0 + n) * 8];
-            for k in 0..Q {
-                o[k * n * 8..(k + 1) * n * 8].copy_from_slice(&x[(k * kk + h0) * 8..(k * kk + h0 + n) * 8]);
-            }
-        }
-    }
-
-    /// `products_long` of an 8-row block with up to 8 columns from SME's outer products (`crate::sme::sums`): ac and
-    /// bc the residues of the block and of the columns, `chunked`; at the block's data past its residues; br the
-    /// columns' data (`residues_u`); sums room for Q 64 values; apply(w, product, flag) per column. Each residue's sum
-    /// goes as `products_long` forms it, reduced after every KMAX terms, a stretch's sum one call's, so the sums are the
-    /// same integers and the products the same bits.
-    #[allow(clippy::too_many_arguments)]
-    #[inline(always)]
-    fn products_sme<S: Simd>(
-        kk: usize,
-        ac: &[f64],
-        at: &[f64],
-        bc: &[f64],
-        br: &[&[f64]],
-        sums: &mut [f64],
-        drop_last: bool,
-        mut apply: impl FnMut(usize, [V8<S>; P], M8<S>),
-    ) {
-        debug_assert!(kk <= Self::KCRT && br.len() <= 8 && sums.len() >= Q * 64);
-        let c = Self::crt();
-        let mut acc = [[V8::<S>::zero(); Q]; 8];
-        for h0 in (0..kk).step_by(KMAX) {
-            let n = KMAX.min(kk - h0);
-            let (a, b) = (&ac[Q * h0 * 8..Q * (h0 + n) * 8], &bc[Q * h0 * 8..Q * (h0 + n) * 8]);
-            crate::sme::sums::<Q>(n, a, b, sums);
-            for (t, ct) in acc.iter_mut().enumerate().take(br.len()) {
-                for (k, v) in ct.iter_mut().enumerate() {
-                    let o = (k * 8 + t) * 8;
-                    let x = V8::load(&sums[o..o + 8]);
-                    *v = if h0 == 0 {
-                        x
-                    } else {
-                        reduce(*v, c.m[k], c.minv[k]).add(x)
-                    };
-                }
-            }
-        }
-        let y: [[V8<S>; Q]; 8] = acc.map(|a| std::array::from_fn(|k| reduce(a[k], c.m[k], c.minv[k])));
-        let (groups, rest) = br.as_chunks::<4>();
-        for (g, bs) in groups.iter().enumerate() {
-            let (p, f) = Self::finish::<S, 4>(kk, at, *bs, std::array::from_fn(|w| y[4 * g + w]), drop_last);
-            for w in 0..4 {
-                apply(4 * g + w, p[w], f[w]);
-            }
-        }
-        for (w, &b) in rest.iter().enumerate() {
-            let t = 4 * groups.len() + w;
-            let ([p], [f]) = Self::finish::<S, 1>(kk, at, [b], [y[t]], drop_last);
-            apply(t, p, f);
-        }
-    }
-
     /// The products of every 8-row block rb < nb against every column j of cols (data `residues_u`) for an inner
     /// dimension kk <= KCRT, each with its flags given to apply(j, rb, product, flag), as `trailing` for longer sums:
-    /// a(rb, data) forms block rb's data (`residues_l`), once for all the columns. By `products_long`, or, when sme and
-    /// on NEON with SME (`crate::sme`), by `products_sme` on the columns 8 at a time, the same bits.
+    /// a(rb, data) forms block rb's data (`residues_l`), once for all the columns, by `products_long`. Not on SME's
+    /// outer products, which the LUs' `trailing` takes: for `dot::dd_matmul` at n = 256 and 512 on an Apple M5 they
+    /// took 11% to 12% more time than NEON's with the other cores idle, and less only beside a busy one.
     #[inline(always)]
     pub(crate) fn all_products<S: Simd>(
-        sme: bool,
         kk: usize,
         nb: usize,
         mut a: impl FnMut(usize, &mut [f64]),
@@ -614,27 +549,8 @@ where
         drop_last: bool,
         mut apply: impl FnMut(usize, usize, [V8<S>; P], M8<S>),
     ) {
-        let (qr, len) = (Self::lr_len(kk), crate::sme::len::<Q>(kk));
+        let qr = Self::lr_len(kk);
         let mut o = vec![0.0f64; Self::l_len(kk)];
-        if sme && S::NAME == "neon" && crate::sme::available() {
-            let mut bt = vec![0.0f64; len];
-            let mut bc = vec![0.0f64; cols.len().div_ceil(8) * len];
-            for (c8, out) in cols.chunks(8).zip(bc.chunks_exact_mut(len)) {
-                Self::transpose_u(kk, c8, &mut bt);
-                Self::chunked(kk, &bt, out);
-            }
-            let (mut ac, mut sums) = (vec![0.0f64; len], vec![0.0f64; Q * 64]);
-            for rb in 0..nb {
-                a(rb, &mut o);
-                Self::chunked(kk, &o[..qr], &mut ac);
-                for (g, (c8, b)) in cols.chunks(8).zip(bc.chunks_exact(len)).enumerate() {
-                    Self::products_sme::<S>(kk, &ac, &o[qr..], b, c8, &mut sums, drop_last, |t, p, f| {
-                        apply(8 * g + t, rb, p, f)
-                    });
-                }
-            }
-            return;
-        }
         let mut ar = vec![0.0f32; qr];
         for rb in 0..nb {
             a(rb, &mut o);
