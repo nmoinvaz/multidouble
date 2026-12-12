@@ -37,7 +37,7 @@ impl Rng {
         (self.next() >> 11) as f64 / (1u64 << 52) as f64 - 1.0
     }
     fn qd(&mut self) -> QD {
-        QD::new(self.sym(), self.sym() * 1e-17, self.sym() * 1e-34, self.sym() * 1e-51)
+        QD::new([self.sym(), self.sym() * 1e-17, self.sym() * 1e-34, self.sym() * 1e-51])
     }
     fn od(&mut self) -> OD {
         OD::new(std::array::from_fn(|q| self.sym() * 10f64.powi(-17 * q as i32)))

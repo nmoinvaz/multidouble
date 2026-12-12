@@ -937,7 +937,7 @@ mod tests {
             QD::to_f64(self)
         }
         fn rand(r: &mut Rng, e: i32) -> QD {
-            QD::new(r.sym(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51).mul_pwr2(pow2(e))
+            QD::new([r.sym(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51]).mul_pwr2(pow2(e))
         }
         fn dot(l: &[QD], u: &[QD]) -> QD {
             l.iter()

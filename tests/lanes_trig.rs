@@ -77,7 +77,7 @@ impl Scalar for QD {
         }
     }
     fn sum(p: &[f64]) -> QD {
-        QD::new(p[0], p[1], p[2], p[3])
+        QD::new([p[0], p[1], p[2], p[3]])
     }
     fn pi() -> QD {
         QD::PI

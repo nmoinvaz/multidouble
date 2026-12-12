@@ -98,7 +98,7 @@ fn unordered(r: &mut Rng, i: usize) -> [f64; 4] {
 /// `QD::from_sum` gives zero for CANCEL, and every unordered case sums exactly to a normalized result
 #[test]
 fn from_sum_is_exact_in_any_order() {
-    let z = QD::from_sum(CANCEL[0], CANCEL[1], CANCEL[2], CANCEL[3]);
+    let z = QD::from_sum([CANCEL[0], CANCEL[1], CANCEL[2], CANCEL[3]]);
     assert!(z.x.iter().all(|&x| x == 0.0), "{:?}", z.x);
     let mut r = Rng(17);
     let bad: Vec<[f64; 4]> = (0..N)
@@ -131,7 +131,10 @@ fn from_sum_is_new_on_normalized_parts() {
             }
             _ => [double(&mut r, -1000, 1000), 0.0, 0.0, 0.0],
         };
-        let (a, b) = (QD::from_sum(c[0], c[1], c[2], c[3]), QD::new(c[0], c[1], c[2], c[3]));
+        let (a, b) = (
+            QD::from_sum([c[0], c[1], c[2], c[3]]),
+            QD::new([c[0], c[1], c[2], c[3]]),
+        );
         assert!(
             a.x.iter().zip(b.x).all(|(p, q)| p.to_bits() == q.to_bits()),
             "{c:?}: {:?} against {:?}",

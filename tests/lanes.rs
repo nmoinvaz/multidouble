@@ -539,12 +539,12 @@ fn qd_parts(r: &mut Rng, n: usize) -> [Vec<f64>; 4] {
     let mut p: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; n]);
     for i in 0..n {
         let v = r.dd(10).hi;
-        let q = QD::new(
+        let q = QD::new([
             v,
             v * 2f64.powi(-53) * r.sym(),
             v * 2f64.powi(-106) * r.sym(),
             v * 2f64.powi(-159) * r.sym(),
-        );
+        ]);
         for k in 0..4 {
             p[k][i] = q.x[k];
         }

@@ -218,7 +218,7 @@ fn construct<const N: usize>(x: [f64; N]) -> [f64; N] {
             let d = DD::new(x[0], x[1]);
             vec![d.hi, d.lo]
         }
-        4 => QD::new(x[0], x[1], x[2], x[3]).x.to_vec(),
+        4 => QD::new([x[0], x[1], x[2], x[3]]).x.to_vec(),
         _ => OD::new(std::array::from_fn(|i| x[i])).x.to_vec(),
     };
     std::array::from_fn(|i| p[i])
@@ -322,7 +322,7 @@ fn non_finite_parts_give_a_non_finite_result() {
     }
 }
 
-/// The report of PR #89 and the two like it: `DD::new(2^-60, 1)` gave 1, `QD::new(2^-213, 2^54, 1, -2^54)` gave
+/// The report of PR #89 and the two like it: `DD::new(2^-60, 1)` gave 1, `QD::new([2^-213, 2^54, 1, -2^54])` gave
 /// 2^-213, and `OD::new` of the same with 2^-270 gave the parts [2^-213, 1, 2^-270], whose reciprocal was NaN and whose
 /// cosine was 1. Parts near the overflow threshold whose sorted sum overflows give their finite sum.
 #[test]
@@ -330,7 +330,7 @@ fn reported_cases() {
     let p = |e: i32| 2f64.powi(e);
     let d = DD::new(p(-60), 1.0);
     assert_eq!((d.hi, d.lo), (1.0, p(-60)));
-    let q = QD::new(p(-213), p(54), 1.0, -p(54));
+    let q = QD::new([p(-213), p(54), 1.0, -p(54)]);
     assert_eq!(q.x, [1.0, p(-213), 0.0, 0.0]);
     let o = OD::new([p(-213), p(54), p(-270), 1.0, -p(54), 0.0, 0.0, 0.0]);
     assert_eq!(o.x, [1.0, p(-213), p(-270), 0.0, 0.0, 0.0, 0.0, 0.0]);
@@ -341,13 +341,13 @@ fn reported_cases() {
     assert!((c - 0.5403023058681398).abs() < 1e-15, "{c}");
     // Greptile's case on this PR: sorted, (-h, -h, p, p) sums p + p first, which overflows, where the sum is -p
     let h = 1.5 * p(1023);
-    assert_eq!(QD::new(-h, p(1023), -h, p(1023)).x, [-p(1023), 0.0, 0.0, 0.0]);
+    assert_eq!(QD::new([-h, p(1023), -h, p(1023)]).x, [-p(1023), 0.0, 0.0, 0.0]);
     let o = OD::new([-h, p(1023), -h, p(1023), 0.0, 0.0, 0.0, 0.0]);
     assert_eq!(o.x, [-p(1023), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     // CodeRabbit's case: sorted, (-M, 2^1023, 2^1023) sums 2^1023 + 2^1023 first, which overflows, where the sum is
     // 2^971
     let m = f64::MAX;
-    assert_eq!(QD::new(p(1023), p(1023), -m, 0.0).x, [p(971), 0.0, 0.0, 0.0]);
+    assert_eq!(QD::new([p(1023), p(1023), -m, 0.0]).x, [p(971), 0.0, 0.0, 0.0]);
     let o = OD::new([p(1023), p(1023), -m, 0.0, 0.0, 0.0, 0.0, 0.0]);
     assert_eq!(o.x, [p(971), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
 }

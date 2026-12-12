@@ -268,13 +268,15 @@ impl<S: Simd> QV<S> {
     /// from the four parts' arrays (8 values each), the parts as they are: largest first, as the arithmetic returns
     /// them (`QD::new` takes them in any order)
     #[inline(always)]
-    pub fn load(c0: &[f64], c1: &[f64], c2: &[f64], c3: &[f64]) -> Self {
+    pub fn load(c: [&[f64]; 4]) -> Self {
         QV {
-            c: [V8::load(c0), V8::load(c1), V8::load(c2), V8::load(c3)],
+            c: [V8::load(c[0]), V8::load(c[1]), V8::load(c[2]), V8::load(c[3])],
         }
     }
+    /// into the four parts' arrays (8 values each)
     #[inline(always)]
-    pub fn store(self, c0: &mut [f64], c1: &mut [f64], c2: &mut [f64], c3: &mut [f64]) {
+    pub fn store(self, c: [&mut [f64]; 4]) {
+        let [c0, c1, c2, c3] = c;
         self.c[0].store(c0);
         self.c[1].store(c1);
         self.c[2].store(c2);
@@ -1137,14 +1139,14 @@ impl Kernel for AxpyParts<'_> {
         let (a, x, y) = (self.a, self.x, self.y);
         let [o0, o1, o2, o3] = self.out;
         for i in (0..full).step_by(8) {
-            let xv = QV::<S>::load(&x[0][i..i + 8], &x[1][i..i + 8], &x[2][i..i + 8], &x[3][i..i + 8]);
-            let yv = QV::<S>::load(&y[0][i..i + 8], &y[1][i..i + 8], &y[2][i..i + 8], &y[3][i..i + 8]);
-            (yv + xv.mul_f(a)).store(
+            let xv = QV::<S>::load([&x[0][i..i + 8], &x[1][i..i + 8], &x[2][i..i + 8], &x[3][i..i + 8]]);
+            let yv = QV::<S>::load([&y[0][i..i + 8], &y[1][i..i + 8], &y[2][i..i + 8], &y[3][i..i + 8]]);
+            (yv + xv.mul_f(a)).store([
                 &mut o0[i..i + 8],
                 &mut o1[i..i + 8],
                 &mut o2[i..i + 8],
                 &mut o3[i..i + 8],
-            );
+            ]);
         }
         for i in full..n {
             let xi = QD {

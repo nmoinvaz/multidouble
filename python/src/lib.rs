@@ -343,7 +343,7 @@ impl Kernel for QdAddDd<'_> {
         let full = n / 8 * 8;
         let (z, out) = (self.z, self.out);
         for i in (0..full).step_by(8) {
-            let q = QV::<S>::load(&z[0][i..i + 8], &z[1][i..i + 8], &z[2][i..i + 8], &z[3][i..i + 8]);
+            let q = QV::<S>::load([&z[0][i..i + 8], &z[1][i..i + 8], &z[2][i..i + 8], &z[3][i..i + 8]]);
             let q = QV {
                 c: renorm4_any(q.c[0], q.c[1], q.c[2], q.c[3]),
             };
@@ -354,7 +354,7 @@ impl Kernel for QdAddDd<'_> {
         }
         for i in full..n {
             let [z0, z1, z2, z3] = z.map(|p| p[i]);
-            let r = QD::from_sum(z0, z1, z2, z3).add_dd(DD {
+            let r = QD::from_sum([z0, z1, z2, z3]).add_dd(DD {
                 hi: self.d.0[i],
                 lo: self.d.1[i],
             });
@@ -383,7 +383,7 @@ impl Kernel for QdElementwise<'_> {
         let full = n / 8 * 8;
         let (a, b, out) = (self.a, self.b, self.out);
         let load = |z: [&[f64]; 4], i: usize| {
-            let q = QV::<S>::load(&z[0][i..i + 8], &z[1][i..i + 8], &z[2][i..i + 8], &z[3][i..i + 8]);
+            let q = QV::<S>::load([&z[0][i..i + 8], &z[1][i..i + 8], &z[2][i..i + 8], &z[3][i..i + 8]]);
             QV {
                 c: renorm4_any(q.c[0], q.c[1], q.c[2], q.c[3]),
             }
@@ -401,8 +401,8 @@ impl Kernel for QdElementwise<'_> {
             }
         }
         for i in full..n {
-            let x = QD::from_sum(a[0][i], a[1][i], a[2][i], a[3][i]);
-            let y = QD::from_sum(b[0][i], b[1][i], b[2][i], b[3][i]);
+            let x = QD::from_sum([a[0][i], a[1][i], a[2][i], a[3][i]]);
+            let y = QD::from_sum([b[0][i], b[1][i], b[2][i], b[3][i]]);
             let r = match self.op {
                 ADD => x + y,
                 MUL => x.accurate_mul(y),
@@ -677,7 +677,7 @@ fn qd_matrix(a: [&PyReadonlyArray2<'_, f64>; 4]) -> PyResult<(usize, usize, [Vec
     for i in 0..n {
         for j in 0..n {
             let k = i * n + j;
-            let v = QD::from_sum(s[0][k], s[1][k], s[2][k], s[3][k]);
+            let v = QD::from_sum([s[0][k], s[1][k], s[2][k], s[3][k]]);
             if !v.x.iter().all(|x| x.is_finite()) {
                 return Err(PyValueError::new_err(format!("A has a non-finite entry at ({i}, {j})")));
             }
@@ -716,7 +716,7 @@ fn qd_rhs(b: [&PyReadonlyArrayDyn<'_, f64>; 4], n: usize) -> PyResult<(Vec<usize
     for i in 0..n {
         for (j, col) in cols.iter_mut().enumerate() {
             let o = i * k + j;
-            let v = QD::from_sum(s[0][o], s[1][o], s[2][o], s[3][o]);
+            let v = QD::from_sum([s[0][o], s[1][o], s[2][o], s[3][o]]);
             if !v.x.iter().all(|x| x.is_finite()) {
                 return Err(PyValueError::new_err(if shape.len() == 1 {
                     format!("b has a non-finite entry at {i}")

@@ -576,12 +576,12 @@ fn qd_system(r: &mut Rng) -> (DMat<Native, B>, DDLu, Vec<QD>, Vec<QD>) {
     let x0: Vec<QD> = (0..M)
         .map(|_| {
             let v = r.sym();
-            QD::new(
+            QD::new([
                 v,
                 v * 2f64.powi(-53) * r.sym(),
                 v * 2f64.powi(-106) * r.sym(),
                 v * 2f64.powi(-159) * r.sym(),
-            )
+            ])
         })
         .collect();
     let b: Vec<QD> = (0..M)
@@ -676,19 +676,18 @@ fn field_refine_refuses_a_smaller_lu() {
     lu_of_order(M - 8).solve_lanes_refine(&f, 2, |x| *x);
 }
 
-/// A quad-double field's four parts' arrays go in and out unchanged (`Fl::<QV, B>::load_parts` and `store_parts`: not
-/// renormalized, so parts that overlap stay as they are), value j at lane j % 8 of vector j / 8 as `QV::from_lanes`
-/// places them; `get` reads them back, and `Fl::load_parts` with its type inferred from its use compiles (one
-/// `load_parts` among the field types). Control: the test parts overlap, so a load that renormalized would move them.
+/// A quad-double field's four parts' arrays go in and out unchanged (`Fl::<QV, B>::load_parts_qd` and `store_parts_qd`:
+/// not renormalized, so parts that overlap stay as they are), value j at lane j % 8 of vector j / 8 as `QV::from_lanes`
+/// places them; `get` reads them back, and `Fl::load_parts_qd` with its type inferred from its use compiles (one
+/// `load_parts_qd` among the field types). Control: the test parts overlap, so a load that renormalized would move them.
 #[test]
 fn qd_field_load_store_get() {
     let mut r = Rng(63);
     // overlapping parts (each about 2^-20 of the one before, far above half its ulp)
     let c: [Vec<f64>; 4] = std::array::from_fn(|k| (0..M).map(|_| r.sym() * 2f64.powi(-20 * k as i32)).collect());
-    let f = Fl::<QV, B>::load_parts(&c[0], &c[1], &c[2], &c[3]);
+    let f = Fl::<QV, B>::load_parts_qd(c.each_ref().map(|p| p.as_slice()));
     let mut out: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; M]);
-    let [o0, o1, o2, o3] = &mut out;
-    f.store_parts(o0, o1, o2, o3);
+    f.store_parts_qd(out.each_mut().map(|p| p.as_mut_slice()));
     for k in 0..4 {
         assert!(
             c[k].iter().zip(&out[k]).all(|(a, b)| a.to_bits() == b.to_bits()),
@@ -708,13 +707,13 @@ fn qd_field_load_store_get() {
             "value {j}"
         );
     }
-    let renorm = QD::new(c[0][0], c[1][0], c[2][0], c[3][0]);
+    let renorm = QD::new([c[0][0], c[1][0], c[2][0], c[3][0]]);
     assert!(
         (0..4).any(|k| renorm.x[k].to_bits() != c[k][0].to_bits()),
         "control: the parts do not overlap"
     );
-    // the type inferred from the use, as hp's qsolve calls it: one load_parts on a field type only
-    let inferred: Fl<QV, B> = Fl::load_parts(&c[0], &c[1], &c[2], &c[3]);
+    // the type inferred from the use, as hp's qsolve calls it: one load_parts_qd on a field type only
+    let inferred: Fl<QV, B> = Fl::load_parts_qd(c.each_ref().map(|p| p.as_slice()));
     assert!((0..M).all(|j| inferred.get(j).x == f.get(j).x), "the inferred load");
 }
 

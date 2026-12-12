@@ -625,9 +625,9 @@ fn qu_errors(dd_tangent: bool) -> f64 {
     let mut worst = 0.0f64;
     for _ in 0..300 {
         let mut x: [QD; 8] =
-            std::array::from_fn(|_| QD::new(1.0 + 4.0 * r.unit(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51));
+            std::array::from_fn(|_| QD::new([1.0 + 4.0 * r.unit(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51]));
         let mut y: [QD; 8] =
-            std::array::from_fn(|_| QD::new(r.sym() * 5.0, r.sym() * 1e-16, r.sym() * 1e-33, r.sym() * 1e-50));
+            std::array::from_fn(|_| QD::new([r.sym() * 5.0, r.sym() * 1e-16, r.sym() * 1e-33, r.sym() * 1e-50]));
         let got: [Vec<QD>; 3] = if dd_tangent {
             x = x.map(|v| QD::from_dd(v.to_dd()));
             y = y.map(|v| QD::from_dd(v.to_dd()));

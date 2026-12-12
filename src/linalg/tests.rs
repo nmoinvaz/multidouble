@@ -794,7 +794,7 @@ fn every_backend_gives_the_same_bits() {
 fn qd_every_backend(n: usize, ld: usize, h: &[f64], l: &[f64], blocked: bool) -> Vec<&'static str> {
     let mut c: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0; ld * n]);
     for k in 0..ld * n {
-        let v = QD::new(h[k], l[k], l[k] * 3.1e-17, h[k] * 7.3e-49);
+        let v = QD::new([h[k], l[k], l[k] * 3.1e-17, h[k] * 7.3e-49]);
         for (q, part) in c.iter_mut().enumerate() {
             part[k] = v.x[q];
         }
@@ -803,7 +803,7 @@ fn qd_every_backend(n: usize, ld: usize, h: &[f64], l: &[f64], blocked: bool) ->
         .map(|i| match i % 5 {
             0 => QD::ZERO,
             3 => QD::from_f64(-0.0),
-            _ => QD::new(h[i * 3], l[i * 7], h[i] * 2.9e-42, 0.0),
+            _ => QD::new([h[i * 3], l[i * 7], h[i] * 2.9e-42, 0.0]),
         })
         .collect();
     let ran = simd::for_each_available(QdOnBackend { n, ld, c, b, blocked });

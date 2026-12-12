@@ -233,12 +233,12 @@ fn refined_solve_reaches_quad_double() {
     for n in [1usize, 7, 8, 33, 64] {
         let qd = |r: &mut Rng, scale: f64| {
             let h = r.sym() * scale;
-            QD::new(
+            QD::new([
                 h,
                 h * 2f64.powi(-53) * r.sym(),
                 h * 2f64.powi(-106) * r.sym(),
                 h * 2f64.powi(-159) * r.sym(),
-            )
+            ])
         };
         let a: Vec<QD> = (0..n * n)
             .map(|k| {
@@ -649,7 +649,7 @@ use multidouble::linalg::{ODLu, QDLu, QdLuControl, QdRefineControl, QD_BLOCKED_M
 use multidouble::qd::QdAcc;
 
 fn rand_qd(r: &mut Rng) -> QD {
-    QD::new(r.sym(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51)
+    QD::new([r.sym(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51])
 }
 
 /// a random n x n quad-double matrix in four parts, column-major with leading dimension ld_for(n), made well
@@ -758,7 +758,7 @@ fn planted_qd(n: usize) -> (usize, [Vec<f64>; 4], Vec<QD>, Vec<i128>) {
         let l = (v - h as i128) as f64;
         let (p0, e0) = (d * h, d.mul_add(h, -(d * h)));
         let (p1, e1) = (d * l, d.mul_add(l, -(d * l)));
-        QD::from_sum(p0, e0, p1, e1)
+        QD::from_sum([p0, e0, p1, e1])
     };
     let ld = ld_for(n);
     let d: Vec<f64> = (0..n).map(|i| 1.0 + i as f64 / 7.0).collect();
@@ -1139,7 +1139,7 @@ fn qd_lu_pinned_bits() {
     for j in 0..n {
         for i in 0..n {
             let p = |q| pinned_part(i, Some(j), q);
-            let v = QD::new(p(0), p(1), p(2), p(3));
+            let v = QD::new([p(0), p(1), p(2), p(3)]);
             for q in 0..4 {
                 c[q][j * ld + i] = v.x[q];
             }
@@ -1148,7 +1148,7 @@ fn qd_lu_pinned_bits() {
     let b: Vec<QD> = (0..n)
         .map(|i| {
             let p = |q| pinned_part(i, None, q);
-            QD::new(p(0), p(1), p(2), p(3))
+            QD::new([p(0), p(1), p(2), p(3)])
         })
         .collect();
     let lu = QDLu::factor(n, ld, c.clone(), false).unwrap();

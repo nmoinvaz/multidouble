@@ -590,7 +590,7 @@ fn dyadic_coefs(r: &mut Rng, n: usize, two: bool) -> Vec<[QD; 8]> {
             std::array::from_fn(|_| {
                 let a = small(r);
                 let b = if two { small(r) * 2f64.powi(-60) } else { 0.0 };
-                QD::new(a, b, 0.0, 0.0)
+                QD::new([a, b, 0.0, 0.0])
             })
         })
         .collect()
@@ -662,7 +662,7 @@ fn exact_computations_match_the_quad_double_jet_bit_for_bit() {
         let mut r = Rng(90);
         let full = |r: &mut Rng| {
             QV::from_lanes(&std::array::from_fn(|_| {
-                QD::new(1.0 + r.unit(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51)
+                QD::new([1.0 + r.unit(), r.sym() * 1e-17, r.sym() * 1e-34, r.sym() * 1e-51])
             }))
         };
         let (x, y) = (QJet::<4>::from_coeffs(std::array::from_fn(|_| full(&mut r))), {
@@ -913,7 +913,7 @@ fn accessors_flags_and_counted() {
 
             // the other lane types
             let qv = QV::from_lanes(&std::array::from_fn(|_| {
-                QD::new(r.sym(), r.sym() * 1e-17, r.sym() * 1e-34, 0.0)
+                QD::new([r.sym(), r.sym() * 1e-17, r.sym() * 1e-34, 0.0])
             }));
             let dd = qv.to_dv();
             assert_eq!(obits(Lane::coef_od(dd, 0)), obits(OV::from_dv(dd)), "DV coef_od");
