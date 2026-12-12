@@ -10,7 +10,9 @@
 //! `cs_w_at` against its terms' whole jets weighted, on random inputs and on jets holding signed zeros, zero parts,
 //! extreme magnitudes, infinities and NaNs. Each check has a control that must fail, the same comparison of a sum with
 //! two of its terms swapped, for the field sums also of a sum without its last term, for the split order-k sums of a
-//! sum with one term moved by an ulp, and for the weighted ones of coefficient k left unweighted.
+//! sum with one term moved by an ulp, and for the weighted ones of coefficient k left unweighted. The squares of a
+//! series (`cs_sq` and its kin) are checked against the half sum weighted 2 on the pairs and 1 on the middle term, in
+//! every form and by order, for their count of accumulations, and on series of integers against `cs(x, x, k)`.
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
@@ -18,8 +20,9 @@ use multidouble::dual::{op, take_counts, Counted, Dc, Dtn, Du, Fu, Fun, Lane, Ou
 use multidouble::dv::{DDotAcc, DV};
 use multidouble::field::{
     cs, cs_at, cs_at_cost, cs_at_par, cs_at_splits, cs_into, cs_lane_at, cs_lane_into, cs_par, cs_range, cs_range_at,
-    cs_range_at_par, cs_range_into, cs_range_par, cs_splits, cs_w, cs_w_at, cs_w_at_par, cs_w_into, cs_w_lane_at,
-    cs_w_lane_into, cs_w_par, sums_at_par, Fl, SumAt, CS_AT_PAR_MIN,
+    cs_range_at_par, cs_range_into, cs_range_par, cs_splits, cs_sq, cs_sq_at, cs_sq_at_par, cs_sq_into, cs_sq_lane_at,
+    cs_sq_lane_into, cs_sq_par, cs_w, cs_w_at, cs_w_at_par, cs_w_into, cs_w_lane_at, cs_w_lane_into, cs_w_par,
+    sums_at_par, Fl, SumAt, CS_AT_PAR_MIN,
 };
 use multidouble::jet::{Jet, OJet, QJet};
 use multidouble::od::OD;
@@ -957,6 +960,226 @@ fn at_sums<T: Gen>(r: &mut Rng, be: &str, name: &str) {
     );
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// the squares
+// ---------------------------------------------------------------------------------------------------------------
+
+/// the weights of a square's half sum of order k: 2 on the pairs x[i] x[k-i], i < k - i, and 1 on the middle term
+fn sq_w(k: usize) -> impl Fn(usize) -> f64 + Sync + Copy {
+    move |i| if 2 * i == k { 1.0 } else { 2.0 }
+}
+
+/// `cs_sq`, `cs_sq_into`, `cs_sq_par` and `cs_sq_lane_into` for one lane type against the weighted half sum
+/// `cs_w(x, x, k, 0, k / 2, sq_w(k))` (lane vector b of it for the lane version), at every order k < 2 ORDERS, so that
+/// the squares have up to ORDERS terms, each written over a random destination; `cs_sq_par` must split some squares of
+/// every jet lane and none of the other lanes. On `Counted`, `cs_sq` must count ⌊k/2⌋ + 1 accumulations for every
+/// k + 1 of `cs(x, x, k)`. Controls: the half sum with its middle term weighted 2 differs from `cs_sq` at every even
+/// k, and the unweighted half sum at every k ≥ 1. Then the order-k squares (`sq_at_sums`) and the planted ones
+/// (`sq_planted`).
+struct Squares {
+    backend: &'static str,
+    seed: u64,
+}
+
+impl Check for Squares {
+    /// every square and its controls for T, from the next seed
+    #[inline(always)]
+    fn check<T: Gen>(&mut self, name: &str) {
+        self.seed += 1;
+        let mut r = Rng(self.seed);
+        let field = |r: &mut Rng| Fl::<T, B>(std::array::from_fn(|_| T::gen(r)));
+        let n = 2 * ORDERS;
+        let x: Vec<Fl<T, B>> = (0..n).map(|_| field(&mut r)).collect();
+        let be = self.backend;
+        let (mut checks, mut split, mut counted) = (0, 0, 0);
+        let (mut evens, mut mid, mut ones, mut unweighted) = (0, 0, 0, 0);
+        for k in 0..n {
+            let want = cs_w(&x, &x, k, 0, k / 2, sq_w(k));
+            take_counts();
+            let got = cs_sq(&x, k);
+            let c_sq = take_counts()[op::ACC];
+            let _ = cs(&x, &x, k);
+            let c_cs = take_counts()[op::ACC];
+            assert_eq!(
+                fl_bits(&got),
+                fl_bits(&want),
+                "{be} {name}: cs_sq against the weighted half sum, k {k}"
+            );
+            assert_eq!(
+                c_sq * (k as u64 + 1),
+                c_cs * (k as u64 / 2 + 1),
+                "{be} {name}: cs_sq's accumulations, k {k}: {c_sq} against cs's {c_cs}"
+            );
+            counted += (c_cs > 0) as usize;
+            let mut out = field(&mut r);
+            cs_sq_into(&mut out, &x, k);
+            assert_eq!(fl_bits(&out), fl_bits(&want), "{be} {name}: cs_sq_into, k {k}");
+            assert_eq!(
+                fl_bits(&cs_sq_par(&x, k)),
+                fl_bits(&want),
+                "{be} {name}: cs_sq_par, k {k}"
+            );
+            for (b, wb) in want.0.iter().enumerate() {
+                let mut o = T::gen(&mut r);
+                cs_sq_lane_into(&mut o, b, &x, k);
+                assert!(same(&o, wb), "{be} {name}: cs_sq_lane_into, k {k}, b {b}");
+            }
+            split += cs_splits::<T>(k / 2 + 1) as usize;
+            checks += 3 + B;
+            if k % 2 == 0 {
+                evens += 1;
+                mid += (fl_bits(&cs_w(&x, &x, k, 0, k / 2, |_| 2.0)) != fl_bits(&got)) as usize;
+            }
+            if k >= 1 {
+                ones += 1;
+                unweighted += (fl_bits(&cs_range(&x, &x, k, 0, k / 2)) != fl_bits(&got)) as usize;
+            }
+        }
+        assert_eq!(
+            counted > 0,
+            name.starts_with("Counted"),
+            "{be} {name}: {counted} squares counted, a counting lane must count them and another lane not"
+        );
+        assert_eq!(
+            mid, evens,
+            "{be} {name}: control: the half sum with its middle term weighted 2 has cs_sq's bits"
+        );
+        assert_eq!(
+            unweighted, ones,
+            "{be} {name}: control: the unweighted half sum has cs_sq's bits"
+        );
+        assert_eq!(
+            split > 0,
+            T::NJ > 0,
+            "{be} {name}: {split} squares split, a jet lane must split some and another lane none"
+        );
+        println!(
+            "{be} {name}: {checks} squares matched the weighted half sums, {split} of them split, {counted} counted \
+             at half the accumulations; the controls caught {mid} of {evens} middle terms weighted 2 and {unweighted} \
+             of {ones} unweighted half sums"
+        );
+        sq_at_sums::<T>(&mut r, be, name);
+        sq_planted::<T>(&mut r, be, name);
+    }
+}
+
+/// The order-k squares at every coefficient k of the jet variable (k = 0 alone on the other lanes), for the series
+/// indices `indices(n)` of n = 2 `split_terms` terms, so that a square's ⌊j/2⌋ + 1 terms split as the other sums' do,
+/// each written over a random destination: `cs_sq_at` against `cs_w_at(x, x, j, 0, j / 2, sq_w(j))`, `cs_sq_lane_at`
+/// against its lane vector b, `cs_sq_at_par` against it, and a square beside a product in one `sums_at_par` call
+/// (`SumAt::sq`, `SumAt::new`) against it and `cs_at`, which must split some calls of every jet lane and none of the
+/// other lanes; and coefficients 0..NJ of `cs_sq_at` formed one after another against the whole jets' `cs_sq`.
+/// Control: in every split call, x[0] moved by an ulp in its leading part (`ulp_moved`) changes the square.
+fn sq_at_sums<T: Gen>(r: &mut Rng, be: &str, name: &str) {
+    let field = |r: &mut Rng| Fl::<T, B>(std::array::from_fn(|_| T::gen(r)));
+    let n = 2 * split_terms::<T>();
+    let x: Vec<Fl<T, B>> = (0..n).map(|_| field(r)).collect();
+    let y: Vec<Fl<T, B>> = (0..n).map(|_| field(r)).collect();
+    let (x, y) = (&x[..], &y[..]);
+    let (mut checks, mut split, mut controls, mut caught, mut whole) = (0, 0, 0, 0, 0);
+    for j in indices(n) {
+        let bg = field(r);
+        let mut by_order = bg;
+        for k in 0..T::NJ.max(1) {
+            cs_sq_at(&mut by_order, x, j, k);
+        }
+        assert_eq!(
+            fl_bits(&by_order),
+            fl_bits(&cs_sq(x, j)),
+            "{be} {name}: cs_sq_at by order against cs_sq, j {j}"
+        );
+        whole += 1;
+        for k in 0..T::NJ.max(1) {
+            let (mut want, mut got, mut prod) = (bg, bg, bg);
+            cs_w_at(&mut want, x, x, j, 0, j / 2, sq_w(j), k);
+            cs_sq_at(&mut got, x, j, k);
+            cs_at(&mut prod, x, y, j, k);
+            assert_eq!(fl_bits(&got), fl_bits(&want), "{be} {name}: cs_sq_at, j {j}, k {k}");
+            for b in 0..B {
+                let mut o = bg.0[b];
+                cs_sq_lane_at(&mut o, b, x, j, k);
+                assert!(same(&o, &want.0[b]), "{be} {name}: cs_sq_lane_at, j {j}, k {k}, b {b}");
+            }
+            let mut out = bg;
+            cs_sq_at_par(&mut out, x, j, k);
+            assert_eq!(fl_bits(&out), fl_bits(&want), "{be} {name}: cs_sq_at_par, j {j}, k {k}");
+            let pair = |x: &[Fl<T, B>]| {
+                let (mut a, mut b) = (bg, bg);
+                sums_at_par(vec![SumAt::sq(&mut a, x, j), SumAt::new(&mut b, x, y, j)], k);
+                (fl_bits(&a), fl_bits(&b))
+            };
+            let (a, b) = pair(x);
+            assert_eq!(a, fl_bits(&want), "{be} {name}: sums_at_par's square, j {j}, k {k}");
+            assert_eq!(
+                b,
+                fl_bits(&prod),
+                "{be} {name}: sums_at_par's product beside a square, j {j}, k {k}"
+            );
+            checks += 4 + B;
+            let splits = cs_at_splits::<T>(j / 2 + 1 + j + 1, k);
+            split += splits as usize;
+            if splits {
+                let mut xs = x.to_vec();
+                xs[0] = ulp_moved(&xs[0]);
+                controls += 1;
+                caught += (pair(&xs).0 != a) as usize;
+            }
+        }
+    }
+    assert_eq!(
+        split > 0,
+        T::NJ > 0,
+        "{be} {name}: {split} sums_at_par calls with a square split, a jet lane must split some and another lane none"
+    );
+    assert_eq!(
+        caught, controls,
+        "{be} {name}: control: a split square with x[0] moved by an ulp has the square's bits"
+    );
+    println!(
+        "{be} {name}: {checks} order-k squares matched, {split} sums_at_par calls split, {whole} squares formed by \
+         order matched the whole jets'; the control caught {caught} of {controls} terms moved by an ulp"
+    );
+}
+
+/// Planted truth: on series of integers below 1000 in magnitude (a constant at even orders, the series variable plus a
+/// constant at odd ones: `Lane::splat`, `Lane::var`), whose products and sums are exact, `cs_sq` is `cs(x, x, k)` bit
+/// for bit at every order k < 2 ORDERS. Control: the unweighted half sum differs at every k ≥ 1.
+fn sq_planted<T: Gen>(r: &mut Rng, be: &str, name: &str) {
+    let n = 2 * ORDERS;
+    let mut int = || DD::from_f64((r.next_u64() % 1999) as f64 - 999.0);
+    let x: Vec<Fl<T, B>> = (0..n)
+        .map(|j| {
+            Fl(std::array::from_fn(|_| {
+                if j % 2 == 0 {
+                    T::splat(int())
+                } else {
+                    T::var(int())
+                }
+            }))
+        })
+        .collect();
+    let (mut caught, mut ones) = (0, 0);
+    for k in 0..n {
+        let want = cs(&x, &x, k);
+        assert_eq!(
+            fl_bits(&cs_sq(&x, k)),
+            fl_bits(&want),
+            "{be} {name}: cs_sq against cs on integers, k {k}"
+        );
+        if k >= 1 {
+            ones += 1;
+            caught += (fl_bits(&cs_range(&x, &x, k, 0, k / 2)) != fl_bits(&want)) as usize;
+        }
+    }
+    assert_eq!(
+        caught, ones,
+        "{be} {name}: control: the unweighted half sum of integers has cs's bits"
+    );
+    println!(
+        "{be} {name}: {n} squares of integers are cs's; the control caught {caught} of {ones} unweighted half sums"
+    );
+}
+
 /// A jet of random coefficients (`Gen`) with special values in its lanes. At level 0 each lane of each coefficient has
 /// a one in two chance of +0, -0, a value with zero lower parts or one of magnitude about 2^-1000 (whose products
 /// underflow); level 1 adds magnitudes about 2^1000 (whose products overflow), and level 2 also +inf, -inf or NaN at
@@ -1150,6 +1373,31 @@ impl Kernel for InPlaceSumsAreTheSums {
 #[test]
 fn in_place_sums_are_the_sums() {
     on_every_backend(InPlaceSumsAreTheSums);
+}
+
+/// `square_sums_are_the_weighted_half_sums` on one backend
+#[derive(Clone)]
+struct SquareSums;
+
+impl Kernel for SquareSums {
+    type Output = ();
+    /// the check on the backend S
+    #[inline(always)]
+    fn run<S: Simd>(self) {
+        every_lane::<S>(&mut Squares {
+            backend: S::NAME,
+            seed: 190,
+        });
+    }
+}
+
+/// The squares of series (`cs_sq`, in place, by lane vector, split, by order and in `sums_at_par`) are the half sums
+/// weighted 2 on the pairs and 1 on the middle term bit for bit, for every lane type on every backend; they count half
+/// the accumulations of `cs(x, x, k)`, and on series of integers they are `cs(x, x, k)` bit for bit. Controls: a half
+/// sum with its middle term weighted 2 and an unweighted one differ, and a split square with a term moved by an ulp.
+#[test]
+fn square_sums_are_the_weighted_half_sums() {
+    on_every_backend(SquareSums);
 }
 
 /// Control with the crate's built-in breakage: a split order-k sum whose last lane vector is moved by one ulp

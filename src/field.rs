@@ -14,9 +14,11 @@
 //! (`cs_at`, `cs_range_at`, `cs_w_at`) have the same pieces: one lane vector (`cs_lane_at`, `cs_w_lane_at`), and the
 //! lane vectors on separate threads (`cs_at_par`, `cs_range_at_par`, `cs_w_at_par`, when `cs_at_splits`, which weighs
 //! a product by its precision's cost), bitwise the same, and several independent order-k sums at once, every lane
-//! vector of each its own task (`sums_at_par`, `SumAt`). A matrix product is `MatLane::dmat_apply`: the double-double
-//! columns through the accumulator by default, the columns' f64 copy for the f64 lanes, and on the quad- and
-//! octo-double lanes each column exactly from residues of the matrix (formed once) and of the field (Ozaki scheme II).
+//! vector of each its own task (`sums_at_par`, `SumAt`). The square of a series (`cs_sq` and the same kin, `SumAt::sq`)
+//! sums each pair `x[j] x[k-j]` once for both of its orders, about half the products of `cs(x, x, k)`. A matrix product
+//! is `MatLane::dmat_apply`: the double-double columns through the accumulator by default, the columns' f64 copy for
+//! the f64 lanes, and on the quad- and octo-double lanes each column exactly from residues of the matrix (formed once)
+//! and of the field (Ozaki scheme II).
 use crate::dd::DD;
 use crate::dual::{mutate, Counted, Dc, Dtn, Du, Dun, Fu, Fun, Lane, Ou, Oun, Qu, Qun, Tangents, F8};
 use crate::dv::{DDotAcc, DV};
@@ -680,6 +682,113 @@ pub fn cs_powr<T: Lane, const B: usize>(g: &[Fl<T, B>], f: &[Fl<T, B>], p: i32, 
     cs_w(f, g, k, 1, k, |j| pf * j as f64 - qf * (k - j) as f64) / f[0].mulf(qf * k as f64)
 }
 
+/// The weight of term i of a square's half sum of order k: 2 on a pair x[i] x[k-i], i < k - i, which stands for both
+/// of its orders, and 1 on the middle term of an even k
+#[inline(always)]
+fn sq_w(k: usize) -> impl Fn(usize) -> f64 + Sync + Copy {
+    move |i| if 2 * i == k { 1.0 } else { 2.0 }
+}
+
+/// Lane vector b of `cs_sq` on a lane without jet coefficients: the pairs x[i] x[k-i], i < k - i, in the order of i,
+/// then half the middle term of an even k, finished and doubled (`Lane::mul_pwr2`). Halving and doubling are exact and
+/// commute with every rounding of the products and the accumulator, so the bits are those of the pairs weighted 2 and
+/// the middle term 1 when no part underflows.
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn sq_half<T: Lane, const B: usize>(x: &[Fl<T, B>], b: usize, k: usize) -> T {
+    let mut a = T::acc0();
+    for i in 0..k.div_ceil(2) {
+        T::acc_mut(&mut a, &x[i].0[b], &x[k - i].0[b]);
+    }
+    if k.is_multiple_of(2) {
+        let h = x[k / 2].0[b].mul_pwr2(0.5);
+        T::acc_mut(&mut a, &h, &x[k / 2].0[b]);
+    }
+    T::fin(a).mul_pwr2(2.0)
+}
+
+/// `sq_half` of every lane vector, the accumulations interleaved as `cs_il`'s, for the f64 lanes
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn sq_il_into<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], k: usize) {
+    let mut a = [T::acc0(); B];
+    for i in 0..k.div_ceil(2) {
+        let (xi, yi) = (&x[i].0, &x[k - i].0);
+        for b in 0..B {
+            T::acc_mut(&mut a[b], &xi[b], &yi[b]);
+        }
+    }
+    if k.is_multiple_of(2) {
+        let xm = &x[k / 2].0;
+        for b in 0..B {
+            let h = xm[b].mul_pwr2(0.5);
+            T::acc_mut(&mut a[b], &h, &xm[b]);
+        }
+    }
+    for b in 0..B {
+        out.0[b] = T::fin(a[b]).mul_pwr2(2.0);
+    }
+}
+
+/// Coefficient k of the square of the series x, `sum_{j=0..=k} x[j] x[k-j]` (`cs(x, x, k)` in value), from half its
+/// terms: each pair `x[j] x[k-j]`, j < k - j, once for both of its orders, and the middle term of an even k. Its bits
+/// are those of `cs_w(x, x, k, 0, k / 2, w)`, w = 2 on the pairs and 1 on the middle term, when no part underflows. A
+/// jet lane forms that weighted sum (`Lane::mulf` on each pair), so that `cs_sq_at` gives its coefficients bit for
+/// bit. Every other lane sums the pairs and half the middle term unweighted and doubles the sum, with no weight per
+/// term.
+///
+/// ```
+/// use multidouble::dd::DD;
+/// use multidouble::field::{cs, cs_sq, Fl};
+/// use multidouble::native::DV;
+/// let x: Vec<Fl<DV, 1>> = (1..6).map(|j| Fl::splat(DD::from_f64(j as f64))).collect();
+/// assert_eq!(cs_sq(&x, 4).get(0), cs(&x, &x, 4).get(0));
+/// ```
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq<T: Lane, const B: usize>(x: &[Fl<T, B>], k: usize) -> Fl<T, B> {
+    let mut out = Fl::<T, B>::zero();
+    cs_sq_into(&mut out, x, k);
+    out
+}
+
+/// `cs_sq` into out: bitwise `cs_sq(x, k)`, in place as `cs_into`
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq_into<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], k: usize) {
+    if T::NJ > 0 {
+        cs_w_into(out, x, x, k, 0, k / 2, sq_w(k));
+    } else if T::VAL_F64 || T::TAN_F64 {
+        sq_il_into(out, x, k);
+    } else {
+        for b in 0..B {
+            out.0[b] = sq_half(x, b, k);
+        }
+    }
+}
+
+/// Lane vector b of `cs_sq_into` into out: bitwise `cs_sq`'s lane vector b on every lane type, as `cs_lane_into`
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq_lane_into<T: Lane, const B: usize>(out: &mut T, b: usize, x: &[Fl<T, B>], k: usize) {
+    if T::NJ > 0 {
+        cs_w_lane_into(out, b, x, x, k, 0, k / 2, sq_w(k));
+    } else {
+        *out = sq_half(x, b, k);
+    }
+}
+
+/// `cs_sq`, bitwise, with a long jet sum's lane vectors summed on separate threads of rayon's current pool, as
+/// `cs_par` (`cs_splits` of its ⌊k/2⌋ + 1 terms)
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq_par<T: Lane, const B: usize>(x: &[Fl<T, B>], k: usize) -> Fl<T, B> {
+    if T::NJ > 0 {
+        return cs_w_par(x, x, k, 0, k / 2, sq_w(k));
+    }
+    cs_sq(x, k)
+}
+
 /// sum_{j=lo..=hi} (w(j) x[j]) y[k-j] (weights only if weighted) with the B lane vectors' accumulations interleaved,
 /// for the f64 lanes, whose single accumulation chains are latency-bound; each lane vector still sums its terms in the
 /// order j = lo..=hi.
@@ -1036,6 +1145,42 @@ pub fn cs_w_at_par<T: Lane, const B: usize>(
     }
 }
 
+/// Coefficient k (in the jet variable) of `cs_sq(x, j)` into coefficient k of every lane of out, the others unchanged,
+/// as `cs_at`: bit for bit `cs_sq`'s coefficient k when x holds its coefficients 0..=k, its pairs weighted on the
+/// coefficients 0..=k alone (`cs_w_at`). On every other lane out is `cs_sq(x, j)`.
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq_at<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], j: usize, k: usize) {
+    if T::NJ == 0 {
+        cs_sq_into(out, x, j);
+    } else {
+        cs_w_at(out, x, x, j, 0, j / 2, sq_w(j), k);
+    }
+}
+
+/// Lane vector b of `cs_sq_at`, as `cs_lane_at`: bitwise `cs_sq_at`'s lane vector b on a jet lane, and on every other
+/// lane `cs_sq`'s
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq_lane_at<T: Lane, const B: usize>(out: &mut T, b: usize, x: &[Fl<T, B>], j: usize, k: usize) {
+    if T::NJ == 0 {
+        *out = sq_half(x, b, j);
+    } else {
+        cs_w_lane_at(out, b, x, x, j, 0, j / 2, sq_w(j), k);
+    }
+}
+
+/// `cs_sq_at`, bitwise, split as `cs_at_par` (`cs_at_splits` of its ⌊j/2⌋ + 1 terms)
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+pub fn cs_sq_at_par<T: Lane, const B: usize>(out: &mut Fl<T, B>, x: &[Fl<T, B>], j: usize, k: usize) {
+    if T::NJ == 0 {
+        cs_sq_into(out, x, j);
+    } else {
+        cs_w_at_par(out, x, x, j, 0, j / 2, sq_w(j), k);
+    }
+}
+
 /// One order-k Cauchy sum of `sums_at_par`: coefficient k of `sum_{i=lo..=hi} (w(i) x[i]) y[j-i]` into out, weighted
 /// only if w is given, the sum of `cs_range_at` or `cs_w_at`
 pub struct SumAt<'a, T: Lane, const B: usize> {
@@ -1046,6 +1191,8 @@ pub struct SumAt<'a, T: Lane, const B: usize> {
     lo: usize,
     hi: usize,
     w: Option<&'a (dyn Fn(usize) -> f64 + Sync)>,
+    // the square of x from half its terms (`cs_sq_at`), lo..=hi its pairs and middle term
+    sq: bool,
 }
 
 impl<'a, T: Lane, const B: usize> SumAt<'a, T, B> {
@@ -1059,15 +1206,32 @@ impl<'a, T: Lane, const B: usize> SumAt<'a, T, B> {
             lo: 0,
             hi: j,
             w: None,
+            sq: false,
+        }
+    }
+    /// `sum_{i=0..=j} x[i] x[j-i]` from half its terms, the sum of `cs_sq_at`; `range` and `weighted` do not apply to
+    /// it
+    pub fn sq(out: &'a mut Fl<T, B>, x: &'a [Fl<T, B>], j: usize) -> Self {
+        SumAt {
+            out,
+            x,
+            y: x,
+            j,
+            lo: 0,
+            hi: j / 2,
+            w: None,
+            sq: true,
         }
     }
     /// the terms lo..=hi alone, the sum of `cs_range_at`
     pub fn range(self, lo: usize, hi: usize) -> Self {
+        debug_assert!(!self.sq, "a square's sum takes no range");
         SumAt { lo, hi, ..self }
     }
     /// each term i weighted by w(i), the sum of `cs_w_at`, for a w that gives an index the same exact f64 on every call
     /// and thread
     pub fn weighted(self, w: &'a (dyn Fn(usize) -> f64 + Sync)) -> Self {
+        debug_assert!(!self.sq, "a square's sum takes no weights");
         SumAt { w: Some(w), ..self }
     }
     /// its number of terms
@@ -1077,12 +1241,12 @@ impl<'a, T: Lane, const B: usize> SumAt<'a, T, B> {
 }
 
 /// Coefficient k of several independent order-k sums (no sum reads another's output), each bitwise its own
-/// `cs_range_at` or `cs_w_at`, for a recurrence that forms several products' order k at once. When their terms
-/// together are long enough (`cs_at_splits` of their sum), every lane vector of every sum is one task of rayon's
+/// `cs_range_at`, `cs_w_at` or `cs_sq_at`, for a recurrence that forms several products' order k at once. When their
+/// terms together are long enough (`cs_at_splits` of their sum), every lane vector of every sum is one task of rayon's
 /// current pool, which enters the backend's target features again (`Simd::vectorize`) and sums its terms in their
-/// order, so neither the split nor the pool's size changes a bit; otherwise the sums are formed one after another.
-/// Sums too short to split one by one (`cs_range_at_par`) then share the pool. Per-thread state stays on the caller,
-/// as for `cs_at_par`; `dual::mutate::CS_AT_SPLIT` moves the last lane vector of each split sum by an ulp.
+/// order, so neither the split nor the pool's size changes a bit; otherwise the sums are formed one after another. Sums
+/// too short to split one by one (`cs_range_at_par`) then share the pool. Per-thread state stays on the caller, as for
+/// `cs_at_par`; `dual::mutate::CS_AT_SPLIT` moves the last lane vector of each split sum by an ulp.
 ///
 /// ```
 /// use multidouble::dd::DD;
@@ -1108,9 +1272,11 @@ pub fn sums_at_par<T: Lane, const B: usize>(sums: Vec<SumAt<'_, T, B>>, k: usize
             lo,
             hi,
             w,
+            sq,
         } in sums
         {
             match w {
+                _ if sq => cs_sq_at(out, x, j, k),
                 Some(w) => cs_w_at(out, x, y, j, lo, hi, w, k),
                 None => cs_range_at(out, x, y, j, lo, hi, k),
             }
@@ -1130,19 +1296,21 @@ pub fn sums_at_par<T: Lane, const B: usize>(sums: Vec<SumAt<'_, T, B>>, k: usize
                  lo,
                  hi,
                  w,
+                 sq,
              }| {
                 out.0
                     .iter_mut()
                     .enumerate()
-                    .map(move |(b, o)| (o, b, x, y, j, lo, hi, w))
+                    .map(move |(b, o)| (o, b, x, y, j, lo, hi, w, sq))
             },
         )
         .collect();
-    tasks.into_par_iter().for_each(|(o, b, x, y, j, lo, hi, w)| {
+    tasks.into_par_iter().for_each(|(o, b, x, y, j, lo, hi, w, sq)| {
         T::S::vectorize(
             #[inline(always)]
             || {
                 match w {
+                    _ if sq => cs_sq_lane_at(o, b, x, j, k),
                     Some(w) => cs_w_lane_at(o, b, x, y, j, lo, hi, w, k),
                     None => cs_lane_at(o, b, x, y, j, lo, hi, k),
                 }
