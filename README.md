@@ -102,7 +102,7 @@ differences at their best step lose about a third of the digits:
 | Type | What it is |
 |---|---|
 | `field::Fl<T, B>` | 8 B values of a lane type as B lane vectors: the arithmetic of power-series methods, for every lane type |
-| `field::cs`, `field::cs_range`, `field::cs_w`, `field::horner` | Cauchy products and Horner evaluation, also in place, one lane vector or one coefficient at a time, and on threads, all with the same bits |
+| `field::cs`, `field::cs_range`, `field::cs_w`, `field::cs_sq`, `field::horner` | Cauchy products, squares from half their terms, and Horner evaluation, also in place, one lane vector or one coefficient at a time, and on threads, all with the same bits |
 | `field::DMat` | a constant double-double matrix applied to a field, on the quad- and octo-double lanes exactly from residues by Ozaki scheme II |
 | `field::FieldSolve` | solves with a `DDLu`, refined in the lane type, and a jet's system order by order |
 | `field::TangentTail` | ends a series once its tangent terms have stayed small for a run of orders |
