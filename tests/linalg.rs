@@ -446,12 +446,21 @@ fn staircase_p(
     }
 }
 
+/// max of two errors that keeps a NaN (f64::max drops it, so a NaN error would pass a bound)
+fn nan_max(m: f64, e: f64) -> f64 {
+    if m.is_nan() || e.is_nan() {
+        f64::NAN
+    } else {
+        m.max(e)
+    }
+}
+
 fn rel_dd(x: &[DD], y: &[DD]) -> f64 {
     let ym = y.iter().map(|v| v.hi.abs()).fold(0.0, f64::max);
     x.iter()
         .zip(y)
         .map(|(a, b)| ((a.hi - b.hi) + (a.lo - b.lo)).abs())
-        .fold(0.0, f64::max)
+        .fold(0.0, nan_max)
         / ym
 }
 
@@ -681,7 +690,7 @@ fn lu_rect_dd_matches_dense() {
         let d = |h: &[f64], l: &[f64]| {
             (0..ld * n)
                 .map(|i| ((h[i] - dense.hi[i]) + (l[i] - dense.lo[i])).abs())
-                .fold(0.0, f64::max)
+                .fold(0.0, nan_max)
         };
         let good = d(&h, &l);
         assert!(
@@ -750,7 +759,7 @@ fn rect_schur_diff(
     for c in 0..n {
         for i in 0..n {
             let e = a[c * ld + i];
-            mx = mx.max(((hr[c * ld + i] - e.hi) + (lr[c * ld + i] - e.lo)).abs());
+            mx = nan_max(mx, ((hr[c * ld + i] - e.hi) + (lr[c * ld + i] - e.lo)).abs());
         }
     }
     mx
