@@ -754,23 +754,23 @@ fn dual_mismatches<T: Lane<S = Native>>(name: &str, bits: fn(T) -> Vec<u64>, wan
     common::pin_mismatches(&names, &dual_outputs(bits, false), &dual_outputs(bits, true), &want)
 }
 
-/// The dual lanes' outputs pinned bit for bit on fixed inputs, against hashes recorded with 4.1.1:
-/// the product and quotient, the accumulator, and every `Lane` method (`g`), on every part of `Du`,
-/// `Dc`, `Qu`, `F8`, `Fu`, `Dtn<3>` and `Fun<3>`. Every backend gives these bits (the lanes are the
-/// scalar formulas', tests/lanes.rs). Control: the first input's last bit flipped changes every
-/// group's hash.
+/// The dual lanes' outputs pinned bit for bit on fixed inputs, against hashes recorded with 4.1.1
+/// and again with 9.0.0's double-double divide: the product and quotient, the accumulator, and
+/// every `Lane` method (`g`), on every part of `Du`, `Dc`, `Qu`, `F8`, `Fu`, `Dtn<3>` and `Fun<3>`.
+/// Every backend gives these bits (the lanes are the scalar formulas', tests/lanes.rs). Control:
+/// the first input's last bit flipped changes every group's hash.
 #[test]
 fn dual_outputs_are_pinned() {
     let mut bad = Vec::new();
     bad.extend(dual_mismatches::<Du>(
         "Du",
         |x| [dv_bits(x.v), dv_bits(x.d)].concat(),
-        [0x45f4_cdb7_5aab_2b9d, 0x95b1_ede5_43ef_f9a8, 0x4cf7_0a93_51e6_fe44],
+        [0x5ea6_9127_510e_b5ae, 0x95b1_ede5_43ef_f9a8, 0x0a0c_41b8_9b80_747a],
     ));
     bad.extend(dual_mismatches::<Dc>(
         "Dc",
         |x| [dv_bits(x.v), dv_bits(x.r), dv_bits(x.i)].concat(),
-        [0x0679_8a53_2b10_989d, 0xe25f_5c9f_100a_8228, 0x81ad_a1cb_48f2_dd44],
+        [0xef04_fa80_a31f_f1ee, 0xe25f_5c9f_100a_8228, 0x329b_454f_0884_35fa],
     ));
     bad.extend(dual_mismatches::<Qu>(
         "Qu",
@@ -790,7 +790,7 @@ fn dual_outputs_are_pinned() {
     bad.extend(dual_mismatches::<Dtn<3>>(
         "Dtn<3>",
         |x| [dv_bits(x.v), x.d.iter().flat_map(|&d| v8_bits(d)).collect()].concat(),
-        [0x3433_5025_b06d_fb92, 0x0de6_7438_5c5b_8d96, 0x31fa_4905_ffd7_fe56],
+        [0xe143_a898_a472_8c7e, 0x0de6_7438_5c5b_8d96, 0x63b2_bc83_2b4c_86e7],
     ));
     bad.extend(dual_mismatches::<Fun<3>>(
         "Fun<3>",

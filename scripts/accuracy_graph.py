@@ -22,7 +22,7 @@ SHORT = ["DD", "QD", "OD"]
 ROWS = [
     ("add, subtract", [(3, True, 1.66), (8, False, None), (1, True, ("<", 0.01))]),
     ("multiply", [(5, False, 3.12), (16, False, None), (1, True, ("<", 0.01))]),
-    ("divide", [(8, False, 1.54), (32, False, None), (1, True, ("<", 0.01))]),
+    ("divide", [(1, False, 1.00), (32, False, None), (1, True, ("<", 0.01))]),
     ("square root", [(25 / 8, True, None), (32, False, None), (3, True, None)]),
     ("exp", [(5.465, True, 1.04), (64, False, 0.55), (3.661, True, 0.25)]),
     ("ln", [(15.351, True, 1.27), (64, False, 0.58), (9.926, True, 0.0070)]),

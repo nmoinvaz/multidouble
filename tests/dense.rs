@@ -406,10 +406,10 @@ fn dense_results_are_the_same_bits_everywhere() {
         &runs[0].1,
         &nudged,
         &[
-            0x809f_afde_d013_2a7f,
-            0xb8b9_50bf_1df2_84b7,
-            0x51db_ac33_3ec7_2d7f,
-            0x199f_c0d9_b976_b295,
+            0x8709_fbe3_cc17_696f,
+            0xe731_782d_9a0c_9679,
+            0xcbf7_2d00_28c2_3862,
+            0xabcd_8b8f_1ba8_40b8,
         ],
     );
 }

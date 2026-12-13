@@ -1385,8 +1385,9 @@ fn psolve_case<const N: usize>(r: &mut Rng, h: &mut [u64; 2]) -> [bool; 2] {
 /// The jet solves with psolve's coupling are psolve's own jet loops (choptuik-large-d's hp/src/model.rs, written out
 /// above) bit for bit, on `Jet<N>` and on `QJet<N>` with 0, 2 and 3 refinement steps, N = 2, 5 and 8, so that hp can
 /// call them without a change in its results; a quad-double jet in `solve_lanes_jet` is the double-double one on its
-/// rounded coefficients. The outputs' bits are pinned (hashes recorded with the first implementation; every backend
-/// gives these bits). Control: the coupling reassociated, r - (omega_j D x + kappa_j x), changes the bits.
+/// rounded coefficients. The outputs' bits are pinned (hashes recorded with the first implementation and again with
+/// 9.0.0's double-double divide; every backend gives these bits). Control: the coupling reassociated, r - (omega_j D x
+/// + kappa_j x), changes the bits.
 #[test]
 fn jet_solves_are_the_psolve_loops_bitwise() {
     let mut r = Rng(81);
@@ -1405,7 +1406,7 @@ fn jet_solves_are_the_psolve_loops_bitwise() {
             moved[i % 2] |= m;
         }
     }
-    let want: [u64; 2] = [0x2f44_6d53_8800_2abe, 0x2e99_109e_8c6e_ed24];
+    let want: [u64; 2] = [0xd857_d5cb_dc21_f6f3, 0x21fd_8ce2_4646_81af];
     assert!(
         h == want,
         "pinned: {:#018x} {:#018x}, want {:#018x} {:#018x}",

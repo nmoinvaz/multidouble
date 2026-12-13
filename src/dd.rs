@@ -178,8 +178,7 @@ impl DD {
     /// V. Popescu, "Tight and rigorous error bounds for basic building blocks of double-word arithmetic", ACM Trans.
     /// Math. Softw. 44(2), 2017, doi:10.1145/3121432, with their Algorithm 7 for (b.hi + b.lo) th. Its relative error
     /// is at most 15 u^2 + 56 u^3 (their Theorem 7.1), a bound J.-M. Muller and L. Rideau proved formally (ACM Trans.
-    /// Math. Softw. 48(1), 2022, doi:10.1145/3484514). `/` is tested to 8 u^2 and
-    /// measures about 2 u^2.
+    /// Math. Softw. 48(1), 2022, doi:10.1145/3484514). `/` is within u^2 + O(u^3).
     /// Barring underflow and overflow; a zero or non-finite divisor gives whatever its steps give. The low part is
     /// never a negative zero (`Neg`'s canonical form).
     #[inline(always)]
@@ -388,15 +387,25 @@ impl Mul for DD {
 
 impl Div for DD {
     type Output = DD;
+    /// Three quotients q1 + q2 + q3 by b.hi, the first two remainders exact up to terms of order u^3 |self|: within
+    /// u^2 + O(u^3) (the rounding of the last part), tested to u^2 + 64 u^3, and about 0.5 u^2 on random operands.
     #[inline(always)]
     fn div(self, b: DD) -> DD {
         let q1 = self.hi / b.hi;
-        let r = self - b.mul_f(q1);
-        let q2 = r.hi / b.hi;
-        let r = r - b.mul_f(q2);
-        let q3 = r.hi / b.hi;
-        let (q1, q2) = quick_two_sum(q1, q2);
-        DD { hi: q1, lo: q2 } + DD::from_f64(q3)
+        // self - b q1 = (self.hi - b.hi q1) + (self.lo - b.lo q1), the first term exact by one fused multiply-add (the
+        // remainder of a rounded quotient), the second by a two-product and two two-sums up to the low part's rounding
+        let rho = (-b.hi).mul_add(q1, self.hi);
+        let (ph, pl) = two_prod(b.lo, q1);
+        let (s, se) = two_sum(self.lo, -ph);
+        let (r1h, e1) = two_sum(rho, s);
+        let r1l = (e1 + se) - pl;
+        let q2 = r1h / b.hi;
+        // r1h - b.hi q2 is exact in the same way
+        let r2 = (-b.hi).mul_add(q2, r1h) + (-b.lo).mul_add(q2, r1l);
+        let q3 = r2 / b.hi;
+        let (h, l) = quick_two_sum(q1, q2);
+        let (h, l) = quick_two_sum(h, l + q3);
+        DD { hi: h, lo: l + 0.0 }
     }
 }
 
