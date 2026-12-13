@@ -67,7 +67,7 @@ storage, and `from_raw` checks and restores it.
 | `dual::Du`, `dual::Dtn<N>` | a double-double value with a double-double tangent, or with N `f64` tangents |
 | `dual::Fu`, `dual::Fun<N>` | the `f64` versions |
 | `dual::Qu`, `dual::Ou` | a quad-double value with a quad-double tangent, an octo-double value with an octo-double tangent |
-| `dual::Dun<N>`, `dual::Qun<N>`, `dual::Oun<N>` | a double-, quad- or octo-double value with N tangents of its precision, each bit for bit the tangent of a `Du`, `Qu` or `Ou` evaluation (`Oun<N>` as `Ou` without the relaxed squares) |
+| `dual::Dun<N>`, `dual::Qun<N>`, `dual::Oun<N>` | a double-, quad- or octo-double value with N tangents of its precision, each bit for bit the tangent of a `Du`, `Qu` or `Ou` evaluation |
 | `dual::Dc` | a double-double value with a complex tangent |
 | `jet::Jet<N>`, `jet::QJet<N>`, `jet::OJet<N>` | a truncated power series in one variable, with N coefficients in double-double, quad-double or octo-double |
 | `dual::F8` | 8 lanes of plain `f64` values, the cheapest lane type |
@@ -166,7 +166,7 @@ on lanes whose bits are the scalar operations', so every machine and backend giv
 |---|---|
 | `series::mullow`, `series::mullow_naive` | the truncated product of two series of `DV`, `QV` or `OV` lanes, by block scaling and integer convolution, accurate to the precision relative to the sum of the terms' magnitudes; and the same product term by term |
 | `series::Relaxed` | the product of two series of fields whose coefficients become known one order at a time, as in a recurrence solved order by order |
-| `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Dun`, `Qu`, `Qun` and `Ou` and term by term on the other lanes, and the side from which `mullow` is the faster |
+| `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Dun`, `Qu`, `Qun`, `Ou` and `Oun` and term by term on the other lanes, and the side from which `mullow` is the faster |
 | `dual::Lane::block_mul_kept`, `series::Kept`, `Relaxed::keep_max` | a square block whose factor the next squares of its side share, with that factor's transforms kept for them on `DV`, `QV`, `OV` and their dual lanes, and the largest side kept |
 
 `mullow` scales each series by a power of two per index so that its coefficients have about one size, cuts it into

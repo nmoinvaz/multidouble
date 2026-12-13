@@ -28,7 +28,7 @@ use common::Rng;
 use multidouble::dd::DD;
 use multidouble::dual::Lane;
 use multidouble::field::{cs_range, Fl};
-use multidouble::native::{Du, Dun, Ou, Qu, Qun, DV, OV, QV, V8};
+use multidouble::native::{Du, Dun, Ou, Oun, Qu, Qun, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::qd::QD;
 use multidouble::series::{
@@ -938,10 +938,13 @@ fn relaxed_kept_transforms_keep_the_bits() {
         relaxed_kept_same::<Ou>(1200),
         relaxed_kept_same::<Qu>(1200),
         relaxed_kept_same::<Qun<2>>(1200),
+        relaxed_kept_same::<Oun<2>>(1200),
         relaxed_kept_same::<Du>(2600),
         relaxed_kept_same::<Dun<2>>(2600),
     ];
-    println!("relaxed kept against not kept, (equal, control differs) for OV QV DV Ou Qu Qun<2> Du Dun<2>: {all:?}");
+    println!(
+        "relaxed kept against not kept, (equal, control differs) for OV QV DV Ou Qu Qun<2> Oun<2> Du Dun<2>: {all:?}"
+    );
     assert!(all.iter().all(|&(ok, _)| ok), "a kept transform changed a sum");
     assert!(all.iter().all(|&(_, d)| d), "the other-series control did not differ");
 }

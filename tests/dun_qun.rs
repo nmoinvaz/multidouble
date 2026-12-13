@@ -4,7 +4,8 @@
 //! `FieldSolve::solve_lanes_refine_t` does it) run once on `Dun<4>` or `Qun<4>` gives, for every tangent k, bit for bit
 //! the tangent of the same code run on `Du` or `Qu` seeded with tangent k alone, and bit for bit its value. The same
 //! holds for `Lane::block_mul` (the squares of the relaxed products) on its own and inside the online recurrences of
-//! `Relaxed`, from the lanes' own `BLOCK_MIN` and from side 4. Also the `Tangents` and `Lane::NTD` bookkeeping.
+//! `Relaxed`, from the lanes' own `BLOCK_MIN` and from side 4, and for those of `Oun<N>` against `Ou` (whose other
+//! lane code `tests/oun.rs` checks). Also the `Tangents` and `Lane::NTD` bookkeeping.
 //!
 //! Controls: tangent k against the one-tangent run of another tangent differs; a relaxed product whose first square is
 //! dropped (`RELAXED_MUT_DROP`) no longer recovers the planted solutions and differs from the one-tangent runs.
@@ -15,7 +16,8 @@ use multidouble::dd::DD;
 use multidouble::dual::{Counted, Lane, Param, Tangents};
 use multidouble::field::{cs, cs_range, cs_w, horner, DMat, FieldSolve, Fl, MatLane};
 use multidouble::linalg::{ld_for, DDLu};
-use multidouble::native::{Du, Dun, Qu, Qun, DV, QV};
+use multidouble::native::{Du, Dun, Ou, Oun, Qu, Qun, DV, OV, QV};
+use multidouble::od::OD;
 use multidouble::qd::QD;
 use multidouble::series::{mullow, Cfg, Expansion, Relaxed, RELAXED_MUT_DROP};
 use multidouble::simd::Native;
@@ -72,6 +74,22 @@ impl Gen for QV {
     }
     fn bits(self) -> Vec<u64> {
         self.lanes().iter().flat_map(|q| q.x.map(f64::to_bits)).collect()
+    }
+}
+
+impl Gen for OV {
+    fn rand(r: &mut Rng, h: f64) -> Self {
+        OV::from_lanes(&std::array::from_fn(|_| {
+            let mut x = [0.0; 8];
+            x[0] = h + r.sym();
+            for i in 1..8 {
+                x[i] = x[i - 1] * 2f64.powi(-54) * r.sym();
+            }
+            OD { x }
+        }))
+    }
+    fn bits(self) -> Vec<u64> {
+        self.lanes().iter().flat_map(|o| o.x.map(f64::to_bits)).collect()
     }
 }
 
@@ -308,6 +326,11 @@ fn qun_block_mul_is_qu_bitwise() {
     block_case::<QV, Qun<N>, Qu>("Qun<4>", 9);
 }
 
+#[test]
+fn oun_block_mul_is_ou_bitwise() {
+    block_case::<OV, Oun<N>, Ou>("Oun<4>", 13);
+}
+
 /// The online quotient y = r / a, y_k = r_k - sum_(i=1..=k) a_i y_(k-i), by the relaxed product of a and y with squares
 /// from side s0, on random full-precision coefficients with N tangents each, and on N runs of the one-tangent lane
 /// (decaying a_i keep the recurrence bounded). Returns the N-tangent run's y and the one-tangent runs'.
@@ -427,6 +450,12 @@ fn qun_relaxed_is_qu_bitwise() {
     relaxed_case::<QV, Qun<N>, Qu>("Qun<4>", 600, Qu::BLOCK_MIN);
 }
 
+#[test]
+fn oun_relaxed_is_ou_bitwise() {
+    relaxed_case::<OV, Oun<N>, Ou>("Oun<4>", 300, 4);
+    relaxed_case::<OV, Oun<N>, Ou>("Oun<4>", 300, Ou::BLOCK_MIN);
+}
+
 /// Every coefficient of an N-tangent planted solution, value then tangents, bit for bit in octo-double
 fn same<T: Lane<S = Native>>(u: &[Fl<T, B>], v: &[Fl<T, B>], n: usize) -> bool {
     let bits = |x: multidouble::native::OV| x.c.map(|p| p.to_array().map(f64::to_bits));
@@ -530,6 +559,13 @@ fn relaxed_planted_exact_with_tangents() {
             planted::<Qun<3>, 3>(600, Qu::BLOCK_MIN, 0),
             planted::<Qun<3>, 3>(600, Qu::BLOCK_MIN, RELAXED_MUT_DROP),
         ),
+        (
+            "Oun<3>",
+            300,
+            Ou::BLOCK_MIN,
+            planted::<Oun<3>, 3>(300, Ou::BLOCK_MIN, 0),
+            planted::<Oun<3>, 3>(300, Ou::BLOCK_MIN, RELAXED_MUT_DROP),
+        ),
     ];
     let own = full.then(|| {
         (
@@ -552,7 +588,7 @@ fn relaxed_planted_exact_with_tangents() {
 }
 
 /// `Lane::NTD`, `BLOCK_MIN`, `tan_k`, `from_vt_n` and `Tangents` on the new lanes: N tangents on `Dun<N>` and
-/// `Qun<N>` with the squares of `Du` and `Qu`; `from_vt_n` and `tan_k` round-trip a double-double value and tangents
+/// `Qun<N>` with the squares of `Du` and `Qu`, and `Oun<N>` with those of `Ou`; `from_vt_n` and `tan_k` round-trip a double-double value and tangents
 /// exactly, and `from_tangents`, `value` and `tangent` a value and tangents of the lane's precision, on the one-
 /// and the N-tangent lanes alike (tangents past those given are zero).
 #[test]
@@ -571,9 +607,11 @@ fn tangent_counts_and_round_trips() {
             <Dun<N> as Lane>::BLOCK_MIN,
             <Du as Lane>::BLOCK_MIN,
             <Qun<N> as Lane>::BLOCK_MIN,
-            <Qu as Lane>::BLOCK_MIN
+            <Qu as Lane>::BLOCK_MIN,
+            <Oun<N> as Lane>::BLOCK_MIN,
+            <Ou as Lane>::BLOCK_MIN
         ],
-        [512, 512, 64, 64]
+        [512, 512, 64, 64, 16, 16]
     );
     let mut r = Rng(5);
     let t: Vec<DV> = (0..N).map(|_| DV::rand(&mut r, 0.0)).collect();
