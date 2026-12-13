@@ -3,13 +3,17 @@ import ExpansionBounds.SharpMul
 /-!
 # Theorem 19: DIV
 
-DIV sets `r^{(0)} = a` and `q_k = RN(r^{(k)}_0/b_0)`, with `r^{(k+1)} = SMF(r^{(k)}, b, q_k)` for `k < n`, and returns
-`Ren_n(q_0, …, q_n)`. SMF is a program of Lemma 11: `s_i = RN(r_i - p_i)` for `i < n` with
-`(p_i, w_i) = TwoProd(b_i, q)` and `(s_i, t_i) = TwoSum(r_i, -p_i)`, `s_n ← t_{n-1}` and a rounding of `-w_{n-1}`, and
-the deps of `t_l` and `-w_l` at level `l + 1`, so `T_m = 2m` and `Q = 2n - 1`. In units of `|a_0|`, part bounds `P` of
-the remainder give the level inputs `A_m`, Lemma 11 the levels, Theorem 9 (b) and (d) the update's error `ε` and Lemma
-12 the part bounds of the next remainder. Summing the updates, `a - b∑_{k ≤ n} q_k = r^{(n)} - q_nb + ∑_k ε_k`, and the
-last renormalization adds the error of Theorem 9 (b) with `k = 0`.
+DIV sets `r^{(0)} = a` and `q_k = RN(r^{(k)}_0/b_0)`, with `r^{(k+1)} = SMF_M(r^{(k)}, b, q_k)` for `k < n`, in
+`M = min(n + 1, n + 2 - k)` levels, and returns `Ren_n(q_0, …, q_n)`. SMF in all `n + 1` levels is a program of Lemma
+11: `s_i = RN(r_i - p_i)` for `i < n` with `(p_i, w_i) = TwoProd(b_i, q)` and `(s_i, t_i) = TwoSum(r_i, -p_i)`,
+`s_n ← t_{n-1}` and a rounding of `-w_{n-1}`, and the deps of `t_l` and `-w_l` at level `l + 1`, so `T_m = 2m` and
+`Q = 2n - 1`. In units of `|a_0|`, part bounds `P` of the remainder give the level inputs `A_m`, Lemma 11 the levels,
+Theorem 9 (b) and (d) the update's error `ε` and Lemma 12 the part bounds of the next remainder. SMF in `M = L + 1 ≤ n`
+levels is a program of Lemma 11 with `L` for `n`: `s_i = RN(r_i - p_i)` for `i < L`, `s_L ← r_L` and one rounding of
+`-b_Lq`, and the deps of `t_l` and `-w_l` at level `l + 1` for `l < L`, so `T_m = 2m` and `Q = 2L + 1`; it drops the
+terms `r_i - b_iq` with `i > L`, within `Δ`, and `Ren_n` of its `L + 1` levels is exact (Theorem 9 (a)) and has the
+part bounds of the levels padded with zeros. Summing the updates, `a - b∑_{k ≤ n} q_k = r^{(n)} - q_nb + ∑_k ε_k`, and
+the last renormalization adds the error of Theorem 9 (b) with `k = 0`.
 -/
 
 namespace ExpansionBounds
@@ -63,6 +67,47 @@ theorem smfOps_counts (hn : 1 ≤ n) (r b : ℕ → ℝ) (q : ℝ) :
     rw [h1]
     omega
 
+/-- SMF in `L + 1` levels: `s_i = RN(r_i - p_i)` for `i < L`, `s_L ← r_L` and `s_L ← RN(s_L - b_Lq)` (one fused
+multiply-add), and `dep(s, l + 1, t_l)`, `dep(s, l + 1, -w_l)` for `l < L`, a program of Lemma 11 with `L` for `n`; the
+terms `r_i - b_iq` with `i > L` are dropped -/
+noncomputable def smfOpsT (L : ℕ) (r b : ℕ → ℝ) (q : ℝ) : List LOp :=
+  ((List.range L).map fun i => LOp.assign i (smfST p r b q i).1) ++
+    [LOp.assign L (r L), LOp.round (-(b L * q))] ++
+    (List.range L).flatMap fun l =>
+      [LOp.dep (l + 1) (smfST p r b q l).2, LOp.dep (l + 1) (-(twoProd p (b l) q).2)]
+
+/-- the levels of SMF in `L + 1` levels at the end -/
+noncomputable def smfLevelsT (L : ℕ) (r b : ℕ → ℝ) (q : ℝ) : ℕ → ℝ :=
+  (runOps p L (smfOpsT p L r b q) LState.init).2.s
+
+/-- SMF in `L + 1` levels: `Ren_n` of its levels -/
+noncomputable def smfOpT (L : ℕ) (r b : ℕ → ℝ) (q : ℝ) : List ℝ := ren p n L (smfLevelsT p L r b q)
+
+theorem smfOpsT_counts (L : ℕ) (r b : ℕ → ℝ) (q : ℝ) :
+    (∀ m < L, opsT (smfOpsT p L r b q) m = divT m) ∧ opsQ (smfOpsT p L r b q) = 2 * L + 1 := by
+  have hT : ∀ m, opsT ((List.range L).flatMap fun l =>
+      [LOp.dep (l + 1) (smfST p r b q l).2, LOp.dep (l + 1) (-(twoProd p (b l) q).2)]) m = 2 * min L m := by
+    intro m
+    simp only [opsT, list_sum_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, opT]
+    rw [← count_le L m, ← List.sum_map_mul_left]
+    congr 1
+    refine List.map_congr_left fun l _ => ?_
+    split_ifs <;> rfl
+  refine ⟨fun m hm => ?_, ?_⟩
+  · have h1 : opsT (smfOpsT p L r b q) m = opsT ((List.range L).flatMap fun l =>
+        [LOp.dep (l + 1) (smfST p r b q l).2, LOp.dep (l + 1) (-(twoProd p (b l) q).2)]) m := by
+      simp only [opsT, smfOpsT, List.map_append, List.sum_append, List.map_map, Function.comp_def, opT,
+        List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+      simp
+    rw [h1, hT, divT, min_eq_right (by omega)]
+  · have h1 : opsQ (smfOpsT p L r b q) = 1 + 2 * L := by
+      simp only [opsQ, smfOpsT, List.map_append, List.sum_append, List.map_map, Function.comp_def, opQ,
+        list_sum_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+      simp
+      ring
+    rw [h1]
+    omega
+
 variable (ρ : ℝ)
 
 /-- `G_0 = u(P_0 + q̄)` and `G_i = P_i + (1 + u)ρ^i q̄`, the bounds on `|r_i - p_i|` in units of `|a_0|` -/
@@ -74,6 +119,10 @@ noncomputable def divA (P : ℕ → ℝ) (qb : ℝ) (m : ℕ) : ℝ :=
   if m < n then
     (1 + u p) * divG p ρ P qb m + (if m = 0 then 0 else u p * divG p ρ P qb (m - 1) + u p * ρ ^ (m - 1) * qb)
   else if m = n then u p * divG p ρ P qb (n - 1) + u p * ρ ^ (n - 1) * qb else 0
+
+/-- `A_m` of SMF in `L + 1` levels: SMF's for `m < L`, `A_L = P_L + ρ^Lq̄ + uG_{L-1} + uρ^{L-1}q̄`, zero above -/
+noncomputable def divAT (L : ℕ) (P : ℕ → ℝ) (qb : ℝ) (m : ℕ) : ℝ :=
+  if m = L then P L + ρ ^ L * qb + u p * divG p ρ P qb (L - 1) + u p * ρ ^ (L - 1) * qb else divA p L ρ P qb m
 
 variable [Prec_gt_0 p]
 
@@ -88,12 +137,15 @@ theorem sum_succ_eq (f : ℕ → ℝ) (N m : ℕ) :
     · simp only [h, ite_false]
       simp only [show ¬(1 ≤ m + 1 ∧ m + 1 ≤ N) by omega, ite_false]
 
-/-- the inputs of SMF's levels are within `A_m M`, for part bounds `|r_i| ≤ P_iM`, `q = RN(r_0/b_0)` and
-`|b_i| ≤ ρ^i|b_0|` -/
-theorem smfOps_A (hp : 1 < p) (hn : 1 ≤ n) (hρ : 0 ≤ ρ) {M : ℝ} (r b P : ℕ → ℝ) (hr : ∀ i < n, F p (r i))
+/-- SMF's terms for part bounds `|r_i| ≤ P_iM`, `q = RN(r_0/b_0)`, `q̄ = (1 + u)P_0` and `|b_i| ≤ ρ^i|b_0|`:
+`|b_iq| ≤ ρ^iq̄M`, `|w_i| ≤ uρ^iq̄M`, `|s_i| ≤ (1 + u)G_iM` and `|t_i| ≤ uG_iM` -/
+theorem smf_terms (hp : 1 < p) (hρ : 0 ≤ ρ) {M : ℝ} (r b P : ℕ → ℝ) (hr : ∀ i < n, F p (r i))
     (hb : ∀ i < n, F p (b i)) (hP : ∀ i < n, |r i| ≤ P i * M) (hbH : ∀ i < n, |b i| ≤ ρ ^ i * |b 0|)
-    (hb0 : b 0 ≠ 0) (m : ℕ) :
-    opsA n (smfOps p n r b (RN p (r 0 / b 0))) m ≤ M * divA p n ρ P ((1 + u p) * P 0) m := by
+    (hb0 : b 0 ≠ 0) (i : ℕ) (hi : i < n) :
+    |b i * RN p (r 0 / b 0)| ≤ ρ ^ i * ((1 + u p) * P 0 * M) ∧
+      |(twoProd p (b i) (RN p (r 0 / b 0))).2| ≤ u p * ρ ^ i * ((1 + u p) * P 0 * M) ∧
+      |(smfST p r b (RN p (r 0 / b 0)) i).1| ≤ (1 + u p) * (divG p ρ P ((1 + u p) * P 0) i * M) ∧
+      |(smfST p r b (RN p (r 0 / b 0)) i).2| ≤ u p * (divG p ρ P ((1 + u p) * P 0) i * M) := by
   have hu := u_pos p
   have hus := us_le_u p
   set q := RN p (r 0 / b 0) with hqd
@@ -146,6 +198,20 @@ theorem smfOps_A (hp : 1 < p) (hn : 1 ≤ n) (hρ : 0 ≤ ρ) {M : ℝ} (r b P :
   have ht : ∀ i < n, |(smfST p r b q i).2| ≤ u p * (divG p ρ P qb i * M) := fun i hi => by
     have := (facts_a p hp (hr i hi) (F_neg p (F_RN p (b i * q)))).2.1
     exact (this.trans (min_le_right _ _)).trans (mul_le_mul hus (hG i hi) (abs_nonneg _) hu.le)
+  exact ⟨hbq i hi, hw i hi, hs i hi, ht i hi⟩
+
+/-- the inputs of SMF's levels are within `A_m M`, for part bounds `|r_i| ≤ P_iM`, `q = RN(r_0/b_0)` and
+`|b_i| ≤ ρ^i|b_0|` -/
+theorem smfOps_A (hp : 1 < p) (hn : 1 ≤ n) (hρ : 0 ≤ ρ) {M : ℝ} (r b P : ℕ → ℝ) (hr : ∀ i < n, F p (r i))
+    (hb : ∀ i < n, F p (b i)) (hP : ∀ i < n, |r i| ≤ P i * M) (hbH : ∀ i < n, |b i| ≤ ρ ^ i * |b 0|)
+    (hb0 : b 0 ≠ 0) (m : ℕ) :
+    opsA n (smfOps p n r b (RN p (r 0 / b 0))) m ≤ M * divA p n ρ P ((1 + u p) * P 0) m := by
+  have hterm := smf_terms p n ρ hp hρ r b P hr hb hP hbH hb0
+  set q := RN p (r 0 / b 0) with hqd
+  set qb := (1 + u p) * P 0 with hqb
+  have hw : ∀ i < n, |(twoProd p (b i) q).2| ≤ u p * ρ ^ i * (qb * M) := fun i hi => (hterm i hi).2.1
+  have hs : ∀ i < n, |(smfST p r b q i).1| ≤ (1 + u p) * (divG p ρ P qb i * M) := fun i hi => (hterm i hi).2.2.1
+  have ht : ∀ i < n, |(smfST p r b q i).2| ≤ u p * (divG p ρ P qb i * M) := fun i hi => (hterm i hi).2.2.2
   simp only [opsA, smfOps, List.map_append, List.sum_append, List.map_map, Function.comp_def, opA,
     list_sum_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, list_sum_map_range_gen,
     sum_add_distrib, sum_succ_eq, sum_ite_eq', mem_range, abs_neg]
@@ -167,6 +233,41 @@ theorem smfOps_A (hp : 1 < p) (hn : 1 ≤ n) (hρ : 0 ≤ ρ) {M : ℝ} (r b P :
   · simp only [show ¬m < n by omega, show n ≠ m by omega, show m ≠ n by omega,
       show ¬(1 ≤ m ∧ m ≤ n - 1) by omega, ite_false, add_zero, mul_zero, le_refl]
 
+/-- the inputs of the levels of SMF in `L + 1 ≤ n` levels are within `A_m M` -/
+theorem smfOpsT_A (hp : 1 < p) {L : ℕ} (hL : 1 ≤ L) (hLn : L < n) (hρ : 0 ≤ ρ) {M : ℝ} (r b P : ℕ → ℝ)
+    (hr : ∀ i < n, F p (r i)) (hb : ∀ i < n, F p (b i)) (hP : ∀ i < n, |r i| ≤ P i * M)
+    (hbH : ∀ i < n, |b i| ≤ ρ ^ i * |b 0|) (hb0 : b 0 ≠ 0) (m : ℕ) :
+    opsA L (smfOpsT p L r b (RN p (r 0 / b 0))) m ≤ M * divAT p ρ L P ((1 + u p) * P 0) m := by
+  have hterm := smf_terms p n ρ hp hρ r b P hr hb hP hbH hb0
+  set q := RN p (r 0 / b 0) with hqd
+  set qb := (1 + u p) * P 0 with hqb
+  have hbq : ∀ i < n, |b i * q| ≤ ρ ^ i * (qb * M) := fun i hi => (hterm i hi).1
+  have hw : ∀ i < n, |(twoProd p (b i) q).2| ≤ u p * ρ ^ i * (qb * M) := fun i hi => (hterm i hi).2.1
+  have hs : ∀ i < n, |(smfST p r b q i).1| ≤ (1 + u p) * (divG p ρ P qb i * M) := fun i hi => (hterm i hi).2.2.1
+  have ht : ∀ i < n, |(smfST p r b q i).2| ≤ u p * (divG p ρ P qb i * M) := fun i hi => (hterm i hi).2.2.2
+  simp only [opsA, smfOpsT, List.map_append, List.sum_append, List.map_map, Function.comp_def, opA,
+    list_sum_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, list_sum_map_range_gen,
+    sum_add_distrib, sum_succ_eq, sum_ite_eq', mem_range, abs_neg]
+  unfold divAT divA
+  rcases lt_trichotomy m L with hlt | rfl | hgt
+  · simp only [hlt, ite_true, show m ≠ L by omega, show L ≠ m by omega, ite_false, add_zero]
+    rcases Nat.eq_zero_or_pos m with rfl | hm0
+    · simp only [show ¬(1 ≤ 0 ∧ 0 ≤ L) by omega, ite_false, ite_true, add_zero]
+      linarith [hs 0 (by omega)]
+    · simp only [show 1 ≤ m ∧ m ≤ L by omega, and_self, ite_true, show m ≠ 0 by omega, ite_false]
+      have h1 := ht (m - 1) (by omega)
+      have h2 := hw (m - 1) (by omega)
+      have h3 := hs m (by omega)
+      nlinarith
+  · simp only [lt_irrefl, ite_true, ite_false, show 1 ≤ m ∧ m ≤ m by omega, and_self, zero_add]
+    have h1 := ht (m - 1) (by omega)
+    have h2 := hw (m - 1) (by omega)
+    have h3 := hP m hLn
+    have h4 := hbq m hLn
+    nlinarith
+  · simp only [show ¬m < L by omega, show L ≠ m by omega, show m ≠ L by omega,
+      show ¬(1 ≤ m ∧ m ≤ L) by omega, ite_false, add_zero, mul_zero, le_refl]
+
 omit [Prec_gt_0 p] in
 /-- `X_m` of Lemma 11 for SMF, with its `A_m`, `T_m = 2m` and `Q = 2n - 1`, in units of `|a_0|` -/
 noncomputable def divX (P : ℕ → ℝ) (m : ℕ) : ℝ :=
@@ -176,6 +277,17 @@ noncomputable def divX (P : ℕ → ℝ) (m : ℕ) : ℝ :=
 omit [Prec_gt_0 p] in
 /-- `R = QuX_n` -/
 noncomputable def divR (P : ℕ → ℝ) : ℝ := ((2 * n - 1 : ℕ) : ℝ) * u p * divX p n ρ P n
+
+omit [Prec_gt_0 p] in
+/-- `X_m` of Lemma 11 for SMF in `L + 1` levels, with `T_m = 2m` and `Q = 2L + 1`, and `X_m = 0` for `m > L` -/
+noncomputable def divXT (L : ℕ) (P : ℕ → ℝ) (m : ℕ) : ℝ :=
+  if m < L then levX (divAT p ρ L P ((1 + u p) * P 0)) divT (u p) m
+  else if m = L then levD (divAT p ρ L P ((1 + u p) * P 0)) divT (u p) L / (1 - ((2 * L + 1 : ℕ) : ℝ) * u p)
+  else 0
+
+omit [Prec_gt_0 p] in
+/-- `R = QuX_L` for SMF in `L + 1` levels -/
+noncomputable def divRT (L : ℕ) (P : ℕ → ℝ) : ℝ := ((2 * L + 1 : ℕ) : ℝ) * u p * divXT p ρ L P L
 
 omit [Prec_gt_0 p] in
 /-- SMF's assignments, those to the levels `0, …, n`, come first -/
@@ -284,6 +396,118 @@ theorem smf_levels (hp : 1 < p) (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) *
     exact (h hok).2.1 m
 
 omit [Prec_gt_0 p] in
+/-- `(2L + 1)u < 1` for `L < n` -/
+theorem divQT {L : ℕ} (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hLn : L < n) : ((2 * L + 1 : ℕ) : ℝ) * u p < 1 := by
+  have hu := u_pos p
+  have : ((2 * L + 1 : ℕ) : ℝ) ≤ ((2 * n - 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 2 * L + 1 ≤ 2 * n - 1)
+  nlinarith
+
+omit [Prec_gt_0 p] in
+/-- the assignments of SMF in `L + 1` levels, those to the levels `0, …, L`, come first -/
+theorem smfOpsT_assigns (L : ℕ) (r b : ℕ → ℝ) (q : ℝ) : smfOpsT p L r b q =
+    ((List.range (L + 1)).map fun i => LOp.assign i (if i < L then (smfST p r b q i).1 else r L)) ++
+      (LOp.round (-(b L * q)) :: (List.range L).flatMap fun l =>
+        [LOp.dep (l + 1) (smfST p r b q l).2, LOp.dep (l + 1) (-(twoProd p (b l) q).2)]) := by
+  rw [smfOpsT, List.range_succ, List.map_append]
+  simp only [List.map_cons, List.map_nil, lt_irrefl, ite_false, List.append_assoc, List.cons_append,
+    List.nil_append]
+  congr 1
+  refine List.map_congr_left fun i hi => ?_
+  simp only [List.mem_range] at hi
+  simp [hi]
+
+omit [Prec_gt_0 p] in
+/-- SMF in `L + 1` levels puts in `∑_{i ≤ L} (r_i - b_iq)` -/
+theorem smfOpsT_Y (hp : 1 < p) {L : ℕ} (hLn : L < n) (r b : ℕ → ℝ) (q : ℝ) (hr : ∀ i < n, F p (r i))
+    (hb : ∀ i < n, F p (b i)) (hq : F p q) [Prec_gt_0 p] :
+    opsY (smfOpsT p L r b q) = ∑ i ∈ range (L + 1), (r i - b i * q) := by
+  simp only [opsY, smfOpsT, List.map_append, List.sum_append, List.map_map, Function.comp_def, opY,
+    list_sum_flatMap, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero, list_sum_map_range_gen]
+  have h : ∀ i < L, (smfST p r b q i).1 + (smfST p r b q i).2 + -(twoProd p (b i) q).2 = r i - b i * q :=
+    fun i hi => by
+      have hpF : F p (-(twoProd p (b i) q).1) := F_neg p (F_RN p _)
+      have h1 := (facts_a p hp (hr i (by omega)) hpF).1
+      have h2 := (facts_c p (hb i (by omega)) hq).1
+      simp only [smfST] at h1 ⊢
+      linarith
+  rw [sum_range_succ, ← sum_congr rfl fun i hi => h i (mem_range.mp hi)]
+  simp only [sum_add_distrib]
+  ring
+
+/-- Lemma 11 for SMF in `L + 1 ≤ n` levels: its levels stay within `X_m M`, and they sum to within `RM` of
+`∑_{i ≤ L} (r_i - qb_i)` -/
+theorem smfT_levels (hp : 1 < p) {L : ℕ} (hL : 1 ≤ L) (hLn : L < n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1)
+    (hρ : 0 ≤ ρ) {M : ℝ} (r b P : ℕ → ℝ) (hr : ∀ i < n, F p (r i)) (hb : ∀ i < n, F p (b i))
+    (hP : ∀ i < n, |r i| ≤ P i * M) (hbH : ∀ i < n, |b i| ≤ ρ ^ i * |b 0|) (hb0 : b 0 ≠ 0) :
+    (∀ m ≤ L, |smfLevelsT p L r b (RN p (r 0 / b 0)) m| ≤ M * divXT p ρ L P m) ∧
+      |(∑ i ∈ range (L + 1), (r i - b i * RN p (r 0 / b 0))) -
+          ∑ m ∈ range (L + 1), smfLevelsT p L r b (RN p (r 0 / b 0)) m| ≤ M * divRT p ρ L P ∧
+      ∀ m, F p (smfLevelsT p L r b (RN p (r 0 / b 0)) m) := by
+  have hu := u_pos p
+  have hA : ∀ m, opsA L (smfOpsT p L r b (RN p (r 0 / b 0))) m ≤ M * divAT p ρ L P ((1 + u p) * P 0) m :=
+    smfOpsT_A p n ρ hp hL hLn hρ r b P hr hb hP hbH hb0
+  set q := RN p (r 0 / b 0) with hqd
+  obtain ⟨cT, cQ⟩ := smfOpsT_counts p L r b q
+  set ops := smfOpsT p L r b q with hops
+  have hwf : ∀ o ∈ ops, o.wf p L := by
+    intro o ho
+    simp only [hops, smfOpsT, List.mem_append, List.mem_map, List.mem_range, List.mem_flatMap, List.mem_cons,
+      List.mem_nil_iff, or_false] at ho
+    rcases ho with ((⟨i, hi, rfl⟩ | rfl | rfl) | ⟨l, hl, rfl | rfl⟩)
+    · exact ⟨by omega, F_RN p _⟩
+    · exact ⟨le_rfl, hr L hLn⟩
+    · trivial
+    · exact ⟨by omega, F_RN p _⟩
+    · exact ⟨by omega, F_neg p (F_RN p _)⟩
+  have hok : (runOps p L ops LState.init).2.ok := by
+    rw [hops, smfOpsT_assigns p L r b q, (runOps_append p L _ _ _).2, runOps_ok_noassign]
+    · exact ((runOps_assigns p L _ (L + 1) LState.init fun _ _ => rfl).1).mpr trivial
+    · intro o ho m y
+      simp only [List.mem_cons, List.mem_flatMap, List.mem_range, List.mem_nil_iff, or_false] at ho
+      rcases ho with rfl | ⟨l, -, rfl | rfl⟩ <;> simp
+  have hQL := divQT p n hQ hLn
+  have hTu : ∀ m < L, (opsT ops m : ℝ) * u p < 1 := by
+    intro m hm
+    rw [cT m hm, divT]
+    have : ((2 * m : ℕ) : ℝ) ≤ ((2 * L + 1 : ℕ) : ℝ) := by exact_mod_cast (by omega : 2 * m ≤ 2 * L + 1)
+    nlinarith
+  have hQu : (opsQ ops : ℝ) * u p < 1 := by rw [cQ]; exact hQL
+  obtain ⟨la, -, lc, ld⟩ := levels p L hp ops hwf hTu hQu hok
+  have hD : ∀ m ≤ L, levD (opsA L ops) (opsT ops) (u p) m ≤
+      M * levD (divAT p ρ L P ((1 + u p) * P 0)) divT (u p) m := by
+    intro m hm
+    rw [levD_congr L (fun k hk => cT k hk) m hm, ← levD_smul]
+    exact levD_mono hu.le hA L (fun k hk => by have := hTu k hk; rwa [cT k hk] at this) m hm
+  have h1Q : 0 < 1 - ((2 * L + 1 : ℕ) : ℝ) * u p := by linarith
+  have hXn : levD (opsA L ops) (opsT ops) (u p) L / (1 - (opsQ ops : ℝ) * u p) ≤ M * divXT p ρ L P L := by
+    simp only [divXT, lt_irrefl, ite_false, ite_true, cQ, mul_div_assoc']
+    exact div_le_div_of_nonneg_right (hD L le_rfl) h1Q.le
+  have hne : ops ≠ [] := by simp [hops, smfOpsT]
+  have hlast := runOps_last_mem p L _ hne LState.init
+  obtain ⟨hl1, hl2⟩ := la _ (List.mem_cons_of_mem _ hlast)
+  refine ⟨fun m hm => ?_, ?_, fun m => ?_⟩
+  · rcases Nat.lt_or_ge m L with hlt | hge
+    · have h1 : 0 < 1 - (divT m : ℝ) * u p := by have := hTu m hlt; rw [cT m hlt] at this; linarith
+      refine (hl1 m hlt).trans ?_
+      simp only [divXT, hlt, ite_true, levX, cT m hlt, mul_div_assoc']
+      exact div_le_div_of_nonneg_right (hD m hlt.le) h1.le
+    · obtain rfl : m = L := by omega
+      exact hl2.trans hXn
+  · show |_ - ∑ m ∈ range (L + 1), (runOps p L ops LState.init).2.s m| ≤ _
+    rw [lc, smfOpsT_Y p n hp hLn r b q hr hb (F_RN p _), sub_sub_cancel]
+    have hr := runOps_rS p L ops LState.init (by simp [LState.init])
+    refine hr.trans (ld.trans ?_)
+    unfold divRT
+    rw [cQ, mul_assoc]
+    rw [cQ] at hXn
+    calc ((2 * L + 1 : ℕ) : ℝ) * (u p * (levD (opsA L ops) (opsT ops) (u p) L /
+          (1 - ((2 * L + 1 : ℕ) : ℝ) * u p))) ≤ ((2 * L + 1 : ℕ) : ℝ) * (u p * (M * divXT p ρ L P L)) :=
+          mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hXn hu.le) (Nat.cast_nonneg _)
+      _ = M * (((2 * L + 1 : ℕ) : ℝ) * u p * divXT p ρ L P L) := by ring
+  · obtain ⟨-, -, -, h⟩ := runOps_spec p L hp ops LState.init hwf (init_inv p L)
+    exact (h hok).2.1 m
+
+omit [Prec_gt_0 p] in
 /-- `V_0 = (1 + u)^n σ_0` and the `V_j` of Theorem 9 (d) for `j ≥ 1` -/
 noncomputable def vB (X : ℕ → ℝ) (j : ℕ) : ℝ := if j = 0 then (1 + u p) ^ n * sigmaX n X 0 else Vb p n X j
 
@@ -368,11 +592,188 @@ theorem smf_step (hp : 1 < p) (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u
     rw [h2] at h
     exact h
 
+/-- VecSum of terms that are zero after `c_m` is VecSum of `c_0, …, c_m`, then zeros -/
+theorem vecSum_pad : ∀ (m d : ℕ) (c : ℕ → ℝ), (∀ i ≤ m, F p (c i)) → (∀ i, m < i → i ≤ m + d → c i = 0) →
+    ∀ j, vecSum p (m + d) c j = if j ≤ m then vecSum p m c j else 0
+  | 0, d, c, hF, hz, j => by
+    rw [Nat.zero_add]
+    rcases d with _ | d
+    · rcases j with _ | j
+      · simp
+      · simp [vecSum]
+    · have h0 := vecSum_zeros p d (fun i => c (i + 1)) (fun i hi => hz (i + 1) (by omega) (by omega))
+      rcases j with _ | _ | j
+      · rw [vecSum_succ_zero, h0, twoSum_zero p (hF 0 le_rfl)]
+        simp [vecSum]
+      · rw [vecSum_succ_one, h0, twoSum_zero p (hF 0 le_rfl)]
+        simp
+      · rw [vecSum_succ_add_two, h0]
+        simp
+  | m + 1, d, c, hF, hz, j => by
+    have ih := vecSum_pad m d (fun i => c (i + 1)) (fun i hi => hF (i + 1) (by omega))
+      (fun i hi1 hi2 => hz (i + 1) (by omega) (by omega))
+    rw [show m + 1 + d = m + d + 1 by omega]
+    rcases j with _ | _ | j
+    · rw [vecSum_succ_zero, vecSum_succ_zero, ih 0, ite_eq_left (Nat.zero_le _), ite_eq_left (Nat.zero_le _)]
+    · rw [vecSum_succ_one, vecSum_succ_one, ih 0, ite_eq_left (Nat.zero_le _), ite_eq_left (show 1 ≤ m + 1 by omega)]
+    · rw [vecSum_succ_add_two, vecSum_succ_add_two, ih (j + 1)]
+      by_cases hj : j + 1 ≤ m
+      · rw [ite_eq_left hj, ite_eq_left (show j + 1 + 1 ≤ m + 1 by omega)]
+      · rw [ite_eq_right hj, ite_eq_right (show ¬(j + 1 + 1 ≤ m + 1) by omega)]
+
+/-- the second pass of `Ren_n` passes over trailing zero terms -/
+theorem renPass_append_zeros (k : ℕ) : ∀ (vs : List ℝ) (b : ℕ) (acc : ℝ), F p acc → (∀ v ∈ vs, F p v) →
+    renPass p b acc (vs ++ List.replicate k 0) = renPass p b acc vs
+  | [], b, acc, ha, _ => by rw [List.nil_append, renPass_zeros p k b acc ha]; rfl
+  | v :: vs, b, acc, _, hv => by
+    have hv' : ∀ w ∈ vs, F p w := fun w hw => hv w (List.mem_cons_of_mem _ hw)
+    simp only [List.cons_append, renPass]
+    split_ifs
+    · rw [renPass_append_zeros k vs _ _ (F_twoSum_snd p _ _) hv']
+    · rw [renPass_append_zeros k vs _ _ (F_twoSum_fst p _ _) hv']
+
+/-- `Ren_n` of `c_0, …, c_L` with `L ≤ n` is `Ren_n` of the `n + 1` terms padded with zeros -/
+theorem ren_pad {L : ℕ} (hLn : L ≤ n) (c : ℕ → ℝ) (hc : ∀ i ≤ L, F p (c i)) :
+    ren p n L c = ren p n n (fun i => if i ≤ L then c i else 0) := by
+  set c' : ℕ → ℝ := fun i => if i ≤ L then c i else 0 with hc'
+  have hcong : vecSum p L c' = vecSum p L c := vecSum_congr p L c' c fun i hi => by simp [hc', hi]
+  have hF' : ∀ i ≤ L, F p (c' i) := fun i hi => by simp only [hc', hi, ite_true]; exact hc i hi
+  have hv := vecSum_F p L c hc
+  obtain ⟨d, rfl⟩ : ∃ d, n = L + d := ⟨n - L, by omega⟩
+  have hpad := vecSum_pad p L d c' hF' fun i hi _ => by simp [hc', show ¬i ≤ L by omega]
+  have hl : (List.range (L + d)).map (fun j => vecSum p (L + d) c' (j + 1)) =
+      (List.range L).map (fun j => vecSum p L c (j + 1)) ++ List.replicate d 0 := by
+    rw [List.range_add, List.map_append, List.map_map]
+    congr 1
+    · refine List.map_congr_left fun j hj => ?_
+      rw [List.mem_range] at hj
+      rw [hpad, ite_eq_left (show j + 1 ≤ L by omega), hcong]
+    · refine List.eq_replicate_iff.mpr ⟨by simp, fun v hv => ?_⟩
+      obtain ⟨j, -, rfl⟩ := List.mem_map.mp hv
+      simp only [Function.comp_apply]
+      rw [hpad, ite_eq_right (show ¬(L + j + 1 ≤ L) by omega)]
+  unfold ren
+  rw [hpad 0, ite_eq_left (Nat.zero_le _), hcong, hl,
+    renPass_append_zeros p d _ _ _ (hv 0) (by simp; exact fun j _ => hv _)]
+
+/-- `Ren_n` of `c_0, …, c_L` has at most `L + 1` parts -/
+theorem ren_length_le (L : ℕ) (c : ℕ → ℝ) (hc : ∀ i ≤ L, F p (c i)) : (ren p n L c).length ≤ L + 1 := by
+  have hv := vecSum_F p L c hc
+  have h := renPass_len p 0 ((List.range L).map fun j => vecSum p L c (j + 1)) (n - 1) (vecSum p L c 0) (hv 0)
+    (by simp; exact fun j _ => hv _)
+  simpa [ren] using h
+
 omit [Prec_gt_0 p] in
-/-- DIV's remainders: `r^{(0)} = a` and `r^{(k+1)} = SMF(r^{(k)}, b, RN(r^{(k)}_0/b_0))` -/
+/-- the terms that SMF in `L + 1` levels drops are within `Δ = ∑_{L < i < n} (P_i + ρ^iq̄)` -/
+noncomputable def divDelta (L : ℕ) (P : ℕ → ℝ) : ℝ :=
+  ∑ i ∈ Ico (L + 1) n, P i + (1 + u p) * P 0 * ∑ i ∈ Ico (L + 1) n, ρ ^ i
+
+omit [Prec_gt_0 p] in
+/-- the error of SMF in `L + 1` levels, `ε = R + Δ` -/
+noncomputable def divEpsT (L : ℕ) (P : ℕ → ℝ) : ℝ := divRT p ρ L P + divDelta p n ρ L P
+
+omit [Prec_gt_0 p] in
+/-- the part bounds of the result of SMF in `L + 1` levels: Lemma 12's for its levels padded with zeros, for parts up to
+`L`, and zero after -/
+noncomputable def divPT (L : ℕ) (P : ℕ → ℝ) (i : ℕ) : ℝ :=
+  if i ≤ L then gParts p n (divXT p ρ L P) (sigmaX n (divXT p ρ L P) 0) 0 i else 0
+
+/-- one update of DIV in `L + 1 ≤ n` levels: `r' = SMF(r, b, q)` with `q = RN(r_0/b_0)` is within `εM` of `r - qb`,
+and its parts are within `P'M` -/
+theorem smfT_step (hp : 1 < p) {L : ℕ} (hL : 1 ≤ L) (hLn : L < n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1)
+    (hρ : 0 ≤ ρ) {M : ℝ} (hM : 0 ≤ M) (r b P : ℕ → ℝ) (hr : ∀ i < n, F p (r i)) (hb : ∀ i < n, F p (b i))
+    (hP : ∀ i < n, |r i| ≤ P i * M) (hbH : ∀ i < n, |b i| ≤ ρ ^ i * |b 0|) (hb0 : b 0 ≠ 0) :
+    |(∑ i ∈ range n, (r i - b i * RN p (r 0 / b 0))) - (smfOpT p n L r b (RN p (r 0 / b 0))).sum| ≤
+        M * divEpsT p n ρ L P ∧
+      (∀ i, |(smfOpT p n L r b (RN p (r 0 / b 0))).getD i 0| ≤ M * divPT p n ρ L P i) ∧
+      (∀ i, F p ((smfOpT p n L r b (RN p (r 0 / b 0))).getD i 0)) ∧
+      (smfOpT p n L r b (RN p (r 0 / b 0))).length ≤ n := by
+  have hterm := smf_terms p n ρ hp hρ r b P hr hb hP hbH hb0
+  obtain ⟨hX, hE, hF⟩ := smfT_levels p n ρ hp hL hLn hQ hρ r b P hr hb hP hbH hb0
+  set q := RN p (r 0 / b 0) with hqd
+  set c := smfLevelsT p L r b q with hc
+  set c' : ℕ → ℝ := fun i => if i ≤ L then c i else 0 with hc'
+  have hpad : smfOpT p n L r b q = ren p n n c' := ren_pad p n hLn.le c fun i _ => hF i
+  have hlen : (smfOpT p n L r b q).length ≤ L + 1 := ren_length_le p n L c fun i _ => hF i
+  have hcF : ∀ i ≤ n, F p (c' i) := fun i _ => by
+    simp only [hc']
+    split_ifs
+    · exact hF i
+    · exact F_zero p
+  have hcX : ∀ m ≤ n, |c' m| ≤ M * divXT p ρ L P m := fun m _ => by
+    simp only [hc']
+    split_ifs with hm
+    · exact hX m hm
+    · simp [divXT, show ¬m < L by omega, show m ≠ L by omega]
+  obtain ⟨l1, l2, -⟩ := ren_spec p n (by omega) c' hcF
+  have hZ : |∑ m ∈ range (n + 1), c' m| ≤ M * sigmaX n (divXT p ρ L P) 0 := by
+    rw [sigmaX, mul_sum, ← range_eq_Ico]
+    refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun m hm => hcX m ?_)
+    simp at hm
+    omega
+  obtain ⟨-, r2, r3⟩ := ren_of_levels p hp n (by omega) c' hcF (fun m => M * divXT p ρ L P m) hcX
+    (∑ m ∈ range (n + 1), c' m) _ 0 hZ (by simp)
+  refine ⟨?_, fun i => ?_, by rw [hpad]; exact l2, by rw [hpad]; exact l1⟩
+  · have hex : (smfOpT p n L r b q).sum = ∑ m ∈ range (L + 1), c m :=
+      ren_exact p hp n L (by omega) c fun i _ => hF i
+    have hdrop : |∑ i ∈ Ico (L + 1) n, (r i - b i * q)| ≤ M * divDelta p n ρ L P := by
+      have h : ∀ i ∈ Ico (L + 1) n, |r i - b i * q| ≤ M * P i + (1 + u p) * P 0 * (M * ρ ^ i) := fun i hi => by
+        have hi' := (mem_Ico.mp hi).2
+        have h1 := hP i hi'
+        have h2 := (hterm i hi').1
+        refine (abs_sub_le_add _ _).trans ?_
+        nlinarith
+      refine (abs_sum_le_sum_abs _ _).trans ((sum_le_sum h).trans (le_of_eq ?_))
+      rw [divDelta, sum_add_distrib, ← mul_sum, ← mul_sum, ← mul_sum]
+      ring
+    rw [hex, ← sum_range_add_sum_Ico _ (show L + 1 ≤ n by omega), add_sub_right_comm, divEpsT, mul_add]
+    exact (abs_add_le _ _).trans (add_le_add hE hdrop)
+  · rw [hpad]
+    by_cases hi : i ≤ L
+    · have h := gParts_le p n _ _ _ _ l1 r2 r3 i
+      have h2 := gParts_smul p n (divXT p ρ L P) (sigmaX n (divXT p ρ L P) 0) 0 hM i
+      rw [mul_zero] at h2
+      rw [h2] at h
+      rw [divPT, ite_eq_left hi]
+      exact h
+    · rw [← hpad, getD_of_le (smfOpT p n L r b q) (show (smfOpT p n L r b q).length ≤ i by omega), abs_zero,
+        divPT, ite_eq_right hi, mul_zero]
+
+omit [Prec_gt_0 p] in
+/-- the update before term `k + 1`: SMF in `n + 2 - k` levels, `L = n + 1 - k`, for `2 ≤ k < n`, and in all `n + 1`
+levels otherwise -/
+noncomputable def divStep (k : ℕ) (r b : ℕ → ℝ) (q : ℝ) : List ℝ :=
+  if 2 ≤ k ∧ k < n then smfOpT p n (n + 1 - k) r b q else smfOp p n r b q
+
+omit [Prec_gt_0 p] in
+/-- the error bound `ε_{k+1}` of the update before term `k + 1`, from the part bounds `P` of `r^{(k)}` -/
+noncomputable def divEpsK (k : ℕ) (P : ℕ → ℝ) : ℝ :=
+  if 2 ≤ k ∧ k < n then divEpsT p n ρ (n + 1 - k) P else divEps p n ρ P
+
+omit [Prec_gt_0 p] in
+/-- the part bounds of `r^{(k+1)}`, from the part bounds `P` of `r^{(k)}` -/
+noncomputable def divPK (k : ℕ) (P : ℕ → ℝ) : ℕ → ℝ :=
+  if 2 ≤ k ∧ k < n then divPT p n ρ (n + 1 - k) P else divP' p n ρ P
+
+/-- the update before term `k + 1` is within `ε_{k+1}M` of `r - qb`, and its parts are within `P^{(k+1)}M` -/
+theorem div_step (hp : 1 < p) (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) {M : ℝ}
+    (hM : 0 ≤ M) (k : ℕ) (r b P : ℕ → ℝ) (hr : ∀ i < n, F p (r i)) (hb : ∀ i < n, F p (b i))
+    (hP : ∀ i < n, |r i| ≤ P i * M) (hbH : ∀ i < n, |b i| ≤ ρ ^ i * |b 0|) (hb0 : b 0 ≠ 0) :
+    |(∑ i ∈ range n, (r i - b i * RN p (r 0 / b 0))) - (divStep p n k r b (RN p (r 0 / b 0))).sum| ≤
+        M * divEpsK p n ρ k P ∧
+      (∀ i, |(divStep p n k r b (RN p (r 0 / b 0))).getD i 0| ≤ M * divPK p n ρ k P i) ∧
+      (∀ i, F p ((divStep p n k r b (RN p (r 0 / b 0))).getD i 0)) ∧
+      (divStep p n k r b (RN p (r 0 / b 0))).length ≤ n := by
+  unfold divStep divEpsK divPK
+  split_ifs with hk
+  · exact smfT_step p n ρ hp (by omega) (by omega) hQ hρ hM r b P hr hb hP hbH hb0
+  · exact smf_step p n ρ hp hn hQ hρ hM r b P hr hb hP hbH hb0
+
+omit [Prec_gt_0 p] in
+/-- DIV's remainders: `r^{(0)} = a` and `r^{(k+1)} = SMF_M(r^{(k)}, b, RN(r^{(k)}_0/b_0))` -/
 noncomputable def divRem (a b : ℕ → ℝ) : ℕ → ℕ → ℝ
   | 0 => a
-  | k + 1 => fun i => (smfOp p n (divRem a b k) b (RN p (divRem a b k 0 / b 0))).getD i 0
+  | k + 1 => fun i => (divStep p n k (divRem a b k) b (RN p (divRem a b k 0 / b 0))).getD i 0
 
 omit [Prec_gt_0 p] in
 /-- DIV's quotient terms `q_k = RN(r^{(k)}_0/b_0)` -/
@@ -383,10 +784,10 @@ omit [Prec_gt_0 p] in
 noncomputable def divOp (a b : ℕ → ℝ) : List ℝ := ren p n n (divQ p n a b)
 
 omit [Prec_gt_0 p] in
-/-- the remainders' part bounds in units of `|a_0|`: `P^{(0)}_i = ρ^i` and `P^{(k+1)} = P'(P^{(k)})` -/
+/-- the remainders' part bounds in units of `|a_0|`: `P^{(0)}_i = ρ^i` and `P^{(k+1)}` from `P^{(k)}` -/
 noncomputable def divPk : ℕ → ℕ → ℝ
   | 0 => fun i => ρ ^ i
-  | k + 1 => divP' p n ρ (divPk k)
+  | k + 1 => divPK p n ρ k (divPk k)
 
 omit [Prec_gt_0 p] in
 /-- `q̄_k = (1 + u)P^{(k)}_0`, the bound on `|q_kb_0|` in units of `|a_0|`: `|q_kb_0| ≤ q̄_k|a_0|` -/
@@ -396,7 +797,7 @@ omit [Prec_gt_0 p] in
 /-- `Θ = Θ_0 + ∑_{k=1}^n ε_k` with `Θ_0 = ∑_{i ≥ 1} P^{(n)}_i + uP^{(n)}_0 + q̄_nρ/(1 - ρ)` -/
 noncomputable def divTheta : ℝ :=
   ∑ i ∈ range (n - 1), divPk p n ρ n (i + 1) + u p * divPk p n ρ n 0 + divQb p n ρ n * (ρ / (1 - ρ)) +
-    ∑ k ∈ range n, divEps p n ρ (divPk p n ρ k)
+    ∑ k ∈ range n, divEpsK p n ρ k (divPk p n ρ k)
 
 omit [Prec_gt_0 p] in
 /-- `Ξ = ∑_{j=1}^n (u^n + u^{n+1-j})V^q_j`, the `V^q_j` from `X_m = q̄_m` -/
@@ -408,24 +809,46 @@ noncomputable def kdiv : ℝ :=
   ((1 + u p ^ n) * divTheta p n ρ * ((1 - ρ) / (1 - 2 * ρ)) + divXi p n ρ) / ((1 - 2 * ρ) * u p ^ (n + 1))
 
 omit [Prec_gt_0 p] in
+theorem divG_nonneg (hρ : 0 ≤ ρ) {P : ℕ → ℝ} (hP : ∀ i, 0 ≤ P i) (i : ℕ) :
+    0 ≤ divG p ρ P ((1 + u p) * P 0) i := by
+  have hu := u_pos p
+  have hqb : 0 ≤ (1 + u p) * P 0 := mul_nonneg (by linarith) (hP 0)
+  unfold divG
+  split_ifs
+  · exact mul_nonneg hu.le (add_nonneg (hP 0) hqb)
+  · exact add_nonneg (hP i) (mul_nonneg (mul_nonneg (by linarith) (pow_nonneg hρ i)) hqb)
+
+omit [Prec_gt_0 p] in
+theorem divA_nonneg (hρ : 0 ≤ ρ) {P : ℕ → ℝ} (hP : ∀ i, 0 ≤ P i) (k : ℕ) :
+    0 ≤ divA p n ρ P ((1 + u p) * P 0) k := by
+  have hu := u_pos p
+  have hqb : 0 ≤ (1 + u p) * P 0 := mul_nonneg (by linarith) (hP 0)
+  have hG := divG_nonneg p ρ hρ hP
+  unfold divA
+  split_ifs
+  · exact add_nonneg (mul_nonneg (by linarith) (hG k)) le_rfl
+  · exact add_nonneg (mul_nonneg (by linarith) (hG k))
+      (add_nonneg (mul_nonneg hu.le (hG _)) (mul_nonneg (mul_nonneg hu.le (pow_nonneg hρ _)) hqb))
+  · exact add_nonneg (mul_nonneg hu.le (hG _)) (mul_nonneg (mul_nonneg hu.le (pow_nonneg hρ _)) hqb)
+  · exact le_rfl
+
+omit [Prec_gt_0 p] in
+theorem divAT_nonneg (hρ : 0 ≤ ρ) {P : ℕ → ℝ} (hP : ∀ i, 0 ≤ P i) (L k : ℕ) :
+    0 ≤ divAT p ρ L P ((1 + u p) * P 0) k := by
+  have hu := u_pos p
+  have hqb : 0 ≤ (1 + u p) * P 0 := mul_nonneg (by linarith) (hP 0)
+  unfold divAT
+  split_ifs
+  · exact add_nonneg (add_nonneg (add_nonneg (hP L) (mul_nonneg (pow_nonneg hρ L) hqb))
+      (mul_nonneg hu.le (divG_nonneg p ρ hρ hP (L - 1)))) (mul_nonneg (mul_nonneg hu.le (pow_nonneg hρ _)) hqb)
+  · exact divA_nonneg p L ρ hρ hP k
+
+omit [Prec_gt_0 p] in
 /-- the bounds are nonnegative -/
 theorem divX_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) {P : ℕ → ℝ}
     (hP : ∀ i, 0 ≤ P i) (m : ℕ) : 0 ≤ divX p n ρ P m := by
   have hu := u_pos p
-  have hA : ∀ k, 0 ≤ divA p n ρ P ((1 + u p) * P 0) k := fun k => by
-    have hqb : 0 ≤ (1 + u p) * P 0 := mul_nonneg (by linarith) (hP 0)
-    have hG : ∀ i, 0 ≤ divG p ρ P ((1 + u p) * P 0) i := fun i => by
-      unfold divG
-      split_ifs
-      · exact mul_nonneg hu.le (add_nonneg (hP 0) hqb)
-      · exact add_nonneg (hP i) (mul_nonneg (mul_nonneg (by linarith) (pow_nonneg hρ i)) hqb)
-    unfold divA
-    split_ifs
-    · exact add_nonneg (mul_nonneg (by linarith) (hG k)) le_rfl
-    · exact add_nonneg (mul_nonneg (by linarith) (hG k))
-        (add_nonneg (mul_nonneg hu.le (hG _)) (mul_nonneg (mul_nonneg hu.le (pow_nonneg hρ _)) hqb))
-    · exact add_nonneg (mul_nonneg hu.le (hG _)) (mul_nonneg (mul_nonneg hu.le (pow_nonneg hρ _)) hqb)
-    · exact le_rfl
+  have hA := divA_nonneg p n ρ hρ hP
   have hT : ∀ k < n, (divT k : ℝ) * u p < 1 := fun k hk => by
     have : ((divT k : ℕ) : ℝ) ≤ ((2 * n - 1 : ℕ) : ℝ) := by exact_mod_cast (by unfold divT; omega)
     nlinarith
@@ -435,11 +858,42 @@ theorem divX_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (h
   · exact div_nonneg (levD_nonneg hA hu.le n hT) (by linarith)
 
 omit [Prec_gt_0 p] in
+theorem divXT_nonneg {L : ℕ} (hQ : ((2 * L + 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) {P : ℕ → ℝ}
+    (hP : ∀ i, 0 ≤ P i) (m : ℕ) : 0 ≤ divXT p ρ L P m := by
+  have hu := u_pos p
+  have hA := divAT_nonneg p ρ hρ hP L
+  have hT : ∀ k < L, (divT k : ℝ) * u p < 1 := fun k hk => by
+    have : ((divT k : ℕ) : ℝ) ≤ ((2 * L + 1 : ℕ) : ℝ) := by exact_mod_cast (by unfold divT; omega)
+    nlinarith
+  unfold divXT
+  split_ifs with hm
+  · exact div_nonneg (levD_nonneg hA hu.le m fun k hk => hT k (by omega)) (by linarith [hT m hm])
+  · exact div_nonneg (levD_nonneg hA hu.le L hT) (by linarith)
+  · exact le_rfl
+
+omit [Prec_gt_0 p] in
+theorem divPT_nonneg {L : ℕ} (hQ : ((2 * L + 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) {P : ℕ → ℝ}
+    (hP : ∀ i, 0 ≤ P i) (i : ℕ) : 0 ≤ divPT p n ρ L P i := by
+  have hX := divXT_nonneg p ρ hQ hρ hP
+  unfold divPT
+  split_ifs
+  · exact gParts_nonneg p n hX (sum_nonneg fun m _ => hX m) le_rfl i
+  · exact le_rfl
+
+omit [Prec_gt_0 p] in
+theorem divPK_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) (k : ℕ) {P : ℕ → ℝ}
+    (hP : ∀ i, 0 ≤ P i) (i : ℕ) : 0 ≤ divPK p n ρ k P i := by
+  unfold divPK
+  split_ifs with hk
+  · exact divPT_nonneg p n ρ (divQT p n hQ (by omega)) hρ hP i
+  · exact gParts_nonneg p n (divX_nonneg p n ρ hn hQ hρ hP) (sum_nonneg fun m _ => divX_nonneg p n ρ hn hQ hρ hP m)
+      le_rfl i
+
+omit [Prec_gt_0 p] in
 theorem divPk_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) :
     ∀ k i, 0 ≤ divPk p n ρ k i
   | 0, i => pow_nonneg hρ i
-  | k + 1, i => gParts_nonneg p n (divX_nonneg p n ρ hn hQ hρ (divPk_nonneg hn hQ hρ k)) (sum_nonneg fun m _ =>
-      divX_nonneg p n ρ hn hQ hρ (divPk_nonneg hn hQ hρ k) m) le_rfl i
+  | k + 1, i => divPK_nonneg p n ρ hn hQ hρ k (divPk_nonneg hn hQ hρ k) i
 
 omit [Prec_gt_0 p] in
 theorem divEps_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) {P : ℕ → ℝ}
@@ -454,6 +908,23 @@ theorem divEps_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) 
   refine add_nonneg (mul_nonneg (mul_nonneg (Nat.cast_nonneg _) hu.le) (hX n)) ?_
   refine le_inf' _ _ fun k _ => add_nonneg (mul_nonneg (pow_nonneg (us_nonneg p) _) (hv k))
     (sum_nonneg fun j _ => mul_nonneg (pow_nonneg (us_nonneg p) _) (hv j))
+
+omit [Prec_gt_0 p] in
+theorem divEpsT_nonneg {L : ℕ} (hQ : ((2 * L + 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) {P : ℕ → ℝ}
+    (hP : ∀ i, 0 ≤ P i) : 0 ≤ divEpsT p n ρ L P := by
+  have hu := u_pos p
+  have hX := divXT_nonneg p ρ hQ hρ hP
+  refine add_nonneg (mul_nonneg (mul_nonneg (Nat.cast_nonneg _) hu.le) (hX L)) ?_
+  exact add_nonneg (sum_nonneg fun i _ => hP i)
+    (mul_nonneg (mul_nonneg (by linarith) (hP 0)) (sum_nonneg fun i _ => pow_nonneg hρ i))
+
+omit [Prec_gt_0 p] in
+theorem divEpsK_nonneg (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p < 1) (hρ : 0 ≤ ρ) (k : ℕ) {P : ℕ → ℝ}
+    (hP : ∀ i, 0 ≤ P i) : 0 ≤ divEpsK p n ρ k P := by
+  unfold divEpsK
+  split_ifs with hk
+  · exact divEpsT_nonneg p n ρ (divQT p n hQ (by omega)) hρ hP
+  · exact divEps_nonneg p n ρ hn hQ hρ hP
 
 omit [Prec_gt_0 p] in
 /-- `ρ + ρ² + … + ρ^{n-1} ≤ ρ/(1 - ρ)` -/
@@ -505,18 +976,18 @@ theorem thm19 (hp : 1 < p) (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p 
     induction k with
     | zero => exact ⟨ha, fun i hi => Htheta_le p n haH i hi⟩
     | succ k ih =>
-      obtain ⟨-, h2, h3, -⟩ := smf_step p n ρ hp hn hQ hρ0 hM _ b _ ih.1 hb ih.2 hbH' hb0
+      obtain ⟨-, h2, h3, -⟩ := div_step p n ρ hp hn hQ hρ0 hM k _ b _ ih.1 hb ih.2 hbH' hb0
       exact ⟨fun i _ => h3 i, fun i _ => by rw [mul_comm]; exact h2 i⟩
   -- each update errs by at most `ε_kM`
   set R : ℕ → ℝ := fun k => ∑ i ∈ range n, divRem p n a b k i with hR
   set e : ℕ → ℝ := fun k => (R k - divQ p n a b k * B) - R (k + 1) with he
-  have hek : ∀ k, |e k| ≤ M * divEps p n ρ (divPk p n ρ k) := by
+  have hek : ∀ k, |e k| ≤ M * divEpsK p n ρ k (divPk p n ρ k) := by
     intro k
-    obtain ⟨h1, -, -, h4⟩ := smf_step p n ρ hp hn hQ hρ0 hM _ b _ (hrem k).1 hb (hrem k).2 hbH' hb0
-    have hsum : R (k + 1) = (smfOp p n (divRem p n a b k) b (RN p (divRem p n a b k 0 / b 0))).sum :=
+    obtain ⟨h1, -, -, h4⟩ := div_step p n ρ hp hn hQ hρ0 hM k _ b _ (hrem k).1 hb (hrem k).2 hbH' hb0
+    have hsum : R (k + 1) = (divStep p n k (divRem p n a b k) b (RN p (divRem p n a b k 0 / b 0))).sum :=
       (list_sum_getD _ n h4).symm
     have hlhs : e k = (∑ i ∈ range n, (divRem p n a b k i - b i * RN p (divRem p n a b k 0 / b 0))) -
-        (smfOp p n (divRem p n a b k) b (RN p (divRem p n a b k 0 / b 0))).sum := by
+        (divStep p n k (divRem p n a b k) b (RN p (divRem p n a b k 0 / b 0))).sum := by
       show R k - divQ p n a b k * B - R (k + 1) = _
       rw [hsum, sum_sub_distrib, ← sum_mul]
       simp only [hR, hBd, divQ]
@@ -586,7 +1057,7 @@ theorem thm19 (hp : 1 < p) (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p 
       rw [sum_range_succ, mul_add, ← sub_sub, htel n]
       ring
     rw [hid]
-    have hes : |∑ k ∈ range n, e k| ≤ (∑ k ∈ range n, divEps p n ρ (divPk p n ρ k)) * M := by
+    have hes : |∑ k ∈ range n, e k| ≤ (∑ k ∈ range n, divEpsK p n ρ k (divPk p n ρ k)) * M := by
       rw [sum_mul]
       exact (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun k _ => by rw [mul_comm]; exact hek k)
     unfold divTheta
@@ -622,7 +1093,7 @@ theorem thm19 (hp : 1 < p) (hn : 1 ≤ n) (hQ : ((2 * n - 1 : ℕ) : ℝ) * u p 
     unfold divTheta
     exact add_nonneg (add_nonneg (add_nonneg (sum_nonneg fun i _ => hPk n _) (mul_nonneg hu.le (hPk n 0)))
       (mul_nonneg (hq n) (div_nonneg hρ0 h1ρ.le)))
-      (sum_nonneg fun k _ => divEps_nonneg p n ρ hn hQ hρ0 (hPk k))
+      (sum_nonneg fun k _ => divEpsK_nonneg p n ρ hn hQ hρ0 k (hPk k))
   have hD : |A / B - Zq| ≤ (1 - ρ) / (1 - 2 * ρ) * divTheta p n ρ * (M / |b 0|) := by
     have hBne : B ≠ 0 := abs_pos.mp hBpos
     rw [show A / B - Zq = (A - B * Zq) / B by field_simp, abs_div, div_le_iff₀ hBpos]
