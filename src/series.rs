@@ -1524,20 +1524,22 @@ struct KeptT<S: Simd> {
 }
 
 impl<S: Simd> KeptT<S> {
-    fn bits<E: Expansion<S>>(v: &[E]) -> impl Iterator<Item = u64> + '_ {
-        v.iter()
-            .flat_map(|e| (0..E::NP).flat_map(move |p| e.part(p).to_array().map(f64::to_bits)))
-    }
     /// whether the transform is of v with the plan key
     fn holds<E: Expansion<S>>(&self, key: &KeptKey, v: &[E]) -> bool {
         self.key.as_ref() == Some(key)
             && self.bits.len() == v.len() * E::NP * LN
-            && self.bits.iter().copied().eq(Self::bits(v))
+            && v.iter()
+                .zip(self.bits.chunks_exact(E::NP * LN))
+                .all(|(e, b)| (0..E::NP).all(|p| e.part(p).to_array().map(f64::to_bits)[..] == b[p * LN..(p + 1) * LN]))
     }
     fn set<E: Expansion<S>>(&mut self, key: KeptKey, v: &[E]) {
         self.key = Some(key);
         self.bits.clear();
-        self.bits.extend(Self::bits(v));
+        for e in v {
+            for p in 0..E::NP {
+                self.bits.extend_from_slice(&e.part(p).to_array().map(f64::to_bits));
+            }
+        }
     }
 }
 
