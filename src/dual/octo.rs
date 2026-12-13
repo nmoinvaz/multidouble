@@ -293,9 +293,10 @@ impl<S: Simd> Lane for Ou<S> {
 /// Forward-mode dual number over octo-double lanes with N tangents: value `v` and tangents `d`, all `OV`, so that one
 /// evaluation with a unit tangent on each of N unknowns gives N Jacobian columns, the value's operations done once
 /// for all of them. Each tangent runs `Ou`'s operations on its own (`Ou`'s product, quotient and dot accumulators,
-/// in the same order), so tangent k is bit for bit the tangent of an `Ou` evaluation seeded as tangent k, and the
-/// value bit for bit its value. Constants and inputs enter as double-double as for `Ou`; the octo-double value and
-/// tangents are built and read through `Tangents`.
+/// in the same order, and its squares `Lane::block_mul` of the relaxed products, from the same side `BLOCK_MIN`), so
+/// tangent k is bit for bit the tangent of an `Ou` evaluation seeded as tangent k, and the value bit for bit its
+/// value. Constants and inputs enter as double-double as for `Ou`; the octo-double value and tangents are built and
+/// read through `Tangents`.
 #[derive(Clone, Copy, Debug)]
 pub struct Oun<S: Simd, const N: usize> {
     /// the value
@@ -417,6 +418,20 @@ impl<S: Simd, const N: usize> Lane for Oun<S, N> {
             v: y,
             d: self.d.map(|d| d * c),
         }
+    }
+    const BLOCK_MIN: usize = 16;
+    /// the squares of the relaxed products: the value's and each tangent's two by `crate::series::mullow`, as `Ou`'s
+    fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
+        crate::series::block_mul_dual_n::<S, OV<S>, Self, N>(x, y, acc, |u| (u.v, u.d))
+    }
+    fn block_mul_kept(
+        x: &[Self],
+        y: &[Self],
+        acc: &mut [Self::Acc],
+        kept: &mut crate::series::Kept,
+        fixed: crate::series::Fixed,
+    ) {
+        crate::series::block_mul_dual_n_kept::<S, OV<S>, Self, N>(x, y, acc, |u| (u.v, u.d), kept, fixed)
     }
     type S = S;
     type Acc = (ODotAcc<S>, [ODotAcc<S>; N]);

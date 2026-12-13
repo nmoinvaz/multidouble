@@ -468,8 +468,9 @@ pub trait Lane:
     const BLOCK_MIN: usize = 0;
     /// Every product x_i y_j with i + j < acc.len() added into acc\[i + j\]: a square of a relaxed product
     /// (`crate::series::Relaxed`). By default term by term with `acc_mut`, each index's terms in the order of x's; on
-    /// `DV`, `QV`, `crate::ov::OV` and their dual lanes `Du`, `Qu`, `Ou` by `crate::series::mullow`, accurate to the
-    /// lane's precision relative to sum |x_i| |y_j|, with other bits than the terms' sum.
+    /// `DV`, `QV`, `crate::ov::OV` and their dual lanes `Du`, `Dun`, `Qu`, `Qun`, `Ou` and `Oun` by
+    /// `crate::series::mullow`, accurate to the lane's precision relative to sum |x_i| |y_j|, with other bits than the
+    /// terms' sum.
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         if x.is_empty() || y.is_empty() {
             return;
@@ -481,10 +482,10 @@ pub trait Lane:
         }
     }
     /// `block_mul` of a square whose factor `fixed` the next squares of its side share (`crate::series::Relaxed`'s): on
-    /// `DV`, `QV`, `crate::ov::OV` and their dual lanes `Du`, `Dun`, `Qu`, `Qun` and `Ou` that factor's transforms (a
-    /// dual lane's value and tangents) are kept in `kept` and used again by the next square whose factor has the same
-    /// parts and plan, and a dual lane's other value from one of its products to the next, with `block_mul`'s bits. By
-    /// default `block_mul`.
+    /// `DV`, `QV`, `crate::ov::OV` and their dual lanes `Du`, `Dun`, `Qu`, `Qun`, `Ou` and `Oun` that factor's
+    /// transforms (a dual lane's value and tangents) are kept in `kept` and used again by the next square whose factor
+    /// has the same parts and plan, and a dual lane's other value from one of its products to the next, with
+    /// `block_mul`'s bits. By default `block_mul`.
     fn block_mul_kept(
         x: &[Self],
         y: &[Self],
