@@ -4,12 +4,15 @@
 Written from the text of the appendix at commit 187ce44, without reading constants.py, div_consts.py,
 sqrt_consts.py, acc_bound.py, sloppy_consts.py, trig_consts.py or explog_consts.py. It is the shared base of the
 recomputations in this folder (thm30_sloppy.py, thm35_trig.py, thm40_exp.py, thm42_log.py); lem43_lnb.py stands alone.
+Theorem 19's recursion, whose updates after the second keep M_k <= n levels, was rewritten from the appendix at commit
+8d89d040, again without reading div_consts.py.
 
 Every value is a fractions.Fraction. Where ROUND_BITS is set, the quotients and each operation's results are
 rounded up to that many significant bits, which keeps upper bounds: every formula is nondecreasing in them.
 
     python3 gop.py          # checks against Table IV, Theorem 19 and Theorem 21 as the paper quotes them, prints PASS
     python3 gop.py control  # the same checks with Q of MUL lowered by one, must print FAIL (exit 0)
+    python3 gop.py control_div  # the same checks with DIV's truncated updates one level short, must print FAIL (exit 0)
 """
 import sys
 from fractions import Fraction as Fr
@@ -17,6 +20,7 @@ from math import comb, log2
 
 ROUND_BITS = None  # None: exact rationals
 MUTATE_Q = 0       # control: subtracted from MUL's count of roundings
+DIV_SHORT = 0      # control: levels dropped from each of DIV's truncated updates
 VECSUM_MIN = True  # False: V_j is VecSum's second bound alone (the convex form of Theorem 42's proof)
 
 
@@ -184,21 +188,36 @@ def kappa_div(n, theta, u):
     P = [rho ** i for i in range(n)]
     qbar = [(1 + u) * P[0]]
     eps_sum = 0
-    for _ in range(n):
+    for k in range(n):
         q = qbar[-1]
+        M = min(n + 1, n + 2 - k)  # M_{k+1}, the levels of the update that forms r^(k+1)
+        if M <= n:
+            M -= DIV_SHORT
         G = [u * (P[0] + q)] + [P[i] + (1 + u) * rho ** i * q for i in range(1, n)]
         A = [(1 + u) * G[0]]
         A += [(1 + u) * G[m] + u * G[m - 1] + u * rho ** (m - 1) * q for m in range(1, n)]
-        A.append(u * G[n - 1] + u * rho ** (n - 1) * q)
-        X, R = lemma11(A, [2 * m for m in range(n)], 2 * n - 1, u)
+        if M == n + 1:
+            A.append(u * G[n - 1] + u * rho ** (n - 1) * q)
+            X, R = lemma11(A, [2 * m for m in range(n)], 2 * n - 1, u)
+        else:
+            # SMF_M: levels 0..L, the last formed by one FMA of r_L - b_L q, then zeros up to level n
+            L = M - 1
+            A = A[:L] + [P[L] + rho ** L * q + u * G[L - 1] + u * rho ** (L - 1) * q]
+            X, R = lemma11(A, [2 * m for m in range(L)], 2 * M - 1, u)
+            X += [Fr(0)] * (n - L)
         V, sigma = vecsum_bounds(X, u)
         V[0] = (1 + u) ** n * sigma[0]
-        eps_sum += R + min(us ** (n - k) * V[k] + sum(us ** (n + 1 - j) * V[j] for j in range(k + 1, n + 1))
-                           for k in range(n + 1))
+        if M == n + 1:
+            eps_sum += R + min(us ** (n - kp) * V[kp] + sum(us ** (n + 1 - j) * V[j] for j in range(kp + 1, n + 1))
+                               for kp in range(n + 1))
+        else:
+            # Ren_n of M <= n terms is exact; the loss is R and the parts r_i and products b_i q dropped (Delta)
+            eps_sum += R + sum(P[M:]) + q * sum(rho ** i for i in range(M, n))
         W = [sum(V[j] for j in range(i + 1, n + 1)) for i in range(n + 1)]
         P = [up((1 + u) * (sigma[0] + W[1]))]
-        for i in range(1, n):
+        for i in range(1, min(M, n)):
             P.append(up((1 + u) * (u * P[i - 1] + W[i])))
+        P += [Fr(0)] * (n - len(P))
         qbar.append((1 + u) * P[0])
     Theta = sum(P[1:]) + u * P[0] + qbar[n] * rho / (1 - rho) + eps_sum
     Vq, _ = vecsum_bounds(qbar, u)
@@ -267,9 +286,11 @@ def sqrt_newton(n, J, theta, u):
 
 
 def main():
-    global ROUND_BITS, MUTATE_Q
+    global ROUND_BITS, MUTATE_Q, DIV_SHORT
     if 'control' in sys.argv[1:]:
         MUTATE_Q = 1
+    if 'control_div' in sys.argv[1:]:
+        DIV_SHORT = 1
     u = Fr(1, 2 ** 53)
     ok = True
 
@@ -290,7 +311,7 @@ def main():
     for theta, want in ((1, 3.0000198), (2, 3.0000319)):
         check(f'Theorem 21 delta_4/u^8 theta={theta}', float(sqrt_newton(8, 4, theta, u) / u ** 8), want, 1.01e-7)
     print('PASS' if ok else 'FAIL')
-    return 0 if ok or MUTATE_Q else 1
+    return 0 if ok or MUTATE_Q or DIV_SHORT else 1
 
 
 if __name__ == '__main__':
