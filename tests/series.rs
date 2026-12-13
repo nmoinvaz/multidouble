@@ -34,7 +34,8 @@ use multidouble::qd::QD;
 use multidouble::series::{
     fft_twiddles, mullow, mullow_naive, mullow_pow2, Cfg, Expansion, Relaxed, Stats, MUT_CHUNK_TOP, MUT_DROP_PAIR,
     MUT_DROP_TILE, MUT_E2_PLAIN, MUT_E2_PRESCALE, MUT_E2_SPLIT_ALWAYS, MUT_FFT_TWIDDLE, MUT_NO_NTT, MUT_NO_TILE,
-    MUT_NTT_EDGE, MUT_NTT_GARNER, MUT_NTT_TWIDDLE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE, RELAXED_MUT_DROP,
+    MUT_NTT_EDGE, MUT_NTT_GARNER, MUT_NTT_TILE, MUT_NTT_TWIDDLE, MUT_SLOPE, MUT_STALE_X, MUT_ZERO_LANE,
+    RELAXED_MUT_DROP,
 };
 use multidouble::simd::Native;
 
@@ -1208,7 +1209,7 @@ const TILED_SMALL: Tcase = ((0.0, 0.0), (4097, 4097), 8193);
 const TILED_REUSE: Tcase = ((0.0, 0.0), (4097, 4098), 8194);
 
 /// Pairs of more than 2^13 terms (past the f64 FFT tables) by the route `flag` selects (MUT_NO_NTT: the f64 FFT's tiles;
-/// 0: the NTT, tiled past 2^17 terms): at the sampled outputs within the bound of the octo-double sums relative to
+/// 0: the NTT, tiled past 2^20 terms; MUT_NTT_TILE: the NTT, tiled past 2^17 terms): at the sampled outputs within the bound of the octo-double sums relative to
 /// sum |a_i| |b_(k-i)|, every pair convolved (none term by term, none missing the 1/4 check), by the route asked for;
 /// by the tiles, but in TILED_SMALL, a tile of a transformed once for the tiles of b it meets. Reported: the error of
 /// the sums formed in the expansion itself (the old route's), and how far the product lies from them
@@ -1221,7 +1222,7 @@ fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase], flag: u8) -> bool {
             "{} {} rates {rates:?} {len:?} n {n}: error {:.1e} (bound {tol:.0e}), of the sums in the expansion \
              {:.1e}, apart {:.1e} with {} of {} lanes differing in a bit; pairs {} tiles {} ntt {} reused {} direct {} \
              fallback {} blocks {:?} max_frac {:.3} digits {}",
-            if flag == 0 { "ntt" } else { "tiled" },
+            if flag & MUT_NO_NTT == 0 { "ntt" } else { "tiled" },
             E::NP,
             sm.fast,
             sm.naive,
@@ -1238,16 +1239,18 @@ fn tiled_ok<E: Expansion<Native>>(cases: &[Tcase], flag: u8) -> bool {
             st.max_frac,
             st.digits
         );
-        let route = if flag == 0 {
-            // one pair (blocks 1 x 1) of more than 2^17 terms is in NTT tiles, any other pair is one transform; the
-            // planner may also cut a decaying case into blocks whose pairs are all within the f64 FFT's tables
+        let route = if flag & MUT_NO_NTT == 0 {
+            // one pair (blocks 1 x 1) of more than 2^20 terms (2^17 under MUT_NTT_TILE) is in NTT tiles, any other pair
+            // is one transform; the planner may also cut a decaying case into blocks whose pairs are all within the
+            // f64 FFT's tables
             let one = st.blocks == (1, 1);
             // a flat pair has no decay to cut it into blocks: it is formed by the NTT
             let flat = rates == (0.0, 0.0);
             if st.ntt == 0 {
                 !flat && !one && st.tiles == 0
             } else {
-                (st.tiles > 0) == (one && len.0.min(n) + len.1.min(n) - 1 > 1 << 17)
+                let lmax = if flag & MUT_NTT_TILE != 0 { 17 } else { 20 };
+                (st.tiles > 0) == (one && len.0.min(n) + len.1.min(n) - 1 > 1 << lmax)
             }
         } else {
             st.tiles > 0 && st.ntt == 0 && (st.reused > 0 || (rates, len, n) == TILED_SMALL) && st.max_frac < 0.25
@@ -1400,15 +1403,16 @@ fn mullow_outputs_are_pinned() {
 
 /// The NTT cases: blocks of 2^12 terms in 16 pairs (decay 0.01: at 0.02 the last outputs lie near 2^-884, where the
 /// lowest part of a quad-double is below f64's range and the f64 tiles show the same error), then transforms of 2^17
-/// rows, and a pair of 2^17 + 1 terms in NTT tiles (one of 65536 x 65536 terms, three with the single last term of a
-/// factor)
+/// rows, and a pair of 2^17 + 1 terms: one transform of 2^18 rows, and under MUT_NTT_TILE four NTT tiles (one of
+/// 65536 x 65536 terms, three with the single last term of a factor)
 const NTT_CASES: [Tcase; 3] = [
     ((0.01, 0.01), (16384, 16384), 32767),
     ((0.0, 0.0), (65536, 65536), 131071),
     ((0.0, 0.0), (65537, 65537), 131073),
 ];
 
-/// A pair of 2^18 - 1 terms (D 190000's size): four NTT tiles of 65536 x 65536 terms, double and quad-double lanes
+/// A pair of 2^18 - 1 terms (D 190000's size), double and quad-double lanes: one transform of 2^18 rows, and under
+/// MUT_NTT_TILE four NTT tiles of 65536 x 65536 terms
 const NTT_HUGE: [Tcase; 1] = [((0.0, 0.0), (131072, 131072), 262143)];
 
 /// The pairs past 2^13 terms by the NTT, at the D 50000 shapes and larger: within the same bound as the tiles, with
@@ -1436,7 +1440,7 @@ fn ntt_controls<E: Expansion<Native>>() {
     );
     if !common::small_ntt() {
         let (rates, len, n) = NTT_CASES[2];
-        let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE);
+        let (st, sm) = tiled_case::<E>(rates, len, n, MUT_DROP_TILE | MUT_NTT_TILE);
         println!(
             "ntt {} dropped tile: error {:.1e} tiles {} ntt {}",
             E::NP,
@@ -1555,11 +1559,13 @@ fn mullow_ntt() {
     assert!(tiled_ok::<QV>(small, 0), "QV small");
     if !common::small_ntt() {
         assert!(tiled_ok::<OV>(small, 0), "OV small");
-        assert!(tiled_ok::<DV>(&NTT_CASES, 0), "DV long");
-        assert!(tiled_ok::<QV>(&NTT_CASES, 0), "QV long");
-        assert!(tiled_ok::<OV>(&NTT_CASES, 0), "OV long");
-        assert!(tiled_ok::<DV>(&NTT_HUGE, 0), "DV 2^18");
-        assert!(tiled_ok::<QV>(&NTT_HUGE, 0), "QV 2^18");
+        for flag in [0, MUT_NTT_TILE] {
+            assert!(tiled_ok::<DV>(&NTT_CASES, flag), "DV long, flag {flag:#x}");
+            assert!(tiled_ok::<QV>(&NTT_CASES, flag), "QV long, flag {flag:#x}");
+            assert!(tiled_ok::<OV>(&NTT_CASES, flag), "OV long, flag {flag:#x}");
+            assert!(tiled_ok::<DV>(&NTT_HUGE, flag), "DV 2^18, flag {flag:#x}");
+            assert!(tiled_ok::<QV>(&NTT_HUGE, flag), "QV 2^18, flag {flag:#x}");
+        }
     }
     ntt_controls::<DV>();
     ntt_controls::<QV>();

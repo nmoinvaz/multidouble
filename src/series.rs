@@ -37,9 +37,10 @@
 //! The NTT. A pair of more than 2^13 terms is convolved modulo two 32-bit primes instead (3 2^30 + 1 and
 //! 13 2^28 + 1, Montgomery arithmetic, `ntt`): the digits are balanced b-bit integers, b = 24 down to 16 by length and
 //! digit count so that the weights stay below 2^62, the weights are the exact convolution reduced modulo each prime
-//! (transforms of up to 2^17 rows), and Garner's step gives them back as centered 64-bit integers. They are exact
+//! (transforms of up to 2^20 rows), and Garner's step gives them back as centered 64-bit integers. They are exact
 //! with no check and no fallback, and the carry into the accumulators is the f64 route's with b-bit digits. A pair of
-//! more than 2^17 terms is cut into tiles of 2^16 terms of a factor, each convolved so. The plan bounds one tile's
+//! more than 2^20 terms is cut into tiles of 2^19 terms of a factor, each convolved so (`MUT_NTT_TILE` cuts them at
+//! 2^17 and 2^16). The plan bounds one tile's
 //! weights within the 64-bit range; the carry turns each tile's weights into expansion parts before they are added to
 //! the accumulators, so no integer holds a sum over tiles. Every pair of more than 2^13 terms takes this route when its
 //! digits fit (`MUT_NO_NTT` of [`Cfg::mutate`] forces the f64 FFT's tiles).
@@ -62,8 +63,8 @@
 //! are summed directly when the coefficient is read ([`Relaxed::sum`]), with whatever values the caller has then.
 //! To order n a product forms about 2n/s squares of side s for each of the O(log n) sides s >= s0, which cost
 //! O(n M(s) / s) each with M(s) the cost of an s-term product by `mullow`, and 2d direct terms per order: O(M(n) log n)
-//! and O(s0 n) in all, where `mullow`'s pairs are convolved (a pair of more than 2^17 terms, s > 2^16, by tiles of
-//! 2^16 terms per factor, so a square of side s > 2^16 costs O(s^2 / 2^16), not O(M(s))). The squares' sums are held
+//! and O(s0 n) in all, where `mullow`'s pairs are convolved (a pair of more than 2^20 terms, s > 2^19, by tiles of
+//! 2^19 terms per factor, so a square of side s > 2^19 costs O(s^2 / 2^19), not O(M(s))). The squares' sums are held
 //! for the orders from the last released ([`Relaxed::release_below`]) to the furthest a square has reached, not for all
 //! n: about 0.6 n at most for a recurrence that reads each order as it goes.
 //! J. van der Hoeven, "Relax, but don't be too lazy", J. Symbolic Comput. 34, 479-542 (2002),
@@ -90,8 +91,6 @@ const IR16: f64 = 1.0 / 65536.0;
 const LMAX_LOG2: usize = 13;
 /// most terms of a factor in one convolution of a pair past the FFT tables: a tile pair has 2 TILE - 1 terms
 const TILE: usize = 1 << (LMAX_LOG2 - 1);
-/// most terms of a factor in one NTT: a tile pair has 2 NTT_TILE - 1 terms, a transform of 2^ntt::LMAX_LOG2 rows
-const NTT_TILE: usize = 1 << (ntt::LMAX_LOG2 - 1);
 /// the NTT digits' widest and narrowest width in bits (i32 digits; the weights stay below 2^62)
 const NTT_B_MAX: i32 = 24;
 const NTT_B_MIN: i32 = 16;
@@ -267,7 +266,8 @@ pub struct Cfg {
     /// of x whenever it has the same digits and length, MUT_NO_NTT by the f64 FFT, MUT_NTT_TWIDDLE and MUT_NTT_GARNER
     /// give the NTT a wrong twiddle and a wrong CRT step, MUT_NTT_EDGE moves quad-double's NTT edge, MUT_FFT_TWIDDLE
     /// puts one twiddle of the f64 FFT one ulp off, MUT_KEPT_STALE uses a kept transform without checking its factor's
-    /// parts; MUT_NO_NTT is a flag, alone or with another code
+    /// parts, MUT_NTT_TILE cuts the NTT's transforms to 2^17 rows; MUT_NO_NTT and MUT_NTT_TILE are flags, alone or with
+    /// another code
     pub mutate: u8,
 }
 
@@ -298,6 +298,9 @@ pub const MUT_STALE_X: u8 = 11;
 /// `Cfg::mutate`, a flag that goes with any other code (or alone): pairs of more than 2^13 terms formed by the f64 FFT
 /// (tiles of 4096 terms per factor), the route before the NTT
 pub const MUT_NO_NTT: u8 = 0x80;
+/// `Cfg::mutate`, a flag that goes with any other code (or alone): the NTT's transforms of at most 2^17 rows, so pairs
+/// of more than 2^17 terms by tiles of 2^16 terms per factor (the tiles at an eighth of their default size)
+pub const MUT_NTT_TILE: u8 = 0x40;
 /// `Cfg::mutate`: the NTT's forward twiddle table of the first prime wrong at one entry
 pub const MUT_NTT_TWIDDLE: u8 = 12;
 /// `Cfg::mutate`: the NTT's Garner step without its second term (the CRT's result is the residue mod the first prime)
@@ -324,9 +327,9 @@ impl Default for Cfg {
 }
 
 impl Cfg {
-    /// the control of `mutate`, without the flag MUT_NO_NTT
+    /// the control of `mutate`, without the flags MUT_NO_NTT and MUT_NTT_TILE
     fn code(&self) -> u8 {
-        self.mutate & !MUT_NO_NTT
+        self.mutate & !(MUT_NO_NTT | MUT_NTT_TILE)
     }
 
     /// prec, or the expansion's 53 NP bits where it is 0
@@ -348,7 +351,7 @@ pub struct Stats {
     /// of them, those formed term by term (too wide in digits: more than T_MAX of them)
     pub direct: usize,
     /// the tile pairs convolved for pairs past the transform tables (more than 2^13 terms by the f64 FFT, 4096 terms of
-    /// a factor per tile; more than 2^17 by the NTT, 65536 terms)
+    /// a factor per tile; more than 2^20 by the NTT, 2^19 terms)
     pub tiles: usize,
     /// the pairs and tile pairs convolved by the NTT (pairs of more than 2^13 terms)
     pub ntt: usize,
@@ -578,12 +581,12 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 continue;
             }
             let (ntt_plan, tile) = match &rt {
-                Route::Ntt(np) => (Some(np), NTT_TILE),
+                Route::Ntt(np) => (Some(np), ntt_tile(cfg)),
                 _ => (None, TILE),
             };
             // one convolution when the pair fits the transform tables
             let one = match ntt_plan {
-                Some(_) => !tiled_ntt(la, lb),
+                Some(_) => !tiled_ntt(cfg, la, lb),
                 None => !tiled(la, lb),
             };
             if one {
@@ -633,9 +636,23 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
     }
 }
 
-/// whether a pair of la and lb terms is past the NTT's tables (a transform of 2^17 rows)
-fn tiled_ntt(la: usize, lb: usize) -> bool {
-    la + lb - 1 > 1 << ntt::LMAX_LOG2
+/// the NTT's longest transform, log2: 2^ntt::LMAX_LOG2 rows, 2^17 under MUT_NTT_TILE
+fn ntt_lmax_log2(cfg: &Cfg) -> usize {
+    if cfg.mutate & MUT_NTT_TILE != 0 {
+        17
+    } else {
+        ntt::LMAX_LOG2
+    }
+}
+
+/// most terms of a factor in one NTT: a tile pair has 2 ntt_tile - 1 terms, a transform of the longest
+fn ntt_tile(cfg: &Cfg) -> usize {
+    1 << (ntt_lmax_log2(cfg) - 1)
+}
+
+/// whether a pair of la and lb terms is past the NTT's tables (a transform of 2^20 rows, 2^17 under MUT_NTT_TILE)
+fn tiled_ntt(cfg: &Cfg, la: usize, lb: usize) -> bool {
+    la + lb - 1 > 1 << ntt_lmax_log2(cfg)
 }
 
 /// How a block pair is formed.
@@ -644,7 +661,7 @@ enum Route {
     Direct,
     /// the f64 FFT (by tiles past 2^13 terms)
     Float,
-    /// the NTT (by tiles past 2^17 terms), with the plan
+    /// the NTT (by tiles past 2^20 terms), with the plan
     Ntt(NttPlan),
 }
 
@@ -982,7 +999,7 @@ struct NttPlan {
 /// term, over all the pair's terms. None where no width from NTT_B_MIN to NTT_B_MAX does.
 fn ntt_plan(cfg: &Cfg, ha: i32, hb: i32, la: usize, lb: usize) -> Option<NttPlan> {
     let n = la.min(lb);
-    let tile = n.min(NTT_TILE);
+    let tile = n.min(ntt_tile(cfg));
     (NTT_B_MIN..=NTT_B_MAX).rev().find_map(|b| {
         // in i64, so that a precision near i32::MAX reaches the capacity check instead of overflowing
         let need = cfg.prec as i64 + ha.max(hb) as i64 + 7;
@@ -1019,10 +1036,10 @@ fn cost<S: Simd, E: Expansion<S>>(ba: &[Block], bb: &[Block], n: usize, cfg: &Cf
                     }
                 }
                 Route::Ntt(np) => {
-                    if !tiled_ntt(la, lb) {
+                    if !tiled_ntt(cfg, la, lb) {
                         c += ntt_cost::<S, E>(&np, la, lb, n - o);
                     } else {
-                        for (i0, j0, ta, tb) in tiles(la, lb, o, n, NTT_TILE) {
+                        for (i0, j0, ta, tb) in tiles(la, lb, o, n, ntt_tile(cfg)) {
                             c += ntt_cost::<S, E>(&np, ta, tb, n - o - i0 - j0);
                         }
                     }
@@ -2897,8 +2914,8 @@ mod tile_tests {
     }
 
     /// The same pair by the NTT is one transform of 2^14 rows priced by `ntt_cost`, below the f64 tiles' price; one
-    /// of 2^18 terms is tiled in tiles of 2^16 terms (the pair's last tile pairs reach below n only in part), and a
-    /// pair too wide for both the term-by-term price (the control)
+    /// of 2^18 terms is one transform, and under MUT_NTT_TILE tiles of 2^16 terms (the pair's last tile pairs reach
+    /// below n only in part); and a pair too wide for both the term-by-term price (the control)
     #[test]
     fn cost_prices_ntt_pairs() {
         let cfg = Cfg::default().prec_of::<Native, OV>();
@@ -2920,12 +2937,22 @@ mod tile_tests {
         let (la, n2) = (1usize << 17, 1usize << 18);
         let big = cost::<Native, OV>(&[blk(la, 32)], &[blk(la, 32)], n2, &cfg);
         let np = ntt_plan(&cfg, 32, 32, la, la).expect("an NTT plan");
-        let sum: f64 = tiles(la, la, 0, n2, NTT_TILE)
+        assert_eq!(big, ntt_cost::<Native, OV>(&np, la, la, n2));
+        let small = Cfg {
+            mutate: MUT_NTT_TILE,
+            ..cfg
+        };
+        let big = cost::<Native, OV>(&[blk(la, 32)], &[blk(la, 32)], n2, &small);
+        let np = ntt_plan(&small, 32, 32, la, la).expect("an NTT plan");
+        let sum: f64 = tiles(la, la, 0, n2, ntt_tile(&small))
             .map(|(i0, j0, ta, tb)| ntt_cost::<Native, OV>(&np, ta, tb, n2 - i0 - j0))
             .sum();
         assert_eq!(big, sum);
-        assert!(tiled_ntt(la, la));
-        assert!(!tiled_ntt(NTT_TILE + 1, NTT_TILE));
+        assert!(tiled_ntt(&small, la, la) && !tiled_ntt(&cfg, la, la));
+        for c in [cfg, small] {
+            let t = ntt_tile(&c);
+            assert!(!tiled_ntt(&c, t + 1, t) && tiled_ntt(&c, t + 1, t + 1));
+        }
     }
 
     /// Prints the terms of the NTT cost model against the measured seconds of one flat pair per case (best of several
