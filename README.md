@@ -167,6 +167,7 @@ on lanes whose bits are the scalar operations', so every machine and backend giv
 | `series::mullow`, `series::mullow_naive` | the truncated product of two series of `DV`, `QV` or `OV` lanes, by block scaling and integer convolution, accurate to the precision relative to the sum of the terms' magnitudes; and the same product term by term |
 | `series::Relaxed` | the product of two series of fields whose coefficients become known one order at a time, as in a recurrence solved order by order |
 | `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Dun`, `Qu`, `Qun` and `Ou` and term by term on the other lanes, and the side from which `mullow` is the faster |
+| `dual::Lane::block_mul_kept`, `series::Kept`, `Relaxed::keep_max` | a square block whose factor the next squares of its side share, with that factor's transform kept for them on `DV`, `QV` and `OV`, and the largest side kept |
 
 `mullow` scales each series by a power of two per index so that its coefficients have about one size, cuts it into
 blocks whose coefficients lie within a few dozen bits of each other, writes each block's coefficients as integers of
@@ -181,6 +182,12 @@ before its first output is needed, and sums the terms with a recent coefficient 
 relaxed multiplication of van der Hoeven [[10]](#ref-vdh02). To order n it forms about 2n/s squares of each side s from
 `BLOCK_MIN` up and about 2 `BLOCK_MIN` direct terms per order, where the sums term by term take n²/2 terms. On lanes
 without fast squares its sums are bit for bit the Cauchy sums of `field::cs_range`.
+
+The squares of one side at (m s + 1, s + 1) share y's block from s + 1, and their transposes x's. On `DV`, `QV` and `OV`
+`Relaxed` keeps that block's transform from one square to the next on sides up to `keep_max` (1024 by default), using it
+only where the block's parts and plan are those it was formed for, so its sums keep their bits. In octo-double a kept
+transform takes about 4 KiB per term of its side, 16 MiB per lane vector at the default. It takes about a sixth off each
+square that uses it, and 6 to 11% off a relaxed octo-double product of 4096 to 32768 orders on one thread.
 
 `examples/series_squares.rs` times a square of each side both ways on one thread. On an Apple M5, `mullow` is the faster
 from side 512 in double-double, 64 in quad-double and 16 in octo-double, and at side 4096 it takes about 1/5, 1/30 and

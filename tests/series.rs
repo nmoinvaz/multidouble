@@ -888,6 +888,48 @@ fn relaxed_sum_lane_is_sum() {
     assert!(all.iter().all(|&(_, d)| d), "the other-lane control did not differ");
 }
 
+/// A relaxed product's sums with the shared factors' transforms kept (`keep_max` by default) and without (`keep_max`
+/// 0), bit for bit at every order, on random series of length n with the lane's own squares. Returns whether they
+/// agree, and whether a product of other series (the control) differs from the kept one somewhere.
+fn relaxed_kept_same<T: Lane<S = Native>>(n: usize) -> (bool, bool) {
+    let mut r = Rng(29);
+    let tab: Vec<DD> = (0..6 * n * 8 * B).map(|_| DD::new(r.sym(), r.sym() * 1e-17)).collect();
+    let tab = &tab;
+    let at = |a: usize| move |i: usize, p: usize| tab[(a * n + i) * 8 * B + p];
+    let x = field_series::<T>(n, at(0), at(1));
+    let y = field_series::<T>(n, at(2), at(3));
+    let z = field_series::<T>(n, at(4), at(5));
+    let (mut pk, mut p0, mut pz) = (
+        Relaxed::<T, B>::new(n),
+        Relaxed::<T, B>::new(n),
+        Relaxed::<T, B>::new(n),
+    );
+    p0.keep_max = 0;
+    let (mut ok, mut differs) = (true, false);
+    for k in 0..n {
+        let want = [p0.sum(&x, &y, k, 0, k)];
+        let got = [pk.sum(&x, &y, k, 0, k)];
+        ok &= same(&want, &got);
+        differs |= !same(&got, &[pz.sum(&x, &z, k, 0, k)]);
+        pk.step(&x, &y, k);
+        p0.step(&x, &y, k);
+        pz.step(&x, &z, k);
+    }
+    (ok, differs)
+}
+
+#[test]
+fn relaxed_kept_transforms_keep_the_bits() {
+    let all = [
+        relaxed_kept_same::<OV>(1200),
+        relaxed_kept_same::<QV>(1200),
+        relaxed_kept_same::<DV>(2600),
+    ];
+    println!("relaxed kept against not kept, (equal, control differs) for OV QV DV: {all:?}");
+    assert!(all.iter().all(|&(ok, _)| ok), "a kept transform changed a sum");
+    assert!(all.iter().all(|&(_, d)| d), "the other-series control did not differ");
+}
+
 /// `sum_lane` on a product that releases each order once read, so that its sums are drained from the front (past 128
 /// orders): still lane vector b of `sum`
 #[test]

@@ -266,7 +266,8 @@ pub struct Cfg {
     /// MUT_NO_TILE forms a pair of more than 2^13 terms term by term, MUT_STALE_X takes the pair before's transform
     /// of x whenever it has the same digits and length, MUT_NO_NTT by the f64 FFT, MUT_NTT_TWIDDLE and MUT_NTT_GARNER
     /// give the NTT a wrong twiddle and a wrong CRT step, MUT_NTT_EDGE moves quad-double's NTT edge, MUT_FFT_TWIDDLE
-    /// puts one twiddle of the f64 FFT one ulp off; MUT_NO_NTT is a flag, alone or with another code
+    /// puts one twiddle of the f64 FFT one ulp off, MUT_KEPT_STALE uses a kept transform without checking its factor's
+    /// parts; MUT_NO_NTT is a flag, alone or with another code
     pub mutate: u8,
 }
 
@@ -307,6 +308,8 @@ pub const MUT_NTT_EDGE: u8 = 14;
 /// `Cfg::mutate`: the f64 FFT's twiddle at the angle pi/4 one ulp up in its cosine, the error of a libm that rounds
 /// the other way there
 pub const MUT_FFT_TWIDDLE: u8 = 15;
+/// `Cfg::mutate`: a kept transform (`Kept`) used for any factor of its plan, its parts unchecked
+pub const MUT_KEPT_STALE: u8 = 16;
 
 impl Default for Cfg {
     fn default() -> Self {
@@ -352,7 +355,7 @@ pub struct Stats {
     /// of the pairs and tile pairs convolved, those that missed the 1/4 check and were then formed term by term
     pub fallback: usize,
     /// of the pairs and tile pairs convolved, those that took x's transform from the pair before (the same block or
-    /// tile of a, the same digits and length)
+    /// tile of a, the same digits and length), or a factor's transform kept from an earlier call (`Kept`)
     pub reused: usize,
     /// blocks of a and of b
     pub blocks: (usize, usize),
@@ -408,6 +411,19 @@ pub fn mullow_pow2<S: Simd, E: Expansion<S>>(
     cfg: &Cfg,
     e2: i32,
     acc: &mut [E::Acc],
+) -> Stats {
+    mullow_kept(a, b, n, cfg, e2, acc, None)
+}
+
+/// `mullow_pow2` with the transform of the factor `fixed` kept in `kept` from one call to the next (`Kept`)
+fn mullow_kept<S: Simd, E: Expansion<S>>(
+    a: &[E],
+    b: &[E],
+    n: usize,
+    cfg: &Cfg,
+    e2: i32,
+    acc: &mut [E::Acc],
+    keep: Option<(&mut Kept, Fixed)>,
 ) -> Stats {
     let cfg = &cfg.prec_of::<S, E>();
     let (na, nb) = (a.len().min(n), b.len().min(n));
@@ -487,7 +503,18 @@ pub fn mullow_pow2<S: Simd, E: Expansion<S>>(
             .as_mut()
             .and_then(|x| x.downcast_mut::<Work<S>>())
             .expect("this backend's scratch");
-        mullow_pairs(a, b, n, cfg, e2, acc, &ba, &bb, &s, &mut st, ws);
+        let keep = keep.map(|(k, f)| {
+            if !k.0.as_ref().is_some_and(|x| x.is::<KeptT<S>>()) {
+                k.0 = Some(Box::new(KeptT::<S> {
+                    key: None,
+                    bits: Vec::new(),
+                    slabs: Vec::new(),
+                }));
+            }
+            let kt = k.0.as_mut().and_then(|x| x.downcast_mut::<KeptT<S>>());
+            (kt.expect("this backend's kept transform"), f)
+        });
+        mullow_pairs(a, b, n, cfg, e2, acc, &ba, &bb, &s, &mut st, ws, keep);
     });
     st
 }
@@ -509,9 +536,12 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
     s: &[i32; LN],
     st: &mut Stats,
     ws: &mut Work<S>,
+    keep: Option<(&mut KeptT<S>, Fixed)>,
 ) {
     // xs is of an earlier call's slices, whose values may have changed
     ws.xkey = None;
+    // a kept transform for a product of one block pair, the shape of a relaxed product's flat squares
+    let mut keep = keep.filter(|_| ba.len() == 1 && bb.len() == 1);
     // the control MUT_DROP_PAIR: the first pair that would be convolved (as one pair or by tiles)
     let mut drop = None;
     if cfg.code() == MUT_DROP_PAIR {
@@ -560,7 +590,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 match ntt_plan {
                     Some(np) => pair_ntt(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, np),
                     None => {
-                        if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws) {
+                        if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws, keep.take()) {
                             st.fallback += 1;
                             direct(x, y, o, n - o, cfg, e2, acc);
                         }
@@ -592,7 +622,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 match ntt_plan {
                     Some(np) => pair_ntt(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, np),
                     None => {
-                        if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws) {
+                        if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws, None) {
                             st.fallback += 1;
                             direct(u, v, ot, nt, cfg, e2, acc);
                         }
@@ -1449,6 +1479,52 @@ fn mirror_blocks(nb: usize) -> impl Iterator<Item = (usize, usize)> {
 type XKey = (usize, usize, usize, usize, [i32; LN], usize, usize);
 
 /// scratch of a block pair
+/// The factor of a square that the next squares of its side share: a relaxed product's squares at (m s + 1, s + 1)
+/// share y's block from s + 1, their transposes x's
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fixed {
+    X,
+    Y,
+}
+
+/// A fixed factor's transform kept from one square to the next of its side (`crate::dual::Lane::block_mul_kept`). It is
+/// used again only where the factor's parts and its plan are those it was formed for, so a product's bits are those it
+/// has without it.
+#[derive(Default)]
+pub struct Kept(Option<Box<dyn std::any::Any + Send + Sync>>);
+
+/// `Relaxed::keep_max` by default: the transforms of sides up to 1024 kept, two per side, about 16 MiB per octo-double
+/// lane vector
+pub const KEEP_MAX: usize = 1024;
+
+/// the plan of a kept transform: terms, the block's start and frame, the slope, digits, transform length, control
+type KeptKey = (usize, usize, [i32; LN], [i32; LN], usize, usize, u8);
+
+/// a kept transform: its plan, the factor's parts bit for bit, and the transformed slabs
+struct KeptT<S: Simd> {
+    key: Option<KeptKey>,
+    bits: Vec<u64>,
+    slabs: Vec<C8<S>>,
+}
+
+impl<S: Simd> KeptT<S> {
+    fn bits<E: Expansion<S>>(v: &[E]) -> impl Iterator<Item = u64> + '_ {
+        v.iter()
+            .flat_map(|e| (0..E::NP).flat_map(move |p| e.part(p).to_array().map(f64::to_bits)))
+    }
+    /// whether the transform is of v with the plan key
+    fn holds<E: Expansion<S>>(&self, key: &KeptKey, v: &[E]) -> bool {
+        self.key.as_ref() == Some(key)
+            && self.bits.len() == v.len() * E::NP * LN
+            && self.bits.iter().copied().eq(Self::bits(v))
+    }
+    fn set<E: Expansion<S>>(&mut self, key: KeptKey, v: &[E]) {
+        self.key = Some(key);
+        self.bits.clear();
+        self.bits.extend(Self::bits(v));
+    }
+}
+
 struct Work<S: Simd> {
     xs: Vec<C8<S>>,
     /// what xs is the whole forward transform of, in this call
@@ -1611,6 +1687,7 @@ fn pair<S: Simd, E: Expansion<S>>(
     acc: &mut [E::Acc],
     st: &mut Stats,
     ws: &mut Work<S>,
+    mut keep: Option<(&mut KeptT<S>, Fixed)>,
 ) -> bool {
     let (la, lb) = (x.len().min(nout), y.len().min(nout));
     let lc = (la + lb - 1).min(nout);
@@ -1624,8 +1701,27 @@ fn pair<S: Simd, E: Expansion<S>>(
     // a), the same digits and length
     let xkey = (x.as_ptr() as usize, x.len(), la, xa.start, xa.frame, t, l);
     let stale = cfg.code() == MUT_STALE_X && ws.xkey.is_some_and(|k| (k.5, k.6) == (t, l));
-    let xdone = ws.xkey == Some(xkey) || stale;
-    st.reused += xdone as usize;
+    // the fixed factor's transform from an earlier square, where its parts and plan are the same
+    let (mut kx, mut ky) = (false, false);
+    if let Some((k, f)) = keep.as_mut() {
+        let (v, blk) = if *f == Fixed::X { (&x[..la], xa) } else { (&y[..lb], xb) };
+        let key = (v.len(), blk.start, blk.frame, *s, t, l, cfg.code());
+        let stale = cfg.code() == MUT_KEPT_STALE && k.key == Some(key);
+        if stale || k.holds(&key, v) {
+            if *f == Fixed::X {
+                std::mem::swap(&mut k.slabs, &mut ws.xs);
+                ws.xkey = None;
+                kx = true;
+            } else {
+                std::mem::swap(&mut k.slabs, &mut ws.ys);
+                ky = true;
+            }
+        } else {
+            k.set(key, v);
+        }
+    }
+    let xdone = kx || ws.xkey == Some(xkey) || stale;
+    st.reused += (xdone || ky) as usize;
     if !xdone {
         ws.xkey = None;
         load(
@@ -1642,19 +1738,21 @@ fn pair<S: Simd, E: Expansion<S>>(
             cfg.code(),
         );
     }
-    load(
-        y,
-        lb,
-        xb.start,
-        &xb.frame,
-        s,
-        t,
-        l,
-        &mut ws.ys,
-        &mut ws.dig,
-        tb,
-        cfg.code(),
-    );
+    if !ky {
+        load(
+            y,
+            lb,
+            xb.start,
+            &xb.frame,
+            s,
+            t,
+            l,
+            &mut ws.ys,
+            &mut ws.dig,
+            tb,
+            cfg.code(),
+        );
+    }
     ws.vs.clear();
     ws.vs.resize(nq / 2 * l, c0());
     ws.xh.resize(t, [V8::zero(); 3]);
@@ -1670,12 +1768,13 @@ fn pair<S: Simd, E: Expansion<S>>(
     for (b0, b1) in mirror_blocks(l / bl) {
         let firsts = [b0 * bl, b1 * bl];
         let firsts = &firsts[..1 + (b1 != b0) as usize];
-        // x's slabs only when they are not already transformed
+        // the slabs of x and y only when they are not already transformed
         let xsl = if xdone { &mut ws.xs[..0] } else { &mut ws.xs[..] };
+        let ysl = if ky { &mut ws.ys[..0] } else { &mut ws.ys[..] };
         for (sl, nz) in xsl
             .chunks_exact_mut(l)
             .map(|sl| (sl, la))
-            .chain(ws.ys.chunks_exact_mut(l).map(|sl| (sl, lb)))
+            .chain(ysl.chunks_exact_mut(l).map(|sl| (sl, lb)))
         {
             for &r0 in firsts {
                 dif_stages(sl, tb, nz, bl / 2, 1, r0..r0 + bl);
@@ -1713,6 +1812,21 @@ fn pair<S: Simd, E: Expansion<S>>(
     }
     if !xdone {
         ws.xkey = Some(xkey);
+    }
+    // the fixed factor's transform back to its keeper, or a copy where it was formed here, so that a kept transform
+    // takes only its own room and not that of the workspace's largest product
+    if let Some((k, f)) = keep {
+        let (hit, sl) = if f == Fixed::X {
+            (kx, &mut ws.xs)
+        } else {
+            (ky, &mut ws.ys)
+        };
+        if hit {
+            std::mem::swap(&mut k.slabs, sl);
+        } else {
+            k.slabs.clear();
+            k.slabs.extend_from_slice(sl);
+        }
     }
     for slab in ws.vs.chunks_exact_mut(l) {
         dit_stages(slab, tb, bl, l / 2, 0..l);
@@ -2035,6 +2149,19 @@ pub(crate) fn block_mul_expansion<S: Simd, E: Expansion<S>>(x: &[E], y: &[E], ac
     }
 }
 
+/// `Lane::block_mul_kept` of an expansion lane: `block_mul_expansion` with the factor `fixed`'s transform kept
+pub(crate) fn block_mul_expansion_kept<S: Simd, E: Expansion<S>>(
+    x: &[E],
+    y: &[E],
+    acc: &mut [E::Acc],
+    kept: &mut Kept,
+    fixed: Fixed,
+) {
+    if !x.is_empty() && !y.is_empty() {
+        mullow_kept(x, y, acc.len(), &Cfg::default(), 0, acc, Some((kept, fixed)));
+    }
+}
+
 /// `Lane::block_mul` of a dual lane with value v and tangent d over an expansion E: the value's product into the
 /// accumulators' first parts, the tangent's v_x d_y + d_x v_y into their second
 pub(crate) fn block_mul_dual<S: Simd, E: Expansion<S>, L: Copy>(
@@ -2123,6 +2250,12 @@ pub struct Relaxed<T: Lane, const B: usize> {
     /// acc\[b\]\[k - base\]: lane vector b's sum of the squares' terms of order k, for the orders from base up to those
     /// the squares have reached (the later ones are `T::acc0()`); grown as the squares reach further
     acc: Vec<Vec<T::Acc>>,
+    /// kept\[b\]\[p\]: lane vector b's transforms of the factors that the squares of side s0 2^p share, of y's block
+    /// (the squares) and of x's (their transposes)
+    kept: Vec<Vec<[Kept; 2]>>,
+    /// the largest side whose shared factor's transform is kept between its squares (`Lane::block_mul_kept`), 0 none.
+    /// Each kept transform takes about 4 KiB per term of its side on octo-double lanes.
+    pub keep_max: usize,
     /// the order of acc\[b\]\[0\]: the orders below it are dropped (`release_below`)
     base: usize,
     /// the orders below it are released: `sum` refuses those it would read from the squares' sums
@@ -2153,8 +2286,11 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
         } else {
             (0..B).map(|_| Vec::new()).collect()
         };
+        let kept = (0..acc.len()).map(|_| Vec::new()).collect();
         Relaxed {
             acc,
+            kept,
+            keep_max: KEEP_MAX,
             base: 0,
             floor: 0,
             s0,
@@ -2238,21 +2374,37 @@ impl<T: Lane, const B: usize> Relaxed<T, B> {
                 a.resize(want, T::acc0());
             }
         }
-        let form = |b: usize, acc: &mut Vec<T::Acc>| {
+        let (s0, keep_max) = (self.s0, self.keep_max);
+        let form = |b: usize, acc: &mut Vec<T::Acc>, kept: &mut Vec<[Kept; 2]>| {
             for &(i0, j0, s) in &sq {
                 let o = i0 + j0;
                 let n = (2 * s - 1).min(len - o);
                 let xs: Vec<T> = x[i0..i0 + s].iter().map(|f| f.0[b]).collect();
                 let ys: Vec<T> = y[j0..j0 + s].iter().map(|f| f.0[b]).collect();
-                T::block_mul(&xs, &ys, &mut acc[o - base..o - base + n]);
+                let acc = &mut acc[o - base..o - base + n];
+                if s > keep_max {
+                    T::block_mul(&xs, &ys, acc);
+                    continue;
+                }
+                // the squares at (m s + 1, s + 1) share y's block from s + 1, their transposes x's
+                let lv = (s / s0).trailing_zeros() as usize;
+                if kept.len() <= lv {
+                    kept.resize_with(lv + 1, Default::default);
+                }
+                let (f, k) = if j0 == s + 1 { (Fixed::Y, 0) } else { (Fixed::X, 1) };
+                T::block_mul_kept(&xs, &ys, acc, &mut kept[lv][k], f);
             }
         };
         if B > 1 && work >= 64 {
             use rayon::prelude::*;
-            self.acc.par_iter_mut().enumerate().for_each(|(b, a)| form(b, a));
+            self.acc
+                .par_iter_mut()
+                .zip(self.kept.par_iter_mut())
+                .enumerate()
+                .for_each(|(b, (a, k))| form(b, a, k));
         } else {
-            for (b, a) in self.acc.iter_mut().enumerate() {
-                form(b, a);
+            for (b, (a, k)) in self.acc.iter_mut().zip(self.kept.iter_mut()).enumerate() {
+                form(b, a, k);
             }
         }
     }
@@ -2377,6 +2529,88 @@ mod tile_tests {
     }
     use crate::native::OV;
     use crate::simd::Native;
+
+    /// squares of side `side` (one block pair) sharing one factor, by `mullow` and by `mullow_kept` with the shared
+    /// factor's transform kept: whether every product's bits agree, and how many took the kept transform
+    fn kept_case<E: Expansion<Native>>(side: usize, fixed: Fixed, mutate: u8) -> (bool, usize) {
+        let mut s = 0x2545_f491_u64 + side as u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+        };
+        let mut block = || -> Vec<E> {
+            (0..side)
+                .map(|_| {
+                    let p: Vec<V8<Native>> = (0..E::NP)
+                        .map(|q| V8::from_array(std::array::from_fn(|_| next() * pow2(-53 * q as i32) * 4.0)))
+                        .collect();
+                    E::from_parts(&p)
+                })
+                .collect()
+        };
+        let shared = block();
+        let others: Vec<Vec<E>> = (0..4).map(|_| block()).collect();
+        let n = 2 * side - 1;
+        let cfg = Cfg {
+            mutate,
+            ..Cfg::default()
+        };
+        let bits = |acc: &[E::Acc]| -> Vec<u64> {
+            acc.iter()
+                .flat_map(|a| {
+                    let v = E::acc_fin(a);
+                    (0..E::NP).flat_map(move |q| v.part(q).to_array().map(f64::to_bits))
+                })
+                .collect()
+        };
+        let (mut kept, mut ok, mut hits) = (Kept::default(), true, 0);
+        for (i, o) in others.iter().enumerate() {
+            // under MUT_KEPT_STALE the shared factor is another block from the second product on, of the same plan
+            let sh = if mutate == MUT_KEPT_STALE && i > 0 {
+                &others[(i + 1) % 4]
+            } else {
+                &shared
+            };
+            let (x, y) = if fixed == Fixed::X { (sh, o) } else { (o, sh) };
+            let mut fresh = vec![E::acc_zero(); n];
+            mullow(x, y, n, &Cfg::default(), &mut fresh);
+            let mut with = vec![E::acc_zero(); n];
+            let st = mullow_kept(x, y, n, &cfg, 0, &mut with, Some((&mut kept, fixed)));
+            ok &= bits(&fresh) == bits(&with);
+            hits += st.reused;
+        }
+        (ok, hits)
+    }
+
+    /// A kept transform: three more products after the first that share a factor take its kept transform and give the
+    /// bits of products formed afresh, x or y shared, on double-, quad- and octo-double lanes at sides 64 and 1024.
+    /// Control: with the factor's parts unchecked (MUT_KEPT_STALE), another factor of the same plan must change them
+    #[test]
+    fn kept_transforms_keep_the_bits() {
+        for side in [64, 1024] {
+            for fixed in [Fixed::X, Fixed::Y] {
+                let r = [
+                    kept_case::<crate::native::DV>(side, fixed, 0),
+                    kept_case::<crate::native::QV>(side, fixed, 0),
+                    kept_case::<OV>(side, fixed, 0),
+                ];
+                assert!(
+                    r.iter().all(|&(ok, hits)| ok && hits == 3),
+                    "side {side} {fixed:?}: {r:?}"
+                );
+                let c = [
+                    kept_case::<crate::native::DV>(side, fixed, MUT_KEPT_STALE),
+                    kept_case::<OV>(side, fixed, MUT_KEPT_STALE),
+                ];
+                assert!(
+                    c.iter().all(|&(ok, _)| !ok),
+                    "side {side} {fixed:?}: the stale control kept the bits"
+                );
+            }
+        }
+    }
 
     /// `parts_of` as it was: the whole integer in 128-bit limbs, two's complement negated, each chunk read at its place
     fn parts_ref(d: &[L8], ln: usize, e: i32, out: &mut [f64]) {

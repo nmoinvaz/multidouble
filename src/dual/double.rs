@@ -24,6 +24,15 @@ impl<S: Simd> Lane for DV<S> {
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_expansion(x, y, acc)
     }
+    fn block_mul_kept(
+        x: &[Self],
+        y: &[Self],
+        acc: &mut [Self::Acc],
+        kept: &mut crate::series::Kept,
+        fixed: crate::series::Fixed,
+    ) {
+        crate::series::block_mul_expansion_kept(x, y, acc, kept, fixed)
+    }
     type S = S;
     type Acc = DDotAcc<S>;
     dd_param!();
