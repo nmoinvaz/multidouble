@@ -6,7 +6,7 @@ import ExpansionBounds.Sloppy8
 
 DIV's `κ_DIV` evaluated in rational arithmetic, as `div_consts.py` computes it: `κ_DIV ≤ 2^{26.0}` on `H(1)` and
 `2^{27.48}` on `H(2)`, so `|a/b - x| ≤ (1 + 2^{-25.5})2^{-424}|a/b|` on `H(2)` operands. The kernel evaluates the
-rational mirror `kdivQ` (`DivEval.lean`), whose exact rationals reach about 3800 digits.
+rational mirror `kdivQ` (`DivEval.lean`), whose exact rationals reach about 2850 digits.
 -/
 
 namespace ExpansionBounds

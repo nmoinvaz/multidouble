@@ -4,8 +4,9 @@ import ExpansionBounds.Div
 # Proposition 24 (d): DIV errs by `u^n|a/b|`
 
 DIV of `a = (1, 0, …, 0)` and `b = (-1, u, 0, …, 0)`, both on `H(1)`, has remainders `r^{(k)} = (u^k, 0, …, 0)` and
-quotient terms `q_k = -u^k`: the products `b_0q_k = u^k` and `b_1q_k = -u^{k+1}` are exact, so the levels of the update
-are `(0, u^{k+1}, 0, …, 0)` with every error zero, and their renormalization is `(u^{k+1}, 0, …, 0)`. `Ren_n` commutes
+quotient terms `q_k = -u^k`: the products `b_0q_k = u^k` and `b_1q_k = -u^{k+1}` are exact, so the levels of the update,
+in all `n + 1` levels or in `L + 1` with `L ≥ 2`, are `(0, u^{k+1}, 0, …, 0)` with every error zero, and their
+renormalization is `(u^{k+1}, 0, …, 0)`. `Ren_n` commutes
 with negation, so by Theorem 9 (c) the result is `-(1, u, …, u^{n-1})`, and as `a/b = -1/(1 - u)` the error is
 `u^n/(1 - u) = u^n|a/b|`.
 -/
@@ -105,40 +106,48 @@ omit [Prec_gt_0 p] in
 /-- the operand `b = (-1, u, 0, …, 0)` of Proposition 24 (d) -/
 noncomputable def sharpDb (i : ℕ) : ℝ := if i = 0 then -1 else if i = 1 then u p else 0
 
+/-- the products of an update on `r = (u^k, 0, …, 0)` with `q = -u^k` are exact: `b_0q = u^k`, `b_1q = -u^{k+1}` -/
+theorem sharp_tp (k i : ℕ) : twoProd p (sharpDb p i) (-(u p ^ k)) =
+    (if i = 0 then u p ^ k else if i = 1 then -(u p ^ (k + 1)) else 0, 0) := by
+  have hFu := F_u_pow p
+  rcases (show i = 0 ∨ i = 1 ∨ 2 ≤ i by omega) with rfl | rfl | hi
+  · have h : sharpDb p 0 * -(u p ^ k) = u p ^ k := by simp [sharpDb]
+    rw [twoProd_exact p (by rw [h]; exact hFu k), h]
+    simp
+  · have h : sharpDb p 1 * -(u p ^ k) = -(u p ^ (k + 1)) := by simp [sharpDb]; ring
+    rw [twoProd_exact p (by rw [h]; exact F_neg p (hFu _)), h]
+    simp
+  · simp only [sharpDb, show i ≠ 0 by omega, show i ≠ 1 by omega, ite_false]
+    exact twoProd_zero_left p _
+
+/-- the two-sums of an update on `r = (u^k, 0, …, 0)` with `q = -u^k`: `s = (0, u^{k+1}, 0, …, 0)`, `t = 0` -/
+theorem sharp_st (hp : 1 < p) (k i : ℕ) :
+    smfST p (fun i => if i = 0 then u p ^ k else 0) (sharpDb p) (-(u p ^ k)) i =
+      (if i = 1 then u p ^ (k + 1) else 0, 0) := by
+  have hFu := F_u_pow p
+  simp only [smfST, sharp_tp]
+  rcases (show i = 0 ∨ i = 1 ∨ 2 ≤ i by omega) with rfl | rfl | hi
+  · simp only [ite_true]
+    have h1 := facts_a p hp (hFu k) (F_neg p (hFu k))
+    have hs : (twoSum p (u p ^ k) (-(u p ^ k))).1 = 0 := by
+      show RN p (u p ^ k + -(u p ^ k)) = 0
+      rw [add_neg_cancel, RN_zero]
+    rw [hs, add_neg_cancel, zero_add] at h1
+    exact Prod.ext hs h1.1
+  · simp only [one_ne_zero, ite_false, ite_true, neg_neg]
+    exact twoSum_zero_left p hp (hFu _)
+  · simp only [show i ≠ 0 by omega, show i ≠ 1 by omega, ite_false, neg_zero]
+    exact twoSum_zero p (F_zero p)
+
 /-- one update on `r = (u^k, 0, …, 0)` with `q = -u^k`: the levels are `(0, u^{k+1}, 0, …, 0)` -/
 theorem smf_sharp_levels (hp : 1 < p) (hn : 2 ≤ n) (k : ℕ) :
     smfLevels p n (fun i => if i = 0 then u p ^ k else 0) (sharpDb p) (-(u p ^ k)) =
       fun j => if j = 1 then u p ^ (k + 1) else 0 := by
+  have hFu := F_u_pow p
+  have htp := sharp_tp p k
+  have hst := sharp_st p hp k
   set r : ℕ → ℝ := fun i => if i = 0 then u p ^ k else 0 with hr
   set q : ℝ := -(u p ^ k) with hq
-  have hFu := F_u_pow p
-  have htp : ∀ i, twoProd p (sharpDb p i) q =
-      (if i = 0 then u p ^ k else if i = 1 then -(u p ^ (k + 1)) else 0, 0) := by
-    intro i
-    rcases (show i = 0 ∨ i = 1 ∨ 2 ≤ i by omega) with rfl | rfl | hi
-    · have h : sharpDb p 0 * q = u p ^ k := by simp [sharpDb, hq]
-      rw [twoProd_exact p (by rw [h]; exact hFu k), h]
-      simp
-    · have h : sharpDb p 1 * q = -(u p ^ (k + 1)) := by simp [sharpDb, hq]; ring
-      rw [twoProd_exact p (by rw [h]; exact F_neg p (hFu _)), h]
-      simp
-    · simp only [sharpDb, show i ≠ 0 by omega, show i ≠ 1 by omega, ite_false]
-      exact twoProd_zero_left p q
-  have hst : ∀ i, smfST p r (sharpDb p) q i = (if i = 1 then u p ^ (k + 1) else 0, 0) := by
-    intro i
-    simp only [smfST, htp]
-    rcases (show i = 0 ∨ i = 1 ∨ 2 ≤ i by omega) with rfl | rfl | hi
-    · simp only [hr, ite_true]
-      have h1 := facts_a p hp (hFu k) (F_neg p (hFu k))
-      have hs : (twoSum p (u p ^ k) (-(u p ^ k))).1 = 0 := by
-        show RN p (u p ^ k + -(u p ^ k)) = 0
-        rw [add_neg_cancel, RN_zero]
-      rw [hs, add_neg_cancel, zero_add] at h1
-      exact Prod.ext hs h1.1
-    · simp only [hr, one_ne_zero, ite_false, ite_true, neg_neg]
-      exact twoSum_zero_left p hp (hFu _)
-    · simp only [hr, show i ≠ 0 by omega, show i ≠ 1 by omega, ite_false, neg_zero]
-      exact twoSum_zero p (F_zero p)
   set s1 : ℕ → ℝ := fun j => if j = 1 then u p ^ (k + 1) else 0 with hs1
   have hs1F : ∀ j, F p (s1 j) := fun j => by
     simp only [hs1]; split_ifs
@@ -168,6 +177,56 @@ theorem smf_sharp_levels (hp : 1 < p) (hn : 2 ≤ n) (k : ℕ) :
   · exact Or.inl ⟨l + 1, by rw [hst]⟩
   · exact Or.inl ⟨l + 1, by rw [htp, neg_zero]⟩
 
+/-- one update in `L + 1` levels, `2 ≤ L`, on `r = (u^k, 0, …, 0)` with `q = -u^k`: the levels are
+`(0, u^{k+1}, 0, …, 0)` -/
+theorem smfT_sharp_levels (hp : 1 < p) {L : ℕ} (hL : 2 ≤ L) (k : ℕ) :
+    smfLevelsT p L (fun i => if i = 0 then u p ^ k else 0) (sharpDb p) (-(u p ^ k)) =
+      fun j => if j = 1 then u p ^ (k + 1) else 0 := by
+  have hFu := F_u_pow p
+  have htp := sharp_tp p k
+  have hst := sharp_st p hp k
+  set r : ℕ → ℝ := fun i => if i = 0 then u p ^ k else 0 with hr
+  set q : ℝ := -(u p ^ k) with hq
+  set s1 : ℕ → ℝ := fun j => if j = 1 then u p ^ (k + 1) else 0 with hs1
+  have hs1F : ∀ j, F p (s1 j) := fun j => by
+    simp only [hs1]; split_ifs
+    · exact hFu _
+    · exact F_zero p
+  have hA : runS p L ((List.range L).map fun i => LOp.assign i (smfST p r (sharpDb p) q i).1) 0 = s1 := by
+    rw [runS_assigns]
+    funext j
+    simp only [hst, hs1]
+    by_cases hj : j < L
+    · simp [hj]
+    · simp [hj, show j ≠ 1 by omega]
+  have hB : runS p L [LOp.assign L (r L), LOp.round (-(sharpDb p L * q))] s1 = s1 := by
+    have hrL : r L = 0 := by simp [hr, show L ≠ 0 by omega]
+    have hbL : sharpDb p L = 0 := by simp [sharpDb, show L ≠ 0 by omega, show L ≠ 1 by omega]
+    show Function.update (Function.update s1 L (r L)) L
+      (RN p (Function.update s1 L (r L) L + -(sharpDb p L * q))) = s1
+    rw [hrL, hbL]
+    simp only [Function.update_self, zero_mul, neg_zero, add_zero, RN_zero, Function.update_idem]
+    exact Function.update_eq_self_iff.mpr (by simp [hs1, show L ≠ 1 by omega])
+  unfold smfLevelsT
+  rw [runOps_s, smfOpsT, runS_append, runS_append]
+  show runS p L _ (runS p L _ (runS p L _ 0)) = s1
+  rw [hA, hB]
+  refine runS_zero p L _ (fun o ho => ?_) s1 hs1F
+  simp only [List.mem_flatMap, List.mem_range, List.mem_cons, List.mem_nil_iff, or_false] at ho
+  obtain ⟨l, -, rfl | rfl⟩ := ho
+  · exact Or.inl ⟨l + 1, by rw [hst]⟩
+  · exact Or.inl ⟨l + 1, by rw [htp, neg_zero]⟩
+
+/-- `Ren_n` of `(0, y, 0, …, 0)` as `L + 1` terms, `1 ≤ L ≤ n`, is `(y)` -/
+theorem ren_single_le (hp : 1 < p) (hn : 1 ≤ n) {L : ℕ} (hL : 1 ≤ L) (hLn : L ≤ n) {y : ℝ} (hy : F p y) :
+    ren p n L (fun j => if j = 1 then y else 0) = [y] := by
+  rw [ren_pad p n hLn _ fun i _ => by split_ifs; exacts [hy, F_zero p]]
+  have h : (fun i => if i ≤ L then (if i = 1 then y else 0) else 0) = fun j => if j = 1 then y else 0 := by
+    funext i
+    split_ifs <;> first | rfl | omega
+  rw [h]
+  exact ren_single p n hp hn hy
+
 /-- DIV's remainders on the operands of Proposition 24 (d) are `r^{(k)} = (u^k, 0, …, 0)` -/
 theorem divRem_sharp (hp : 1 < p) (hn : 2 ≤ n) :
     ∀ k, divRem p n sharpDa (sharpDb p) k = fun i => if i = 0 then u p ^ k else 0
@@ -179,10 +238,15 @@ theorem divRem_sharp (hp : 1 < p) (hn : 2 ≤ n) :
       simp only [ite_true, sharpDb, div_neg, div_one]
       rw [RN_neg, RN_of_F p (F_u_pow p k)]
     funext i
-    show (smfOp p n (divRem p n sharpDa (sharpDb p) k) (sharpDb p)
+    show (divStep p n k (divRem p n sharpDa (sharpDb p) k) (sharpDb p)
       (RN p (divRem p n sharpDa (sharpDb p) k 0 / sharpDb p 0))).getD i 0 = _
-    rw [hq, smfOp, ih, smf_sharp_levels p n hp hn k, ren_single p n hp (by omega) (F_u_pow p _)]
-    rcases i with _ | i <;> simp
+    rw [hq, ih, divStep]
+    by_cases hk : 2 ≤ k ∧ k < n
+    · rw [ite_eq_left hk, smfOpT, smfT_sharp_levels p hp (by omega) k,
+        ren_single_le p n hp (by omega) (by omega) (by omega) (F_u_pow p _)]
+      rcases i with _ | i <;> simp
+    · rw [ite_eq_right hk, smfOp, smf_sharp_levels p n hp hn k, ren_single p n hp (by omega) (F_u_pow p _)]
+      rcases i with _ | i <;> simp
 
 omit [Prec_gt_0 p] in
 /-- the operands of Proposition 24 (d) satisfy `H(1)` -/
