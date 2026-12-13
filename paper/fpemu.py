@@ -385,14 +385,33 @@ def od_sub_mul_f(r, b, q, mode=None):
     return renorm(s, n, mode)
 
 
+def od_sub_mul_f_to(r, b, q, M, n, mode=None):
+    """SMF in M <= n levels: levels 0..M-2 by TwoSum, level M-1 = RN(r_{M-1} - b_{M-1} q) by one FMA, the parts and
+    products below it dropped, then Ren_n of the M levels, which is exact"""
+    s = [PZ] * M
+    t = [PZ] * M
+    e = [PZ] * M
+    for i in range(M - 1):
+        p, pe = two_prod(b[i], q)
+        s[i], t[i] = two_sum(r[i], neg(p))
+        e[i] = neg(pe)
+    s[M - 1] = fma(neg(b[M - 1]), q, r[M - 1])
+    for l in range(M - 1):
+        dep(s, l + 1, t[l])
+        dep(s, l + 1, e[l])
+    return renorm(s, n, mode)
+
+
 def od_div(a, b, mode=None):
+    """DIV: n + 1 quotient terms, the remainder before term k in min(n + 1, n + 3 - k) levels"""
     n = len(a)
     qs = [PZ] * (n + 1)
     r = list(a)
     qs[0] = div(r[0], b[0])
     for k in range(1, n + 1):
         if not (k == 5 and DROP == 'div_rem'):
-            r = od_sub_mul_f(r, b, qs[k - 1], mode)
+            M = n + 3 - k
+            r = od_sub_mul_f(r, b, qs[k - 1], mode) if M > n else od_sub_mul_f_to(r, b, qs[k - 1], M, n, mode)
         qs[k] = div(r[0], b[0])
     return renorm(qs, n, mode)
 

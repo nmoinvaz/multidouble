@@ -47,6 +47,34 @@ def smf_step(P, Qk, n, theta, u):
     return dict(X=X, eps=eps, P=Pn, Rr=Rr)
 
 
+def smf_trunc_step(P, Qk, n, M, theta, u):
+    """the update in M <= n levels: levels 0..M-2 by TwoSum, level L = M-1 assigned r_L with b_L q rounded in, the
+    errors of the levels above deposited (Lemma 11 with n := L, Q = 2M - 1); the parts r_i and products b_i q with
+    i >= M dropped (Delta); Ren_n of M <= n levels exact (Theorem 9(a)), its part bounds from the levels padded with
+    zeros to n + 1"""
+    rho = Fr(theta) * u
+    L = M - 1
+    G = [u * (P[0] + Qk)] + [P[i] + (1 + u) * rho ** i * Qk for i in range(1, L)]
+    A = [(1 + u) * G[0]] + [(1 + u) * G[m] + u * G[m - 1] + u * rho ** (m - 1) * Qk for m in range(1, L)]
+    A.append(P[L] + rho ** L * Qk + u * G[L - 1] + u * rho ** (L - 1) * Qk)
+    T = [0] + [2 * m for m in range(1, L)]
+    Q = 2 * M - 1
+    D = [A[0]]; X = []
+    for m in range(L):
+        Cm = T[m] * u * D[m] / (1 - T[m] * u)
+        X.append(D[m] / (1 - T[m] * u))
+        D.append(A[m + 1] + Cm)
+    X.append(D[L] / (1 - Q * u))
+    Rr = Q * u * D[L] / (1 - Q * u)
+    Delta = sum(P[M:]) + Qk * sum(rho ** i for i in range(M, n))
+    V, sig = vec_bounds(X + [Fr(0)] * (n + 1 - M), u, n)
+    W = [sum(V[j] for j in range(k + 1, n + 1)) for k in range(n + 1)]
+    Pn = [(1 + u) * (sig[0] + W[1])]
+    for i in range(1, n):
+        Pn.append((1 + u) * (u * Pn[i - 1] + W[i]) if i < M else Fr(0))
+    return dict(X=X, eps=Rr + Delta, P=Pn, Rr=Rr, Delta=Delta)
+
+
 def div_consts(n, p, theta):
     u = Fr(1, 2 ** p)
     rho = Fr(theta) * u
@@ -58,7 +86,9 @@ def div_consts(n, p, theta):
         Qs.append(Qk)
         if k == n:
             break
-        st = smf_step(P, Qk, n, theta, u)
+        # the update before term k + 1 in M = n + 2 - k levels; all n + 1 for k <= 1
+        M = n + 2 - k
+        st = smf_step(P, Qk, n, theta, u) if M > n else smf_trunc_step(P, Qk, n, M, theta, u)
         st['Pin'] = P; st['Qk'] = Qk
         steps.append(st)
         P = st['P']
@@ -84,7 +114,7 @@ if __name__ == '__main__':
     r = div_consts(8, p, 2)
     u = r['u']
     print('n=8 theta=2: P_0^(k)/u^k: [' + ', '.join(dec_up(st['Pin'][0] / u ** k, 2) for k, st in enumerate(r['steps'])) + ']')
-    print('             eps_k/u^(n+k): [' + ', '.join(lg2_up(st['eps'] / u ** (8 + k + 1), 2) for k, st in enumerate(r['steps']))
-          + '] (log2, units u^(n+k+1))')
+    print('             eps_k/u^(n+1): [' + ', '.join(lg2_up(st['eps'] / u ** 9, 2) for st in r['steps'])
+          + '] (log2)')
     print(f'             Theta_0/u^9 = 2^{lg2_up(r["tau"] / u ** 9, 2)}, Theta/u^9 = 2^{lg2_up(r["Theta"] / u ** 9, 2)}, '
           f'kappa_DIV = 2^{lg2_up(r["K"], 2)}')
