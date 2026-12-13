@@ -403,14 +403,14 @@ def fingerprints():
     return out
 
 
-# recorded on macOS ARM64 (NEON)
+# recorded on macOS ARM64 (NEON), again with 9.0.0's double-double divide
 PINNED = {
-    "inv Hilbert 13": "8e5c68b45063ebb737833c490c89fc0f65e6911815646ed3dd47ee6060629c3a",
-    "inv LCG 12": "96d1fc63ce63cd2da33080629337d3c76f502ae84287db3e731a8b1dc1231bd2",
-    "lstsq Vandermonde 40 x 22": "8c85d17e32c7054fdac468600e5030a0613a4498e6d9891aec8e5da0e310a494",
-    "lstsq LCG 25 x 9": "d677a56f9968aca30cf25edb666fe2a86a18e484dce3606480ff61c528321f55",
-    "eigh Hilbert 12": "9e7633ba3e871a0bd5d1fbd1a7464e91b8257e21bee22794dc07f272468bf764",
-    "eigh LCG 10 symmetric": "513c5be390d2ac390a2bfb7d1a4aba54433d2f7a36c7a6bc14c596555b981534",
+    "inv Hilbert 13": "fef13ffb05cd7b27d43809e31cd25d0de7b0e8ed2a024a4065eefeeb9e4ca84f",
+    "inv LCG 12": "fcb396300eb9f22a5bda7a23930483b64699fa59025a55cb78c46eb23b3ef9ec",
+    "lstsq Vandermonde 40 x 22": "451a31b3af3ea7533fad2fe5eb9fde90c8e963b96f22052c609a713399591ce8",
+    "lstsq LCG 25 x 9": "88682a9311383f093d96d13877f59acef42de2c5da92f0929f7e209102d49847",
+    "eigh Hilbert 12": "414d7a1633d33b5a72112b3939b5c0b79f529859a91804aeb08d1e94378b0314",
+    "eigh LCG 10 symmetric": "12b1df3cffd74906d32db7569a4f21558de99364cb4a8e1ae0bad654088c7501",
 }
 
 

@@ -136,13 +136,26 @@ impl<S: Simd> DV<S> {
     /// several divisions by one b share it (on AVX-512 its reciprocal).
     #[inline(always)]
     pub fn div_by(self, b: Self, r: Divisor<S>) -> Self {
-        let q1 = self.hi.div_by(r);
-        let t = self - b.mul_v(q1);
-        let q2 = t.hi.div_by(r);
-        let t = t - b.mul_v(q2);
-        let q3 = t.hi.div_by(r);
-        let (q1, q2) = quick_two_sum(q1, q2);
-        DV { hi: q1, lo: q2 }.add_v(q3)
+        self.div_with(b, |x| x.div_by(r))
+    }
+    /// `DD`'s `/` on all lanes, bitwise the same per lane, with q(x) = x / b.hi
+    #[inline(always)]
+    fn div_with(self, b: Self, q: impl Fn(V8<S>) -> V8<S>) -> Self {
+        let q1 = q(self.hi);
+        let rho = b.hi.neg().fma(q1, self.hi);
+        let (ph, pl) = two_prod(b.lo, q1);
+        let (s, se) = two_sum(self.lo, ph.neg());
+        let (r1h, e1) = two_sum(rho, s);
+        let r1l = e1.add(se).sub(pl);
+        let q2 = q(r1h);
+        let r2 = b.hi.neg().fma(q2, r1h).add(b.lo.neg().fma(q2, r1l));
+        let q3 = q(r2);
+        let (h, l) = quick_two_sum(q1, q2);
+        let (h, l) = quick_two_sum(h, l.add(q3));
+        DV {
+            hi: h,
+            lo: l.add(V8::zero()),
+        }
     }
     /// The square root on every lane, each lane bitwise `DD::sqrt` of its value: a zero, negative, infinite or NaN hi
     /// gives hi's root with lo = 0, and a hi below 2^-968 is scaled by 2^972 before the root and by 2^-486 after.
@@ -223,13 +236,7 @@ impl<S: Simd> Div for DV<S> {
     type Output = Self;
     #[inline(always)]
     fn div(self, b: Self) -> Self {
-        let q1 = self.hi.div(b.hi);
-        let r = self - b.mul_v(q1);
-        let q2 = r.hi.div(b.hi);
-        let r = r - b.mul_v(q2);
-        let q3 = r.hi.div(b.hi);
-        let (q1, q2) = quick_two_sum(q1, q2);
-        DV { hi: q1, lo: q2 }.add_v(q3)
+        self.div_with(b, |x| x.div(b.hi))
     }
 }
 

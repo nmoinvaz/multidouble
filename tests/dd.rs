@@ -97,6 +97,10 @@ fn mul_within_bound() {
     println!("mul: worst {worst:.3} u^2");
 }
 
+/// `/` within u^2 + 64 u^3: the rounding of its last part, at most u^2 of the quotient, and the first two
+/// remainders' roundings, about 56 u^3 to first order
+const DIV_BOUND: f64 = 1.0 + 64.0 * 1.1102230246251565e-16;
+
 #[test]
 fn div_within_bound() {
     let mut r = Rng(4);
@@ -105,13 +109,55 @@ fn div_within_bound() {
         let (a, b) = (r.dd(20), r.dd(20));
         let q = a / b;
         assert!(normalized(q));
-        // q b - a, exactly, relative to a: the quotient's relative error to first order
-        let res = exact(q).mul(&exact(b)).sub(&exact(a));
-        let e = res.ratio(&exact(a)).abs() / U2;
+        let e = quotient_err(q, a, b);
         worst = worst.max(e);
-        assert!(e <= 8.0, "{a:?} / {b:?}: {e} u^2");
+        assert!(e <= DIV_BOUND, "{a:?} / {b:?}: {e} u^2");
     }
     println!("div: worst {worst:.3} u^2");
+}
+
+/// `/` within its bound on the quotients that come nearest it: q = b (1 + u + t u^2) for t in [0, 2), with b.lo
+/// near +-u b.hi, where q1 + q2 can fall just short of a rounding tie and the last part's rounding costs up to u^2.
+/// The inputs must reach 0.99 u^2, so that they test the bound's leading term.
+#[test]
+fn div_near_ties_within_bound() {
+    let mut r = Rng(15);
+    let u = 2f64.powi(-53);
+    let mut worst: f64 = 0.0;
+    for _ in 0..N {
+        let bh = 1.0 + r.unit();
+        let b = DD::new(bh, r.sym().signum() * (0.5 + 0.5 * r.unit()) * u * bh);
+        let p = exact(b).mul(&Dy::sum(&[1.0, u, 2.0 * r.unit() * u * u]));
+        let hi = p.to_f64();
+        let a = DD::new(hi, p.sub(&Dy::from_f64(hi)).to_f64());
+        let q = a / b;
+        assert!(normalized(q));
+        let e = quotient_err(q, a, b);
+        worst = worst.max(e);
+        assert!(e <= DIV_BOUND, "{a:?} / {b:?}: {e} u^2");
+    }
+    println!("div near ties: worst {worst:.6} u^2");
+    assert!(worst > 0.99, "the inputs reach only {worst} u^2");
+}
+
+/// The checks can fail: a quotient that ignores the dividend's low part breaks the bound, and so does one whose low
+/// part is moved by 3 u^2 of the quotient, which by the bound errs by at least 2 u^2 - 64 u^3.
+#[test]
+fn control_fires_for_div() {
+    let mut r = Rng(16);
+    let caught = (0..1000).any(|_| {
+        let (a, b) = (r.dd(20), r.dd(20));
+        quotient_err(DD::from_f64(a.hi) / b, a, b) > DIV_BOUND
+    });
+    assert!(caught);
+    let shift = 3.0 * 2f64.powi(-106);
+    let moved = (0..1000).all(|_| {
+        let (a, b) = (r.dd(20), r.dd(20));
+        let q = a / b;
+        let q = DD::new(q.hi, q.lo + shift * q.hi);
+        quotient_err(q, a, b) > DIV_BOUND
+    });
+    assert!(moved);
 }
 
 /// q b - a relative to a, in units of u^2: exactly the relative error of q as a / b
@@ -173,7 +219,7 @@ fn exact_pow(a: DD, n: u32) -> Dy {
 }
 
 /// `sqr` within the multiply's 5 u^2, and `powi` within 5 (|n| - 1) u^2, the first-order sum of its |n| - 1
-/// multiplications' bounds (each squaring doubles the error of what it squares), plus the divide's 8 u^2 for n < 0,
+/// multiplications' bounds (each squaring doubles the error of what it squares), plus the divide's u^2 for n < 0,
 /// measured there as the residual a^|n| x - 1. Thresholds fixed before the first run.
 #[test]
 fn sqr_and_powi_within_bounds() {
@@ -194,7 +240,10 @@ fn sqr_and_powi_within_bounds() {
             (rel_err(p, &exact_pow(a, k)), 5.0 * k.saturating_sub(1) as f64)
         } else {
             let res = exact(p).mul(&exact_pow(a, k)).sub(&Dy::from_f64(1.0));
-            (res.ratio(&Dy::from_f64(1.0)).abs() / U2, 5.0 * (k - 1) as f64 + 8.0)
+            (
+                res.ratio(&Dy::from_f64(1.0)).abs() / U2,
+                5.0 * (k - 1) as f64 + DIV_BOUND,
+            )
         };
         worst_pow = worst_pow.max(if thr > 0.0 { e / thr } else { e });
         assert!(e <= thr, "{a:?}.powi({n}): {e} u^2 > {thr}");
@@ -560,8 +609,8 @@ fn dd_outputs(nudge: bool) -> Vec<Vec<u64>> {
 }
 
 /// The double-double outputs pinned bit for bit on fixed inputs, against hashes recorded with
-/// 4.1.1: the scalar operations, and on the lanes those without a scalar twin and the dot
-/// accumulator. Every backend gives these bits (tests/lanes.rs checks the lanes against the
+/// 4.1.1 (the division's with 9.0.0): the scalar operations, and on the lanes those without a
+/// scalar twin and the dot accumulator. Every backend gives these bits (tests/lanes.rs checks the lanes against the
 /// scalar arithmetic). Control: the first input's last bit flipped changes every group's hash.
 #[test]
 fn dd_outputs_are_pinned() {
@@ -575,8 +624,8 @@ fn dd_outputs_are_pinned() {
     let want: [u64; 5] = [
         0x5c8f_9441_3619_2b66,
         0x855a_1020_6b1a_ff1a,
-        0xe3b9_1a9f_5250_529f,
-        0x0537_7e0c_19a4_3dcf,
+        0x1a37_9fee_8045_6a01,
+        0x38fd_f815_c2ed_edd3,
         0xd029_233f_9485_1d15,
     ];
     common::assert_pinned(&names, &dd_outputs(false), &dd_outputs(true), &want);

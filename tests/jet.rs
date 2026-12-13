@@ -444,9 +444,10 @@ fn fold_bits(h: u64, j: &[Dv]) -> u64 {
     h
 }
 
-/// The double-double jet's outputs pinned bit for bit, on fixed inputs, against hashes recorded before the
-/// quad-double jet was added: products, quotients, `mulp`, `addp`, `Series` products and quotients, and a rational
-/// function of the series variable. Every backend gives these bits (the lanes are the scalar arithmetic's).
+/// The double-double jet's outputs pinned bit for bit, on fixed inputs, against hashes recorded before the quad-double
+/// jet was added and again with 9.0.0's double-double divide: products, quotients, `mulp`, `addp`, `Series` products
+/// and quotients, and a rational function of the series variable. Every backend gives these bits (the lanes are the
+/// scalar arithmetic's).
 #[test]
 fn double_double_jet_outputs_are_pinned() {
     let mut r = Rng(70);
@@ -479,11 +480,11 @@ fn double_double_jet_outputs_are_pinned() {
     }
     let want: [u64; 6] = [
         0x1f21_5dfc_52e4_62f6,
-        0x2aff_9969_83fe_052b,
+        0xdacf_7457_7628_7786,
         0x6874_4fd9_ea97_cf9c,
-        0x74e5_4d14_3ccd_0375,
-        0x7f61_37f5_1e60_151f,
-        0x014c_8abc_383e_53fe,
+        0xb43d_f249_e224_bda5,
+        0x0dbc_37c4_4d36_e417,
+        0xb1c7_5840_8476_57e6,
     ];
     let names = [
         "product",

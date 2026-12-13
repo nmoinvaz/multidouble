@@ -326,7 +326,7 @@ gives up in parentheses.
 |---|---|---|---|
 | add, subtract | 3 u² (1.6), proven | 8 u⁴ (3) | u⁸ (0), proven |
 | multiply | 5 u² (2.3) | 16 u⁴ (4) | u⁸ (0), proven |
-| divide | 8 u² (3) | 32 u⁴ (5) | u⁸ (0), proven |
+| divide | u² (0) | 32 u⁴ (5) | u⁸ (0), proven |
 | square root | 25/8 u² (1.6), proven | 32 u⁴ (5) | 3 u⁸ (1.6), proven |
 | exp | 5.465 u² (2.5), proven | 64 u⁴ (6) | 3.661 u⁸ (1.9), proven |
 | ln | 15.351 u² (3.9), proven | 64 u⁴ (6) | 9.926 u⁸ (3.3), proven |
@@ -338,7 +338,8 @@ A proven bound holds for every input that meets its hypotheses: for the octo-dou
 Theorem 3.1 of Joldes, Muller and Popescu (2017) [[1]](#ref-jmp17), `fast_div`'s is their Theorem 7.1, which Muller and
 Rideau (2022) [[2]](#ref-mr22) proved formally, the square root's is Theorem 3.5 of Lefèvre, Louvet, Muller, Picot and
 Rideau (2023) [[3]](#ref-llmpr23), and the elementary functions' follow from the published bounds of the double-word
-operations they use. The double-double multiply's 5 u² is the tested threshold; the paper proves (6 + 2u)u²/(1 − u)²,
+operations they use. The double-double multiply's 5 u² and divide's u² (plus 64 u³) are the tested thresholds; the
+divide's last rounding reaches u² on quotients just past a rounding tie. The paper proves (6 + 2u)u²/(1 − u)²,
 about 6 u², for every pair of double-words, and `mul_recip`'s 7 u² and 2.00003 u⁸ for the double- and octo-double. The
 octo-double bounds are proved in [the paper](paper/expansion-error-bounds.pdf), where the add, multiply, divide and
 square root each have a second term at most 2⁻¹⁵ of the first. The quad-double bounds are the thresholds the tests
@@ -368,7 +369,7 @@ The largest errors the tests measured on generated inputs, against exact arithme
 
 | Operation | double-double | quad-double | octo-double |
 |---|---|---|---|
-| add, multiply, divide | 1.66, 3.12, 1.54 u² | | below 0.01 u⁸ |
+| add, multiply, divide | 1.66, 3.12, 1.00 u² | | below 0.01 u⁸ |
 | exp, ln | 1.04, 1.27 u² | 0.55, 0.58 u⁴ | 0.25, 0.0070 u⁸ |
 | sin and cos, tan | 1.82, 4.07 u² | 1.24, 7.18 u⁴ | 0.48, 0.32 u⁸ |
 

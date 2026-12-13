@@ -2414,10 +2414,11 @@ fn dd_lu_outputs(nudge: bool) -> Vec<Vec<u64>> {
     w
 }
 
-/// The double-double LUs' outputs pinned bit for bit on fixed systems, against hashes recorded
-/// with 4.1.1: `DDLu`'s factors (unblocked and blocked), its solves and transposed solves, and
-/// `solve_many`, and `StaircaseLu`'s solves. Every backend gives these bits. Control: one matrix
-/// entry's and one right-hand side's last bit flipped changes every group's hash.
+/// The double-double LUs' outputs pinned bit for bit on fixed systems, against hashes recorded with
+/// 4.1.1 and again with 9.0.0's double-double divide: `DDLu`'s factors (unblocked and blocked), its
+/// solves and transposed solves, and `solve_many`, and `StaircaseLu`'s solves. Every backend gives
+/// these bits. Control: one matrix entry's and one right-hand side's last bit flipped changes every
+/// group's hash.
 #[test]
 fn dd_lu_pinned_bits() {
     let names = [
@@ -2427,9 +2428,9 @@ fn dd_lu_pinned_bits() {
         "StaircaseLu solves",
     ];
     let want: [u64; 4] = [
-        0x8e3a_e860_eecc_2d17,
-        0xe5e9_7df9_7f28_dfa5,
-        0xb206_154b_6241_e18f,
+        0x76c8_8a91_1931_7e2d,
+        0xbebf_eab4_4921_c416,
+        0x910b_12e4_0f30_9d3c,
         0xbdec_2753_3135_a6d9,
     ];
     common::assert_pinned(&names, &dd_lu_outputs(false), &dd_lu_outputs(true), &want);
