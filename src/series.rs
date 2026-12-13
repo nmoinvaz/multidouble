@@ -1495,7 +1495,6 @@ fn mirror_blocks(nb: usize) -> impl Iterator<Item = (usize, usize)> {
 /// frame, t and L
 type XKey = (usize, usize, usize, usize, [i32; LN], usize, usize);
 
-/// scratch of a block pair
 /// The factor of a square that the next squares of its side share: a relaxed product's squares at (m s + 1, s + 1)
 /// share y's block from s + 1, their transposes x's
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1542,6 +1541,7 @@ impl<S: Simd> KeptT<S> {
     }
 }
 
+/// scratch of a block pair
 struct Work<S: Simd> {
     xs: Vec<C8<S>>,
     /// what xs is the whole forward transform of, in this call
