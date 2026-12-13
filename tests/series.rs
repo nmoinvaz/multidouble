@@ -28,7 +28,7 @@ use common::Rng;
 use multidouble::dd::DD;
 use multidouble::dual::Lane;
 use multidouble::field::{cs_range, Fl};
-use multidouble::native::{Du, DV, OV, QV, V8};
+use multidouble::native::{Du, Dun, Ou, Qu, Qun, DV, OV, QV, V8};
 use multidouble::od::OD;
 use multidouble::qd::QD;
 use multidouble::series::{
@@ -627,7 +627,8 @@ fn mullow_empty() {
 
 const B: usize = 2;
 
-/// a field series from per-index point values and tangents: coefficient i, point p = 8 b + l
+/// a field series from per-index point values and tangents: coefficient i, point p = 8 b + l. Tangent k of a lane with
+/// several (`Lane::NTD`) takes t at point p + k, wrapping, so that each tangent differs from the others.
 fn field_series<T: Lane<S = Native>>(
     n: usize,
     v: impl Fn(usize, usize) -> DD,
@@ -639,19 +640,28 @@ fn field_series<T: Lane<S = Native>>(
     };
     (0..n)
         .map(|i| {
-            let (fv, ft) = (load(&|p| v(i, p)), load(&|p| t(i, p)));
-            Fl(std::array::from_fn(|b| T::from_vt(fv.0[b], ft.0[b])))
+            let fv = load(&|p| v(i, p));
+            let ft: Vec<Fl<DV, B>> = (0..T::NTD.max(1)).map(|k| load(&|p| t(i, (p + k) % (8 * B)))).collect();
+            Fl(std::array::from_fn(|b| {
+                let tb: Vec<DV> = ft.iter().map(|f| f.0[b]).collect();
+                T::from_vt_n(fv.0[b], &tb)
+            }))
         })
         .collect()
 }
 
-/// u and v bit for bit: every lane vector's value and tangent in octo-double
+/// u and v bit for bit: every lane vector's value and tangents in octo-double
 fn same<T: Lane<S = Native>>(u: &[Fl<T, B>], v: &[Fl<T, B>]) -> bool {
     let bits = |x: OV| x.c.map(|p| p.to_array().map(f64::to_bits));
+    let coefs = 0..=T::NTD.max(1);
     u.len() == v.len()
-        && u.iter()
-            .zip(v)
-            .all(|(p, q)| (0..B).all(|b| (0..2).all(|c| bits(p.0[b].coef_od(c)) == bits(q.0[b].coef_od(c)))))
+        && u.iter().zip(v).all(|(p, q)| {
+            (0..B).all(|b| {
+                coefs
+                    .clone()
+                    .all(|c| bits(p.0[b].coef_od(c)) == bits(q.0[b].coef_od(c)))
+            })
+        })
 }
 
 /// The planted quotient y = r / a solved online, y_k = r_k - sum_(i=1..=k) a_i y_(k-i) (a_0 = 1), by the relaxed
@@ -925,8 +935,13 @@ fn relaxed_kept_transforms_keep_the_bits() {
         relaxed_kept_same::<OV>(1200),
         relaxed_kept_same::<QV>(1200),
         relaxed_kept_same::<DV>(2600),
+        relaxed_kept_same::<Ou>(1200),
+        relaxed_kept_same::<Qu>(1200),
+        relaxed_kept_same::<Qun<2>>(1200),
+        relaxed_kept_same::<Du>(2600),
+        relaxed_kept_same::<Dun<2>>(2600),
     ];
-    println!("relaxed kept against not kept, (equal, control differs) for OV QV DV: {all:?}");
+    println!("relaxed kept against not kept, (equal, control differs) for OV QV DV Ou Qu Qun<2> Du Dun<2>: {all:?}");
     assert!(all.iter().all(|&(ok, _)| ok), "a kept transform changed a sum");
     assert!(all.iter().all(|&(_, d)| d), "the other-series control did not differ");
 }

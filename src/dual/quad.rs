@@ -109,6 +109,15 @@ impl<S: Simd> Lane for Qu<S> {
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual::<S, QV<S>, Self>(x, y, acc, |u| u.split())
     }
+    fn block_mul_kept(
+        x: &[Self],
+        y: &[Self],
+        acc: &mut [Self::Acc],
+        kept: &mut crate::series::Kept,
+        fixed: crate::series::Fixed,
+    ) {
+        crate::series::block_mul_dual_kept::<S, QV<S>, Self>(x, y, acc, |u| u.split(), kept, fixed)
+    }
     type S = S;
     type Acc = (QDotAcc<S>, QDotAcc<S>);
     dd_param!();
@@ -366,6 +375,15 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     /// the squares of the relaxed products: the value's and each tangent's two by `crate::series::mullow`, as `Qu`'s
     fn block_mul(x: &[Self], y: &[Self], acc: &mut [Self::Acc]) {
         crate::series::block_mul_dual_n::<S, QV<S>, Self, N>(x, y, acc, |u| (u.v, u.d))
+    }
+    fn block_mul_kept(
+        x: &[Self],
+        y: &[Self],
+        acc: &mut [Self::Acc],
+        kept: &mut crate::series::Kept,
+        fixed: crate::series::Fixed,
+    ) {
+        crate::series::block_mul_dual_n_kept::<S, QV<S>, Self, N>(x, y, acc, |u| (u.v, u.d), kept, fixed)
     }
     type S = S;
     type Acc = (QDotAcc<S>, [QDotAcc<S>; N]);
