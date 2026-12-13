@@ -638,7 +638,7 @@ fn outputs(nudged: bool) -> Vec<Vec<u64>> {
 #[test]
 fn bits_are_pinned() {
     let names = ["dual", "jet"];
-    let want = [0x2c26_6440_8a3c_ffcb, 0x67bf_7a91_0db3_1a7c];
+    let want = [0xd7e1_fa48_6959_baae, 0x67bf_7a91_0db3_1a7c];
     let bad = common::pin_mismatches(&names, &outputs(false), &outputs(true), &want);
     println!("{bad:?}");
     assert!(bad.is_empty(), "{bad:?}");

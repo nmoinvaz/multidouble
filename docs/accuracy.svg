@@ -85,8 +85,8 @@
 <text x="670.0" y="258.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1 u²</text>
 <text x="790.0" y="258.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1 u²</text>
 <text x="140.0" y="275.5" font-size="10" fill="#eb6834" text-anchor="end" font-weight="bold">QD</text>
-<g><rect x="498.5" y="266.0" width="11.0" height="11.0" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>divide, quad-double: tested bound 32 u⁴, 5.0 of 212 bits given up</title></g>
-<text x="670.0" y="275.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">32 u⁴</text>
+<g><rect x="386.5" y="266.0" width="11.0" height="11.0" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><title>divide, quad-double: tested bound 2 u⁴, 1.0 of 212 bits given up</title></g>
+<text x="670.0" y="275.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">2 u⁴</text>
 <text x="790.0" y="275.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">—</text>
 <text x="140.0" y="292.5" font-size="10" fill="#1baf7a" text-anchor="end" font-weight="bold">OD</text>
 <line x1="178.0" y1="288.5" x2="364.0" y2="288.5" stroke="#1baf7a" stroke-width="2"/>

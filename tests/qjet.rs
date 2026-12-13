@@ -590,17 +590,18 @@ fn qjet_outputs(nudge: bool) -> Vec<Vec<u64>> {
 }
 
 /// The quad-double jet's outputs pinned bit for bit on fixed inputs, against hashes recorded with
-/// 4.1.1: the product and quotient, `mulp` and `addp` with a series, the accumulator, and
-/// `QSeries`' product and quotient. Every backend gives these bits (tests/lanes.rs checks the lanes
-/// against `QSeries`). Control: the first input's last bit flipped changes every group's hash.
+/// 4.1.1 and again with 9.0.0's quad-double divide: the product and quotient, `mulp` and `addp`
+/// with a series, the accumulator, and `QSeries`' product and quotient. Every backend gives these
+/// bits (tests/lanes.rs checks the lanes against `QSeries`). Control: the first input's last bit
+/// flipped changes every group's hash.
 #[test]
 fn qjet_outputs_are_pinned() {
     let names = ["product and quotient", "mulp and addp", "accumulator", "QSeries"];
     let want: [u64; 4] = [
-        0x0aec_45a2_7d78_12a2,
+        0x96ad_a8e7_e3d7_bd53,
         0x6b6a_1318_cae3_2b5c,
         0x4b43_1851_478c_9631,
-        0x6ea7_7d1e_0053_392f,
+        0xd517_373c_2fc8_abde,
     ];
     common::assert_pinned(&names, &qjet_outputs(false), &qjet_outputs(true), &want);
 }

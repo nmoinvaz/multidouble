@@ -7,10 +7,11 @@
 //! the renormalization with its zero-skipping branches, the "sloppy" add (Cray-style bound) and the accurate merge
 //! add (IEEE-style bound), the sloppy and the accurate multiply (the latter adds the O(eps^4) partial products), the
 //! sloppy and the accurate divide (four or five quotient terms). The square root is not QD's: one Newton step from the
-//! double-double square root. The O(eps^3) partial products that QD sums in plain arithmetic are summed here with FMA,
+//! double-double square root. Nor is `/`: five quotient terms, each remainder formed in one pass in only the levels it
+//! needs. The O(eps^3) partial products that QD sums in plain arithmetic are summed here with FMA,
 //! in QD's order.
-//! The operators use the library's default configuration: `+`, `-` the sloppy add, `*` the sloppy multiply, `/` the
-//! sloppy divide; `ieee_add`, `accurate_mul` and `accurate_div` are the others.
+//! The operators use the library's default configuration for `+`, `-` (the sloppy add) and `*` (the sloppy multiply);
+//! `ieee_add`, `accurate_mul`, `sloppy_div` and `accurate_div` are the others.
 //!
 //! Three repairs of QD. The accurate add keeps u + v where QD keeps u alone (when all parts are read with three
 //! emitted), found by the tests, and keeps its accumulator as a fifth term where QD drops it (when four parts are
@@ -64,9 +65,11 @@ pub mod mutate {
     pub const QV_RENORM_MASK: u32 = 15;
     /// 8-lane only: the accurate add's merge reads the next part of a one position late
     pub const QV_IEEE_HEAD: u32 = 16;
+    /// `/`: each remainder in one level fewer (four, three, two)
+    pub const DIV_SHORT: u32 = 17;
     /// number of ids
-    pub const N: u32 = 16;
-    pub const NAMES: [&str; 17] = [
+    pub const N: u32 = 17;
+    pub const NAMES: [&str; 18] = [
         "none",
         "renorm: last first-pass two-sum in plain f64",
         "sloppy add: error of a0 + b0 dropped",
@@ -84,6 +87,7 @@ pub mod mutate {
         "parse: last component truncated",
         "8-lane renorm: zero test ignored (step c2)",
         "8-lane accurate add: next part of a read one late",
+        "divide: remainders one level short",
     ];
 
     #[cfg(feature = "mutate")]
@@ -222,6 +226,51 @@ pub fn renorm4_any(c0: f64, c1: f64, c2: f64, c3: f64) -> [f64; 4] {
     } else {
         renorm4(g[0], g[1], g[2], g[3])
     }
+}
+
+/// t added into level l of the levels s: two-sums down to the last level, a plain add there
+#[inline(always)]
+fn dep<const K: usize>(s: &mut [f64; K], l: usize, t: f64) {
+    let mut e = t;
+    for m in l..K - 1 {
+        (s[m], e) = two_sum(s[m], e);
+    }
+    s[K - 1] += e;
+}
+
+/// r - b q for an f64 q in M = 2 to 5 levels, renormalized (a remainder of `/`): level i < min(M - 1, 4) is r_i -
+/// RN(b_i q) by a two-sum, whose error and the two-product's go into level i + 1 by `dep`, and for M < 5 the last
+/// level is r_{M-1} - b_{M-1} q by one fused multiply-add, the parts below it dropped
+#[inline(always)]
+fn sub_mul_f<const M: usize>(r: &[f64; 4], b: &[f64; 4], q: f64) -> [f64; 4] {
+    let k = if M == 5 { 4 } else { M - 1 };
+    let mut s = [0.0; M];
+    let (mut t, mut e) = ([0.0; 4], [0.0; 4]);
+    for i in 0..k {
+        let (p, pe) = two_prod(b[i], q);
+        (s[i], t[i]) = two_sum(r[i], -p);
+        e[i] = -pe;
+    }
+    if M < 5 {
+        s[k] = (-b[k]).mul_add(q, r[k]);
+    }
+    for l in 0..k {
+        dep(&mut s, l + 1, t[l]);
+        dep(&mut s, l + 1, e[l]);
+    }
+    let mut c = [0.0; 5];
+    c[..M].copy_from_slice(&s);
+    if M == 5 {
+        renorm5(c[0], c[1], c[2], c[3], c[4])
+    } else {
+        renorm4(c[0], c[1], c[2], c[3])
+    }
+}
+
+/// the leading part of r - b q: r_0 - b_0 q, exact by one fused multiply-add (q = RN(r_0 / b_0)), plus r_1 - b_1 q
+#[inline(always)]
+fn sub_mul_f_lead(r: &[f64; 4], b: &[f64; 4], q: f64) -> f64 {
+    (-b[0]).mul_add(q, r[0]) + (-b[1]).mul_add(q, r[1])
 }
 
 /// QD's renormalization of five parts to four (no-op if c0 is infinite)
@@ -717,7 +766,7 @@ impl QD {
     // division, square root, powers
     // ---------------------------------------------------------------------------------------------------------
 
-    /// QD's sloppy divide (the default `/`): four quotient terms
+    /// QD's sloppy divide: four quotient terms
     #[inline]
     pub fn sloppy_div(self, b: QD) -> QD {
         let q0 = self.x[0] / b.x[0];
@@ -1167,9 +1216,38 @@ impl Mul for QD {
 
 impl Div for QD {
     type Output = QD;
-    #[inline(always)]
+    /// Long division with five quotient terms q_k = RN(r_0 / b_0), each remainder in the levels down to about u^5 |a|
+    /// (`sub_mul_f` in five, four, then three levels), the last only by its leading part: about 0.13 u^4 on random
+    /// operands, tested to 2 u^4
+    #[inline]
     fn div(self, b: QD) -> QD {
-        self.sloppy_div(b)
+        let (a, b) = (self.x, b.x);
+        let short = mutate::on(mutate::DIV_SHORT);
+        let q0 = a[0] / b[0];
+        let r = if short {
+            sub_mul_f::<4>(&a, &b, q0)
+        } else {
+            sub_mul_f::<5>(&a, &b, q0)
+        };
+        let q1 = r[0] / b[0];
+        let r = if short {
+            sub_mul_f::<3>(&r, &b, q1)
+        } else {
+            sub_mul_f::<4>(&r, &b, q1)
+        };
+        let q2 = r[0] / b[0];
+        let r = if mutate::on(mutate::DIV_R3) {
+            r
+        } else if short {
+            sub_mul_f::<2>(&r, &b, q2)
+        } else {
+            sub_mul_f::<3>(&r, &b, q2)
+        };
+        let q3 = r[0] / b[0];
+        let q4 = sub_mul_f_lead(&r, &b, q3) / b[0];
+        QD {
+            x: renorm5(q0, q1, q2, q3, q4),
+        }
     }
 }
 
