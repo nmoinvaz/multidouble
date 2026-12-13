@@ -1161,21 +1161,41 @@ fn digits_b<S: Simd, E: Expansion<S>>(x: &E, k: &[i32; LN], t: usize, d: &mut [V
 /// rounding (`scalbn`), so below 2^-1022 each part rounds to the subnormal grid on its own.
 fn parts_of(d: &[L8], ln: usize, e: i32, out: &mut [f64]) {
     const NL: usize = T_MAX / 2 + 3;
-    let nl = d.len().div_ceil(4) + 1;
-    assert!(nl <= NL, "parts_of: {} digits", d.len());
+    assert!(d.len().div_ceil(4) < NL, "parts_of: {} digits", d.len());
+    debug_assert!(
+        d.iter().all(|q| q[ln].abs() <= 32768.0),
+        "parts_of: digits not balanced"
+    );
+    // v's sign is its top nonzero digit's: balanced digits below digit k sum to under 2^(16 k - 1) (1 + 2^-16)
+    let Some(top) = (0..d.len()).rev().find(|&q| d[q][ln] != 0.0) else {
+        out.fill(0.0);
+        return;
+    };
+    let neg = d[top][ln] < 0.0;
+    // |v| >= 2^(16 top - 2), so its parts (at most 424 bits from its top bit down) lie above bit 16 q1: they are those
+    // of floor(|v| / 2^(16 q1)), the digits from q1 times v's sign, less one where the digits below have the other sign
+    let q1 = top.saturating_sub(27);
+    let borrow = (0..q1)
+        .rev()
+        .find(|&q| d[q][ln] != 0.0)
+        .is_some_and(|q| (d[q][ln] < 0.0) != neg);
+    let hd = &d[q1..=top];
+    let nl = hd.len().div_ceil(4) + 1;
     let mut w = [0u64; NL];
-    let mut carry: i128 = 0;
+    let mut carry = -(borrow as i128);
     for (li, wl) in w.iter_mut().enumerate().take(nl) {
         let mut v = carry;
         for j in 0..4 {
-            if let Some(dq) = d.get(4 * li + j) {
-                v += (dq[ln] as i64 as i128) << (16 * j);
+            if let Some(dq) = hd.get(4 * li + j) {
+                let x = dq[ln] as i64 as i128;
+                v += (if neg { -x } else { x }) << (16 * j);
             }
         }
         *wl = v as u64;
         carry = v >> 64;
     }
-    parts_from_limbs(&mut w, nl, carry < 0, e, out);
+    debug_assert_eq!(carry, 0, "parts_of: a negative magnitude");
+    parts_from_mag(&w[..nl], neg, e + 16 * q1 as i32, out);
 }
 
 /// The integer of the nl little-endian limbs w (two's complement with the sign neg past them) times 2^e as out.len()
@@ -1189,11 +1209,51 @@ fn parts_from_limbs(w: &mut [u64], nl: usize, neg: bool, e: i32, out: &mut [f64]
             c = cc;
         }
     }
-    let Some(top) = (0..nl).rev().find(|&i| w[i] != 0) else {
+    parts_from_mag(&w[..nl], neg, e, out);
+}
+
+/// The magnitude in the little-endian limbs w times 2^e as out.len() parts, negative where neg, as `parts_of` cuts it
+fn parts_from_mag(w: &[u64], neg: bool, e: i32, out: &mut [f64]) {
+    const M: u64 = (1u64 << 53) - 1;
+    let Some(top) = (0..w.len()).rev().find(|&i| w[i] != 0) else {
         out.fill(0.0);
         return;
     };
     let hb = 64 * top as i64 + 63 - w[top].leading_zeros() as i64;
+    let sg = if neg { -1.0 } else { 1.0 };
+    let part = |c: u64, ex: i64| {
+        if c == 0 {
+            0.0
+        } else {
+            scalbn(sg * c as f64, ex.clamp(-4000, 4000) as i32)
+        }
+    };
+    let at = |i: usize| w.get(i).copied().unwrap_or(0);
+    // eight parts of a magnitude of 424 bits or more: those bits shifted down to bits 0..424 of seven limbs, where part
+    // j is bits 371 - 53 j up at a fixed place
+    let low = hb - 423;
+    if out.len() == 8 && low >= 0 {
+        let (off, sh) = ((low / 64) as usize, (low % 64) as u32);
+        let r: [u64; 7] = std::array::from_fn(|i| {
+            let lo = at(off + i) >> sh;
+            if sh == 0 {
+                lo
+            } else {
+                lo | (at(off + i + 1) << (64 - sh))
+            }
+        });
+        for (j, o) in out.iter_mut().enumerate() {
+            let p = 371 - 53 * j;
+            let (li, bo) = (p / 64, (p % 64) as u32);
+            let hi = if bo > 0 && li + 1 < 7 {
+                r[li + 1] << (64 - bo)
+            } else {
+                0
+            };
+            *o = part(((r[li] >> bo) | hi) & M, low + p as i64 + e as i64);
+        }
+        return;
+    }
     let bit = |b: i64| -> u64 {
         // bits b..b + 53 of |v| (zero below bit 0)
         if b + 53 <= 0 {
@@ -1201,24 +1261,12 @@ fn parts_from_limbs(w: &mut [u64], nl: usize, neg: bool, e: i32, out: &mut [f64]
         }
         let (bb, sh) = if b < 0 { (0, -b) } else { (b, 0) };
         let (li, bo) = ((bb / 64) as usize, (bb % 64) as u32);
-        let lo = w[li] >> bo;
-        let hi = if bo > 0 && li + 1 < nl {
-            w[li + 1] << (64 - bo)
-        } else {
-            0
-        };
-        (((lo | hi) & ((1u64 << 53) - 1)) << sh) & ((1u64 << 53) - 1)
+        let hi = if bo > 0 { at(li + 1) << (64 - bo) } else { 0 };
+        ((((at(li) >> bo) | hi) & M) << sh) & M
     };
-    let sg = if neg { -1.0 } else { 1.0 };
     for (j, o) in out.iter_mut().enumerate() {
         let b = hb - 52 - 53 * j as i64;
-        let c = bit(b);
-        *o = if c == 0 {
-            0.0
-        } else {
-            let ex = (b + e as i64).clamp(-4000, 4000) as i32;
-            scalbn(sg * c as f64, ex)
-        };
+        *o = part(bit(b), b + e as i64);
     }
 }
 
@@ -2329,6 +2377,160 @@ mod tile_tests {
     }
     use crate::native::OV;
     use crate::simd::Native;
+
+    /// `parts_of` as it was: the whole integer in 128-bit limbs, two's complement negated, each chunk read at its place
+    fn parts_ref(d: &[L8], ln: usize, e: i32, out: &mut [f64]) {
+        let nl = d.len().div_ceil(4) + 1;
+        let mut w = vec![0u64; nl];
+        let mut carry: i128 = 0;
+        for (li, wl) in w.iter_mut().enumerate() {
+            let mut v = carry;
+            for j in 0..4 {
+                if let Some(dq) = d.get(4 * li + j) {
+                    v += (dq[ln] as i64 as i128) << (16 * j);
+                }
+            }
+            *wl = v as u64;
+            carry = v >> 64;
+        }
+        limbs_ref(&mut w, carry < 0, e, out);
+    }
+
+    /// `parts_from_limbs` as it was
+    fn limbs_ref(w: &mut [u64], neg: bool, e: i32, out: &mut [f64]) {
+        let nl = w.len();
+        if neg {
+            let mut c = true;
+            for wl in w.iter_mut() {
+                let (r, cc) = (!*wl).overflowing_add(c as u64);
+                *wl = r;
+                c = cc;
+            }
+        }
+        let Some(top) = (0..nl).rev().find(|&i| w[i] != 0) else {
+            out.fill(0.0);
+            return;
+        };
+        let hb = 64 * top as i64 + 63 - w[top].leading_zeros() as i64;
+        let m = (1u64 << 53) - 1;
+        for (j, o) in out.iter_mut().enumerate() {
+            let b = hb - 52 - 53 * j as i64;
+            let c = if b + 53 <= 0 {
+                0
+            } else {
+                let (bb, sh) = if b < 0 { (0, -b) } else { (b, 0) };
+                let (li, bo) = ((bb / 64) as usize, (bb % 64) as u32);
+                let hi = if bo > 0 && li + 1 < nl {
+                    w[li + 1] << (64 - bo)
+                } else {
+                    0
+                };
+                ((((w[li] >> bo) | hi) & m) << sh) & m
+            };
+            let sg = if neg { -1.0 } else { 1.0 };
+            *o = if c == 0 {
+                0.0
+            } else {
+                scalbn(sg * c as f64, (b + e as i64).clamp(-4000, 4000) as i32)
+            };
+        }
+    }
+
+    /// `parts_of` gives the reference's parts bit for bit: 2, 4 and 8 parts of 1 to 2 T_MAX + 2 balanced digits, dense
+    /// (with zeros and the extremes +-2^15 and -1 among them) and sparse, at exponents from below the subnormals to
+    /// near f64::MAX. Control: the digits below the top 28 zeroed, which drops the borrow they lend, must differ
+    #[test]
+    fn parts_of_cuts_as_the_whole_integer() {
+        let mut s = 0x9e37_79b9_u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let mut digit = |sparse: bool| -> f64 {
+            let r = next();
+            if sparse && r % 8 != 0 {
+                return 0.0;
+            }
+            match (r >> 8) % 16 {
+                0 => 0.0,
+                1 => 32768.0,
+                2 => -32768.0,
+                3 => -1.0,
+                4 => 1.0,
+                _ => ((r >> 16) % 65537) as f64 - 32768.0,
+            }
+        };
+        let (mut cases, mut dropped) = (0usize, 0usize);
+        for nd in 1..=2 * T_MAX + 2 {
+            for rep in 0..60 {
+                let sparse = rep % 3 == 0;
+                let mut d: Vec<L8> = (0..nd).map(|_| std::array::from_fn(|_| digit(sparse))).collect();
+                if rep % 5 == 1 {
+                    // the top zero, as the carry often leaves it
+                    d[nd - 1] = [0.0; LN];
+                }
+                for e in [-1200, -1100, -1074, -600, 0, 333, 960, 1023 - 16 * nd as i32] {
+                    for np in [2, 4, 8] {
+                        for ln in 0..LN {
+                            let (mut a, mut b) = ([0.0; 8], [0.0; 8]);
+                            parts_ref(&d, ln, e, &mut a[..np]);
+                            parts_of(&d, ln, e, &mut b[..np]);
+                            assert!(
+                                a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()),
+                                "nd {nd} e {e} np {np}: {a:?} against {b:?}"
+                            );
+                            cases += 1;
+                            if np == 8 && nd > 28 {
+                                let top = (0..nd).rev().find(|&q| d[q][ln] != 0.0).unwrap_or(0);
+                                let mut c = d.clone();
+                                for q in c.iter_mut().take(top.saturating_sub(27)) {
+                                    q[ln] = 0.0;
+                                }
+                                parts_of(&c, ln, e, &mut b);
+                                dropped += a.iter().zip(&b).any(|(x, y)| x.to_bits() != y.to_bits()) as usize;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println!("parts_of: {cases} cases agree; the control differs in {dropped}");
+        assert!(
+            cases > 1_000_000 && dropped > 1000,
+            "cases {cases}, control mismatches {dropped}"
+        );
+        // `parts_from_limbs` (the NTT's route) on two's complement limbs: random, sparse, all ones and single bits
+        let mut limbs = 0usize;
+        for nl in 1..=NTT_NL {
+            for rep in 0..200 {
+                let w: Vec<u64> = (0..nl)
+                    .map(|i| match rep % 4 {
+                        0 => next(),
+                        1 => next() & next() & next(),
+                        2 => u64::MAX,
+                        _ => (i == rep % nl) as u64 * (1 << (next() % 64)),
+                    })
+                    .collect();
+                for neg in [false, true] {
+                    for e in [-1150, -300, 0, 900] {
+                        for np in [2, 4, 8] {
+                            let (mut a, mut b) = ([0.0; 8], [0.0; 8]);
+                            limbs_ref(&mut w.clone(), neg, e, &mut a[..np]);
+                            parts_from_limbs(&mut w.clone(), nl, neg, e, &mut b[..np]);
+                            assert!(
+                                a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()),
+                                "limbs {w:?} neg {neg} e {e}: {a:?} against {b:?}"
+                            );
+                            limbs += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!("parts_from_limbs: {limbs} cases agree");
+    }
 
     /// Whether the tile pairs cover each term (i, j), i < la, j < lb, o + i + j < n of the pair once: by row i, the
     /// tiles' column ranges are disjoint and reach every column the row has an output for
