@@ -807,7 +807,7 @@ fn powr_outputs(nudged: bool) -> Vec<Vec<u64>> {
 #[test]
 fn powr_bits_are_pinned() {
     let names = ["dual", "jet"];
-    let want = [0x5f1d_5273_03e4_ff94, 0xd6dd_bbda_0a75_b1fa];
+    let want = [0xdfc3_b24a_ac07_c389, 0xd6dd_bbda_0a75_b1fa];
     let words = powr_outputs(false);
     let bad = common::pin_mismatches(&names, &words, &powr_outputs(true), &want);
     println!("{bad:?}");

@@ -161,6 +161,49 @@ pub fn renorm4_any<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>) -> [V8<S
     std::array::from_fn(|k| keep.sel(r[k], g[k]))
 }
 
+/// t added into level l of the lanes' levels s, as `qd`'s `dep`
+#[inline(always)]
+fn dep<S: Simd, const K: usize>(s: &mut [V8<S>; K], l: usize, t: V8<S>) {
+    let mut e = t;
+    for m in l..K - 1 {
+        (s[m], e) = two_sum(s[m], e);
+    }
+    s[K - 1] = s[K - 1].add(e);
+}
+
+/// r - b q in M = 2 to 5 levels on every lane, renormalized, as `qd`'s `sub_mul_f`
+#[inline(always)]
+fn sub_mul_f<S: Simd, const M: usize>(r: &[V8<S>; 4], b: &[V8<S>; 4], q: V8<S>) -> [V8<S>; 4] {
+    let k = if M == 5 { 4 } else { M - 1 };
+    let mut s = [V8::zero(); M];
+    let (mut t, mut e) = ([V8::zero(); 4], [V8::zero(); 4]);
+    for i in 0..k {
+        let (p, pe) = two_prod(b[i], q);
+        (s[i], t[i]) = two_sum(r[i], p.neg());
+        e[i] = pe.neg();
+    }
+    if M < 5 {
+        s[k] = b[k].neg().fma(q, r[k]);
+    }
+    for l in 0..k {
+        dep(&mut s, l + 1, t[l]);
+        dep(&mut s, l + 1, e[l]);
+    }
+    let mut c = [V8::zero(); 5];
+    c[..M].copy_from_slice(&s);
+    if M == 5 {
+        renorm5(c[0], c[1], c[2], c[3], c[4])
+    } else {
+        renorm4(c[0], c[1], c[2], c[3])
+    }
+}
+
+/// the leading part of r - b q on every lane, as `qd`'s `sub_mul_f_lead`
+#[inline(always)]
+fn sub_mul_f_lead<S: Simd>(r: &[V8<S>; 4], b: &[V8<S>; 4], q: V8<S>) -> V8<S> {
+    b[0].neg().fma(q, r[0]).add(b[1].neg().fma(q, r[1]))
+}
+
 /// QD's renormalization of five parts to four, all lanes (see the module doc)
 #[inline(always)]
 pub fn renorm5<S: Simd>(c0: V8<S>, c1: V8<S>, c2: V8<S>, c3: V8<S>, c4: V8<S>) -> [V8<S>; 4] {
@@ -752,7 +795,7 @@ impl<S: Simd> QV<S> {
     // division, square root
     // ---------------------------------------------------------------------------------------------------------
 
-    /// the sloppy divide (the default `/`), as QD::sloppy_div
+    /// QD's sloppy divide, as QD::sloppy_div
     #[inline]
     pub fn sloppy_div(self, b: Self) -> Self {
         S::vectorize(
@@ -772,25 +815,46 @@ impl<S: Simd> QV<S> {
         )
     }
 
-    /// self / b for r = b.c\[0\].divisor(), bitwise the same as `/` (the sloppy divide). Its four quotients by b.c\[0\]
-    /// go through r, so several divisions by one b share it (on AVX-512 its reciprocal).
+    /// self / b for r = b.c\[0\].divisor(), bitwise the same as `/`. Its five quotients by b.c\[0\] go through r, so
+    /// several divisions by one b share it (on AVX-512 its reciprocal).
     #[inline]
     pub fn div_by(self, b: Self, r: Divisor<S>) -> Self {
         S::vectorize(
             #[inline(always)]
-            || {
-                let q0 = self.c[0].div_by(r);
-                let t = self - b.mul_v(q0);
-                let q1 = t.c[0].div_by(r);
-                let t = t - b.mul_v(q1);
-                let q2 = t.c[0].div_by(r);
-                let t = if mutate::on(mutate::DIV_R3) { t } else { t - b.mul_v(q2) };
-                let q3 = t.c[0].div_by(r);
-                QV {
-                    c: renorm4(q0, q1, q2, q3),
-                }
-            },
+            || self.div_with(b, |x| x.div_by(r)),
         )
+    }
+
+    /// `QD`'s `/` on every lane, bitwise the same per lane, with q(x) = x / b.c\[0\]
+    #[inline(always)]
+    fn div_with(self, b: Self, q: impl Fn(V8<S>) -> V8<S>) -> Self {
+        let (a, b) = (self.c, b.c);
+        let short = mutate::on(mutate::DIV_SHORT);
+        let q0 = q(a[0]);
+        let r = if short {
+            sub_mul_f::<S, 4>(&a, &b, q0)
+        } else {
+            sub_mul_f::<S, 5>(&a, &b, q0)
+        };
+        let q1 = q(r[0]);
+        let r = if short {
+            sub_mul_f::<S, 3>(&r, &b, q1)
+        } else {
+            sub_mul_f::<S, 4>(&r, &b, q1)
+        };
+        let q2 = q(r[0]);
+        let r = if mutate::on(mutate::DIV_R3) {
+            r
+        } else if short {
+            sub_mul_f::<S, 2>(&r, &b, q2)
+        } else {
+            sub_mul_f::<S, 3>(&r, &b, q2)
+        };
+        let q3 = q(r[0]);
+        let q4 = q(sub_mul_f_lead(&r, &b, q3));
+        QV {
+            c: renorm5(q0, q1, q2, q3, q4),
+        }
     }
 
     /// the accurate divide, as QD::accurate_div
@@ -896,9 +960,12 @@ impl<S: Simd> Mul for QV<S> {
 
 impl<S: Simd> Div for QV<S> {
     type Output = Self;
-    #[inline(always)]
+    #[inline]
     fn div(self, b: Self) -> Self {
-        self.sloppy_div(b)
+        S::vectorize(
+            #[inline(always)]
+            || self.div_with(b, |x| x.div(b.c[0])),
+        )
     }
 }
 

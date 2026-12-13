@@ -755,10 +755,10 @@ fn dual_mismatches<T: Lane<S = Native>>(name: &str, bits: fn(T) -> Vec<u64>, wan
 }
 
 /// The dual lanes' outputs pinned bit for bit on fixed inputs, against hashes recorded with 4.1.1
-/// and again with 9.0.0's double-double divide: the product and quotient, the accumulator, and
-/// every `Lane` method (`g`), on every part of `Du`, `Dc`, `Qu`, `F8`, `Fu`, `Dtn<3>` and `Fun<3>`.
-/// Every backend gives these bits (the lanes are the scalar formulas', tests/lanes.rs). Control:
-/// the first input's last bit flipped changes every group's hash.
+/// and again with 9.0.0's divides: the product and quotient, the accumulator, and every `Lane`
+/// method (`g`), on every part of `Du`, `Dc`, `Qu`, `F8`, `Fu`, `Dtn<3>` and `Fun<3>`. Every
+/// backend gives these bits (the lanes are the scalar formulas', tests/lanes.rs). Control: the
+/// first input's last bit flipped changes every group's hash.
 #[test]
 fn dual_outputs_are_pinned() {
     let mut bad = Vec::new();
@@ -775,7 +775,7 @@ fn dual_outputs_are_pinned() {
     bad.extend(dual_mismatches::<Qu>(
         "Qu",
         |x| [qv_bits(x.v), qv_bits(x.d)].concat(),
-        [0x1c5f_166f_1ce5_153e, 0x81d2_45b1_a3d5_dd28, 0xe28f_da15_f617_9db8],
+        [0xb940_fc15_0062_ed75, 0x81d2_45b1_a3d5_dd28, 0x3621_45ee_d546_55d7],
     ));
     bad.extend(dual_mismatches::<F8>(
         "F8",

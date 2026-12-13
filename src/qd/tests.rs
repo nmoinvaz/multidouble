@@ -374,12 +374,13 @@ enum Op {
     MulF,
     MulDd,
     Sqr,
+    Div,
     SloppyDiv,
     AccurateDiv,
     Sqrt,
 }
 
-const OPS: [Op; 12] = [
+const OPS: [Op; 13] = [
     Op::SloppyAdd,
     Op::IeeeAdd,
     Op::AddF,
@@ -389,6 +390,7 @@ const OPS: [Op; 12] = [
     Op::MulF,
     Op::MulDd,
     Op::Sqr,
+    Op::Div,
     Op::SloppyDiv,
     Op::AccurateDiv,
     Op::Sqrt,
@@ -405,6 +407,7 @@ fn op_name(op: Op) -> &'static str {
         Op::MulF => "qd x f64",
         Op::MulDd => "qd x dd",
         Op::Sqr => "sqr",
+        Op::Div => "div",
         Op::SloppyDiv => "sloppy div",
         Op::AccurateDiv => "accurate div",
         Op::Sqrt => "sqrt",
@@ -416,7 +419,7 @@ fn op_kind(op: Op) -> Kind {
         Op::SloppyAdd | Op::IeeeAdd | Op::AddF | Op::AddDd => Kind::Add,
         Op::SloppyMul | Op::AccurateMul | Op::MulF | Op::MulDd => Kind::Mul,
         Op::Sqr => Kind::Sqr,
-        Op::SloppyDiv | Op::AccurateDiv => Kind::Div,
+        Op::Div | Op::SloppyDiv | Op::AccurateDiv => Kind::Div,
         Op::Sqrt => Kind::Sqrt,
     }
 }
@@ -434,6 +437,7 @@ fn op_thr(op: Op) -> f64 {
         Op::SloppyMul | Op::MulDd => 2.0,
         Op::AccurateMul | Op::MulF => 1.0,
         Op::Sqr => 2.0,
+        Op::Div => 0.25,
         Op::SloppyDiv => 4.0,
         Op::AccurateDiv => 2.0,
         Op::Sqrt => 4.0,
@@ -455,6 +459,7 @@ fn apply_s(op: Op, a: QD, b: QD) -> QD {
         Op::MulF => a.mul_f(b.x[0]),
         Op::MulDd => a.mul_dd(dd_of(b)),
         Op::Sqr => a.sqr(),
+        Op::Div => a / b,
         Op::SloppyDiv => a.sloppy_div(b),
         Op::AccurateDiv => a.accurate_div(b),
         Op::Sqrt => a.sqrt(),
@@ -472,6 +477,7 @@ fn apply_v(op: Op, a: QV, b: QV) -> QV {
         Op::MulF => a.mul_v(b.c[0]),
         Op::MulDd => a.mul_dv(DV { hi: b.c[0], lo: b.c[1] }),
         Op::Sqr => a.sqr(),
+        Op::Div => a / b,
         Op::SloppyDiv => a.sloppy_div(b),
         Op::AccurateDiv => a.accurate_div(b),
         Op::Sqrt => a.sqrt(),
@@ -1153,16 +1159,15 @@ fn fold_digest<'a>(rs: impl Iterator<Item = &'a Res>) -> u64 {
 }
 
 /// The digest of `qd_accuracy`'s results at its default size and seed (4000, 1), recorded with
-/// 4.1.1, and again when `ieee_add` began keeping its accumulator after four parts are emitted and
-/// when `sqrt` began from the double-double square root and divided by 9.0.0's double-double
-/// divide: every operation's bits in every category, pinned, and the lanes' with them, which must
-/// be the scalar ones. Every backend gives these bits.
-const QD_DIGEST: u64 = 0xa77f_d611_2673_9048;
+/// 4.1.1, and again when `ieee_add` began keeping its accumulator after four parts are emitted,
+/// when `sqrt` began from the double-double square root, and with 9.0.0's divides: every
+/// operation's bits in every category, pinned, and the lanes' with them, which must be the scalar
+/// ones. Every backend gives these bits.
+const QD_DIGEST: u64 = 0xff5e_dec1_8a26_52f9;
 
 /// The digest of the gap category's results at the same size and seed, recorded with 4.8.2 and
-/// again when `sqrt` began from the double-double square root and divided by 9.0.0's double-double
-/// divide.
-const GAP_DIGEST: u64 = 0xd3b4_0c44_71e7_6447;
+/// again when `sqrt` began from the double-double square root and with 9.0.0's divides.
+const GAP_DIGEST: u64 = 0x777f_6a6d_3ede_4b69;
 
 /// Control for the pinned digest: with the O(eps^3) term a0 b2 of the product dropped
 /// (`mutate::SLOPPY_MUL_Q3`), the results' digest is not the pinned one.

@@ -1398,7 +1398,7 @@ fn qd_lu_pinned_bits() {
     }
     let (hx, hy) = (parts_hash(&x), parts_hash(&y));
     println!("pinned system: hashes {hx:#018x} {hy:#018x}");
-    assert_eq!((hx, hy), (0x394ac090a20c8e3e, 0x6cc20a094c9df995));
+    assert_eq!((hx, hy), (0xd614fdb468a52f46, 0x4b4691f886e1cd25));
     let mut z = b.clone();
     z[5].x[1] = f64::from_bits(z[5].x[1].to_bits() ^ 1);
     lu.solve(&mut z);

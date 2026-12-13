@@ -399,7 +399,7 @@ fn residue_products_are_the_same_bits_everywhere() {
         &["QV", "OV", "QJet<5>"],
         &runs[0].1,
         &nudged,
-        &[0x8632_2771_452c_cd0d, 0xf6cc_fe96_accf_be43, 0xb3e9_22bf_80e9_6203],
+        &[0xe5d1_3fe1_7a2f_fdb5, 0x0a37_8bbf_7e50_912e, 0x9c7c_67d6_439f_5ccb],
     );
 }
 

@@ -326,7 +326,7 @@ gives up in parentheses.
 |---|---|---|---|
 | add, subtract | 3 u² (1.6), proven | 8 u⁴ (3) | u⁸ (0), proven |
 | multiply | 5 u² (2.3) | 16 u⁴ (4) | u⁸ (0), proven |
-| divide | u² (0) | 32 u⁴ (5) | u⁸ (0), proven |
+| divide | u² (0) | 2 u⁴ (1) | u⁸ (0), proven |
 | square root | 25/8 u² (1.6), proven | 32 u⁴ (5) | 3 u⁸ (1.6), proven |
 | exp | 5.465 u² (2.5), proven | 64 u⁴ (6) | 3.661 u⁸ (1.9), proven |
 | ln | 15.351 u² (3.9), proven | 64 u⁴ (6) | 9.926 u⁸ (3.3), proven |
@@ -343,7 +343,8 @@ divide's last rounding reaches u² on quotients just past a rounding tie. The pa
 about 6 u², for every pair of double-words, and `mul_recip`'s 7 u² and 2.00003 u⁸ for the double- and octo-double. The
 octo-double bounds are proved in [the paper](paper/expansion-error-bounds.pdf), where the add, multiply, divide and
 square root each have a second term at most 2⁻¹⁵ of the first. The quad-double bounds are the thresholds the tests
-check, for the default `+`, `*` and `/`; `ieee_add`, `accurate_mul` and `accurate_div` keep 8 u⁴, 8 u⁴ and 16 u⁴.
+check, for the default `+`, `*` and `/`; `ieee_add`, `accurate_mul`, `sloppy_div` and `accurate_div` keep 8 u⁴, 8 u⁴,
+32 u⁴ and 16 u⁴.
 
 The elementary functions' bounds also have a range and an absolute term. The absolute term exceeds the relative one only
 for exp below eˣ = 2⁻⁶⁴⁸ (2⁻⁹⁶⁹ for the double-double) and for ln where |ln x| < 2⁻⁸⁸ (2⁻⁹⁶⁸), and the ln bound is

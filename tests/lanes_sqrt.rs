@@ -571,7 +571,7 @@ fn sqrt_outputs(nudged: bool) -> Vec<Vec<u64>> {
 #[test]
 fn sqrt_bits_are_pinned() {
     let names = ["dual", "jet"];
-    let want = [0xdb97_af6b_eb4d_7db0, 0x4bd7_64f0_a504_f918];
+    let want = [0xc0c4_681a_53d0_e264, 0x4bd7_64f0_a504_f918];
     let words = sqrt_outputs(false);
     let bad = common::pin_mismatches(&names, &words, &sqrt_outputs(true), &want);
     println!("{bad:?}");
