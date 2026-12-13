@@ -64,7 +64,7 @@ python3 explog_bits.py scan 1 full_degree   # products underflow at full Taylor 
 python3 campaign.py sharp   # prints campaign/sharp.txt, ending with PASS
 python3 campaign.py small   # prints campaign/small.txt (about 10 minutes)
 python3 campaign.py bits    # prints campaign/bits.txt (about a minute)
-(cd review && python3 gop.py)            # prints out/gop.txt and PASS; `control` prints FAIL
+(cd review && python3 gop.py)            # prints out/gop.txt and PASS; `control` and `control_div` print FAIL
 (cd review && python3 thm30_sloppy.py)   # prints out/thm30_sloppy.txt and PASS; `control` prints FAIL
 (cd review && python3 thm35_trig.py all) # prints out/thm35_trig.txt and PASS (about a minute); `control` prints FAIL
 (cd review && python3 thm40_exp.py)      # prints out/thm40_exp.txt and PASS (about 2 minutes); `control` prints FAIL
