@@ -415,10 +415,12 @@ pub fn mullow_pow2<S: Simd, E: Expansion<S>>(
     e2: i32,
     acc: &mut [E::Acc],
 ) -> Stats {
-    mullow_kept(a, b, n, cfg, e2, acc, None)
+    mullow_kept(a, b, n, cfg, e2, acc, None, None)
 }
 
-/// `mullow_pow2` with the transform of the factor `fixed` kept in `kept` from one call to the next (`Kept`)
+/// `mullow_pow2` with the transforms of a and of b kept by their keepers from one call to the next, where the product
+/// is of one block pair (`Kept`)
+#[allow(clippy::too_many_arguments)]
 fn mullow_kept<S: Simd, E: Expansion<S>>(
     a: &[E],
     b: &[E],
@@ -426,7 +428,8 @@ fn mullow_kept<S: Simd, E: Expansion<S>>(
     cfg: &Cfg,
     e2: i32,
     acc: &mut [E::Acc],
-    keep: Option<(&mut Kept, Fixed)>,
+    kx: Option<Keep<S>>,
+    ky: Option<Keep<S>>,
 ) -> Stats {
     let cfg = &cfg.prec_of::<S, E>();
     let (na, nb) = (a.len().min(n), b.len().min(n));
@@ -506,18 +509,7 @@ fn mullow_kept<S: Simd, E: Expansion<S>>(
             .as_mut()
             .and_then(|x| x.downcast_mut::<Work<S>>())
             .expect("this backend's scratch");
-        let keep = keep.map(|(k, f)| {
-            if !k.0.as_ref().is_some_and(|x| x.is::<KeptT<S>>()) {
-                k.0 = Some(Box::new(KeptT::<S> {
-                    key: None,
-                    bits: Vec::new(),
-                    slabs: Vec::new(),
-                }));
-            }
-            let kt = k.0.as_mut().and_then(|x| x.downcast_mut::<KeptT<S>>());
-            (kt.expect("this backend's kept transform"), f)
-        });
-        mullow_pairs(a, b, n, cfg, e2, acc, &ba, &bb, &s, &mut st, ws, keep);
+        mullow_pairs(a, b, n, cfg, e2, acc, &ba, &bb, &s, &mut st, ws, kx, ky);
     });
     st
 }
@@ -539,12 +531,14 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
     s: &[i32; LN],
     st: &mut Stats,
     ws: &mut Work<S>,
-    keep: Option<(&mut KeptT<S>, Fixed)>,
+    kx: Option<Keep<S>>,
+    ky: Option<Keep<S>>,
 ) {
     // xs is of an earlier call's slices, whose values may have changed
     ws.xkey = None;
-    // a kept transform for a product of one block pair, the shape of a relaxed product's flat squares
-    let mut keep = keep.filter(|_| ba.len() == 1 && bb.len() == 1);
+    // kept transforms for a product of one block pair, the shape of a relaxed product's flat squares
+    let one = ba.len() == 1 && bb.len() == 1;
+    let mut keep = one.then_some((kx, ky));
     // the control MUT_DROP_PAIR: the first pair that would be convolved (as one pair or by tiles)
     let mut drop = None;
     if cfg.code() == MUT_DROP_PAIR {
@@ -593,7 +587,8 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 match ntt_plan {
                     Some(np) => pair_ntt(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, np),
                     None => {
-                        if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws, keep.take()) {
+                        let (kx, ky) = keep.take().unwrap_or((None, None));
+                        if !pair(x, y, xa, xb, s, n - o, o, cfg, e2, acc, st, ws, kx, ky) {
                             st.fallback += 1;
                             direct(x, y, o, n - o, cfg, e2, acc);
                         }
@@ -625,7 +620,7 @@ fn mullow_pairs<S: Simd, E: Expansion<S>>(
                 match ntt_plan {
                     Some(np) => pair_ntt(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, np),
                     None => {
-                        if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws, None) {
+                        if !pair(u, v, &ua, &vb, s, nt, ot, cfg, e2, acc, st, ws, None, None) {
                             st.fallback += 1;
                             direct(u, v, ot, nt, cfg, e2, acc);
                         }
@@ -1503,15 +1498,47 @@ pub enum Fixed {
     Y,
 }
 
-/// A fixed factor's transform kept from one square to the next of its side (`crate::dual::Lane::block_mul_kept`). It is
-/// used again only where the factor's parts and its plan are those it was formed for, so a product's bits are those it
-/// has without it.
+/// A fixed factor's transforms kept from one square to the next of its side (`crate::dual::Lane::block_mul_kept`): one
+/// for an expansion lane, and one for the value and one per tangent for a dual lane. Each is used again only where the
+/// factor's parts and its plan are those it was formed for, so a product's bits are those it has without it.
 #[derive(Default)]
 pub struct Kept(Option<Box<dyn std::any::Any + Send + Sync>>);
 
-/// `Relaxed::keep_max` by default: the transforms of sides up to 1024 kept, two per side, about 16 MiB per octo-double
-/// lane vector
+impl Kept {
+    /// the first n kept transforms, of backend S
+    fn slots<S: Simd>(&mut self, n: usize) -> &mut [KeptT<S>] {
+        if !self.0.as_ref().is_some_and(|x| x.is::<Vec<KeptT<S>>>()) {
+            self.0 = Some(Box::new(Vec::<KeptT<S>>::new()));
+        }
+        let v = self.0.as_mut().and_then(|x| x.downcast_mut::<Vec<KeptT<S>>>());
+        let v = v.expect("this backend's kept transforms");
+        if v.len() < n {
+            v.resize_with(n, KeptT::default);
+        }
+        &mut v[..n]
+    }
+}
+
+/// `Relaxed::keep_max` by default: the transforms of sides up to 1024 kept, about 16 MiB per octo-double lane vector,
+/// twice that for one tangent
 pub const KEEP_MAX: usize = 1024;
+
+/// a factor's keeper in one call of `mullow_kept`: a kept transform, or the thread's own (`Work::kl`), which keeps a
+/// factor's transform for the next call of the thread that has the same factor
+enum Keep<'a, S: Simd> {
+    Slot(&'a mut KeptT<S>),
+    Local,
+}
+
+impl<'a, S: Simd> Keep<'a, S> {
+    /// the kept transform of a `Slot`
+    fn slot(self) -> &'a mut KeptT<S> {
+        match self {
+            Keep::Slot(k) => k,
+            Keep::Local => unreachable!("the thread's keeper as a slot"),
+        }
+    }
+}
 
 /// the plan of a kept transform: terms, the block's start and frame, the slope, digits, transform length, control
 type KeptKey = (usize, usize, [i32; LN], [i32; LN], usize, usize, u8);
@@ -1523,7 +1550,41 @@ struct KeptT<S: Simd> {
     slabs: Vec<C8<S>>,
 }
 
+impl<S: Simd> Default for KeptT<S> {
+    fn default() -> Self {
+        KeptT {
+            key: None,
+            bits: Vec::new(),
+            slabs: Vec::new(),
+        }
+    }
+}
+
 impl<S: Simd> KeptT<S> {
+    /// Whether this is the transform of v with the plan key (or, under MUT_KEPT_STALE, any transform of that plan):
+    /// then its slabs are swapped into sl, the scratch's. Otherwise it takes v and the plan, to be given the slabs that
+    /// the pair forms (`back`).
+    fn take<E: Expansion<S>>(&mut self, key: KeptKey, v: &[E], sl: &mut Vec<C8<S>>) -> bool {
+        let stale = key.6 == MUT_KEPT_STALE && self.key == Some(key);
+        if stale || self.holds(&key, v) {
+            std::mem::swap(&mut self.slabs, sl);
+            true
+        } else {
+            self.set(key, v);
+            false
+        }
+    }
+    /// The slabs back from the scratch after a hit, or those formed after a miss: the thread's own keeper (`own`) takes
+    /// them, and a kept transform a copy, so that it takes only its own room and not that of the scratch's largest
+    /// product
+    fn back(&mut self, hit: bool, own: bool, sl: &mut Vec<C8<S>>) {
+        if hit || own {
+            std::mem::swap(&mut self.slabs, sl);
+        } else {
+            self.slabs.clear();
+            self.slabs.extend_from_slice(sl);
+        }
+    }
     /// whether the transform is of v with the plan key
     fn holds<E: Expansion<S>>(&self, key: &KeptKey, v: &[E]) -> bool {
         self.key.as_ref() == Some(key)
@@ -1555,6 +1616,8 @@ struct Work<S: Simd> {
     xh: Vec<[V8<S>; 3]>,
     yh: Vec<[V8<S>; 2]>,
     cq: Vec<V8<S>>,
+    /// a factor's transform that the thread's next call may share (`Keep::Local`)
+    kl: KeptT<S>,
 }
 
 impl<S: Simd> Work<S> {
@@ -1569,6 +1632,7 @@ impl<S: Simd> Work<S> {
             xh: Vec::new(),
             yh: Vec::new(),
             cq: Vec::new(),
+            kl: KeptT::default(),
         }
     }
 }
@@ -1706,7 +1770,8 @@ fn pair<S: Simd, E: Expansion<S>>(
     acc: &mut [E::Acc],
     st: &mut Stats,
     ws: &mut Work<S>,
-    mut keep: Option<(&mut KeptT<S>, Fixed)>,
+    kx: Option<Keep<S>>,
+    ky: Option<Keep<S>>,
 ) -> bool {
     let (la, lb) = (x.len().min(nout), y.len().min(nout));
     let lc = (la + lb - 1).min(nout);
@@ -1720,24 +1785,23 @@ fn pair<S: Simd, E: Expansion<S>>(
     // a), the same digits and length
     let xkey = (x.as_ptr() as usize, x.len(), la, xa.start, xa.frame, t, l);
     let stale = cfg.code() == MUT_STALE_X && ws.xkey.is_some_and(|k| (k.5, k.6) == (t, l));
-    // the fixed factor's transform from an earlier square, where its parts and plan are the same
-    let (mut kx, mut ky) = (false, false);
-    if let Some((k, f)) = keep.as_mut() {
-        let (v, blk) = if *f == Fixed::X { (&x[..la], xa) } else { (&y[..lb], xb) };
-        let key = (v.len(), blk.start, blk.frame, *s, t, l, cfg.code());
-        let stale = cfg.code() == MUT_KEPT_STALE && k.key == Some(key);
-        if stale || k.holds(&key, v) {
-            if *f == Fixed::X {
-                std::mem::swap(&mut k.slabs, &mut ws.xs);
-                ws.xkey = None;
-                kx = true;
-            } else {
-                std::mem::swap(&mut k.slabs, &mut ws.ys);
-                ky = true;
-            }
-        } else {
-            k.set(key, v);
-        }
+    // the factors' transforms from earlier calls, where their parts and plan are the same
+    let mut kl = std::mem::take(&mut ws.kl);
+    let (ox, oy) = (matches!(kx, Some(Keep::Local)), matches!(ky, Some(Keep::Local)));
+    let (mut rx, mut ry) = match (kx, ky) {
+        (Some(Keep::Local), Some(Keep::Local)) => unreachable!("both factors of a pair kept by the thread"),
+        (Some(Keep::Local), y) => (Some(&mut kl), y.map(Keep::slot)),
+        (x, Some(Keep::Local)) => (x.map(Keep::slot), Some(&mut kl)),
+        (x, y) => (x.map(Keep::slot), y.map(Keep::slot)),
+    };
+    let kx = rx
+        .as_mut()
+        .is_some_and(|k| k.take((la, xa.start, xa.frame, *s, t, l, cfg.code()), &x[..la], &mut ws.xs));
+    let ky = ry
+        .as_mut()
+        .is_some_and(|k| k.take((lb, xb.start, xb.frame, *s, t, l, cfg.code()), &y[..lb], &mut ws.ys));
+    if kx {
+        ws.xkey = None;
     }
     let xdone = kx || ws.xkey == Some(xkey) || stale;
     st.reused += (xdone || ky) as usize;
@@ -1832,21 +1896,17 @@ fn pair<S: Simd, E: Expansion<S>>(
     if !xdone {
         ws.xkey = Some(xkey);
     }
-    // the fixed factor's transform back to its keeper, or a copy where it was formed here, so that a kept transform
-    // takes only its own room and not that of the workspace's largest product
-    if let Some((k, f)) = keep {
-        let (hit, sl) = if f == Fixed::X {
-            (kx, &mut ws.xs)
-        } else {
-            (ky, &mut ws.ys)
-        };
-        if hit {
-            std::mem::swap(&mut k.slabs, sl);
-        } else {
-            k.slabs.clear();
-            k.slabs.extend_from_slice(sl);
+    // the kept transforms back to their keepers
+    if let Some(k) = rx {
+        k.back(kx, ox, &mut ws.xs);
+        if ox {
+            ws.xkey = None;
         }
     }
+    if let Some(k) = ry {
+        k.back(ky, oy, &mut ws.ys);
+    }
+    ws.kl = kl;
     for slab in ws.vs.chunks_exact_mut(l) {
         dit_stages(slab, tb, bl, l / 2, 0..l);
     }
@@ -2177,7 +2237,9 @@ pub(crate) fn block_mul_expansion_kept<S: Simd, E: Expansion<S>>(
     fixed: Fixed,
 ) {
     if !x.is_empty() && !y.is_empty() {
-        mullow_kept(x, y, acc.len(), &Cfg::default(), 0, acc, Some((kept, fixed)));
+        let k = Some(Keep::Slot(&mut kept.slots::<S>(1)[0]));
+        let (kx, ky) = if fixed == Fixed::X { (k, None) } else { (None, k) };
+        mullow_kept(x, y, acc.len(), &Cfg::default(), 0, acc, kx, ky);
     }
 }
 
@@ -2237,6 +2299,99 @@ pub(crate) fn block_mul_dual_n<S: Simd, E: Expansion<S>, L: Copy, const N: usize
     }
 }
 
+/// `block_mul_dual` of a square whose factor `fixed` the next squares of its side share (`block_mul_dual_n_kept`)
+pub(crate) fn block_mul_dual_kept<S: Simd, E: Expansion<S>, L: Copy>(
+    x: &[L],
+    y: &[L],
+    acc: &mut [(E::Acc, E::Acc)],
+    vd: impl Fn(&L) -> (E, E),
+    kept: &mut Kept,
+    fixed: Fixed,
+) {
+    let (mut av, ad): (Vec<E::Acc>, Vec<E::Acc>) = acc.iter().copied().unzip();
+    let mut ad = [ad];
+    let vd1 = |u: &L| {
+        let (v, d) = vd(u);
+        (v, [d])
+    };
+    dual_kept::<S, E, L, 1>(x, y, &mut av, &mut ad, vd1, kept, fixed, &Cfg::default());
+    let [ad] = ad;
+    for (a, (v, d)) in acc.iter_mut().zip(av.into_iter().zip(ad)) {
+        *a = (v, d);
+    }
+}
+
+/// `block_mul_dual_n` of a square whose factor `fixed` the next squares of its side share (`Relaxed`'s): that factor's
+/// value and tangents keep their transforms in `kept`, and the other factor's value, in 1 + N of the products, keeps its
+/// own in the thread's scratch from one product to the next. The products and their order are `block_mul_dual_n`'s, so
+/// the bits are its.
+pub(crate) fn block_mul_dual_n_kept<S: Simd, E: Expansion<S>, L: Copy, const N: usize>(
+    x: &[L],
+    y: &[L],
+    acc: &mut [(E::Acc, [E::Acc; N])],
+    vd: impl Fn(&L) -> (E, [E; N]),
+    kept: &mut Kept,
+    fixed: Fixed,
+) {
+    let mut av: Vec<E::Acc> = acc.iter().map(|a| a.0).collect();
+    let mut ad: [Vec<E::Acc>; N] = std::array::from_fn(|k| acc.iter().map(|a| a.1[k]).collect());
+    dual_kept::<S, E, L, N>(x, y, &mut av, &mut ad, vd, kept, fixed, &Cfg::default());
+    for (i, a) in acc.iter_mut().enumerate() {
+        a.0 = av[i];
+        for (k, d) in ad.iter().enumerate() {
+            a.1[k] = d[i];
+        }
+    }
+}
+
+/// `block_mul_dual_n_kept` with cfg on the value's sums av and tangent k's ad\[k\]: the pairs that took a transform
+/// kept (`Stats::reused`)
+#[allow(clippy::too_many_arguments)]
+fn dual_kept<S: Simd, E: Expansion<S>, L: Copy, const N: usize>(
+    x: &[L],
+    y: &[L],
+    av: &mut [E::Acc],
+    ad: &mut [Vec<E::Acc>; N],
+    vd: impl Fn(&L) -> (E, [E; N]),
+    kept: &mut Kept,
+    fixed: Fixed,
+    cfg: &Cfg,
+) -> usize {
+    if x.is_empty() || y.is_empty() {
+        return 0;
+    }
+    let n = av.len();
+    let (xv, xd): (Vec<E>, Vec<[E; N]>) = x.iter().map(&vd).unzip();
+    let (yv, yd): (Vec<E>, Vec<[E; N]>) = y.iter().map(&vd).unzip();
+    // the fixed factor's value in slot 0 and its tangent k in slot 1 + k; the other's value kept by the thread
+    let (k0, kd) = kept.slots::<S>(1 + N).split_first_mut().expect("1 + N kept transforms");
+    let fx = fixed == Fixed::X;
+    let mut reused = 0;
+    let (kx, ky) = if fx {
+        (Some(Keep::Slot(&mut *k0)), Some(Keep::Local))
+    } else {
+        (Some(Keep::Local), Some(Keep::Slot(&mut *k0)))
+    };
+    reused += mullow_kept(&xv, &yv, n, cfg, 0, av, kx, ky).reused;
+    for (k, (kk, ad)) in kd.iter_mut().zip(ad.iter_mut()).enumerate() {
+        let (xk, yk): (Vec<E>, Vec<E>) = (xd.iter().map(|d| d[k]).collect(), yd.iter().map(|d| d[k]).collect());
+        // x's value and y's tangent k, then x's tangent k and y's value
+        let (kx, ky) = if fx {
+            (Some(Keep::Slot(&mut *k0)), None)
+        } else {
+            (Some(Keep::Local), Some(Keep::Slot(&mut *kk)))
+        };
+        reused += mullow_kept(&xv, &yk, n, cfg, 0, ad, kx, ky).reused;
+        let (kx, ky) = if fx {
+            (Some(Keep::Slot(&mut *kk)), Some(Keep::Local))
+        } else {
+            (None, Some(Keep::Slot(&mut *k0)))
+        };
+        reused += mullow_kept(&xk, &yv, n, cfg, 0, ad, kx, ky).reused;
+    }
+    reused
+}
+
 impl<S: Simd> Du<S> {
     pub(crate) fn split(&self) -> (DV<S>, DV<S>) {
         (self.v, self.d)
@@ -2272,8 +2427,9 @@ pub struct Relaxed<T: Lane, const B: usize> {
     /// kept\[b\]\[p\]: lane vector b's transforms of the factors that the squares of side s0 2^p share, of y's block
     /// (the squares) and of x's (their transposes)
     kept: Vec<Vec<[Kept; 2]>>,
-    /// the largest side whose shared factor's transform is kept between its squares (`Lane::block_mul_kept`), 0 none.
-    /// Each kept transform takes about 4 KiB per term of its side on octo-double lanes.
+    /// the largest side whose shared factor's transforms are kept between its squares (`Lane::block_mul_kept`), 0
+    /// none. Each kept transform takes about 4 KiB per term of its side on octo-double lanes, and a dual lane keeps one
+    /// for the value and one per tangent.
     pub keep_max: usize,
     /// the order of acc\[b\]\[0\]: the orders below it are dropped (`release_below`)
     base: usize,
@@ -2596,7 +2752,9 @@ mod tile_tests {
             let mut fresh = vec![E::acc_zero(); n];
             mullow(x, y, n, &Cfg::default(), &mut fresh);
             let mut with = vec![E::acc_zero(); n];
-            let st = mullow_kept(x, y, n, &cfg, 0, &mut with, Some((&mut kept, fixed)));
+            let k = Some(Keep::Slot(&mut kept.slots::<Native>(1)[0]));
+            let (kx, ky) = if fixed == Fixed::X { (k, None) } else { (None, k) };
+            let st = mullow_kept(x, y, n, &cfg, 0, &mut with, kx, ky);
             ok &= bits(&fresh) == bits(&with);
             hits += st.reused;
         }
@@ -2627,6 +2785,103 @@ mod tile_tests {
                     c.iter().all(|&(ok, _)| !ok),
                     "side {side} {fixed:?}: the stale control kept the bits"
                 );
+            }
+        }
+    }
+
+    /// Four squares of side `side` of a dual lane with N tangents over E sharing the factor `fixed`, by
+    /// `block_mul_dual_n` and by `dual_kept` with cfg's control `mutate`: whether every product's bits agree, and how
+    /// many pairs took a kept transform. The shared factor is the same in all four and the other differs, or with
+    /// `vary_shared` the other way round.
+    fn dual_kept_case<E: Expansion<Native>, const N: usize>(
+        side: usize,
+        fixed: Fixed,
+        mutate: u8,
+        vary_shared: bool,
+    ) -> (bool, usize) {
+        let mut s = 0x9e37_79b9_u64 + side as u64 + N as u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+        };
+        let mut one = || -> E {
+            let p: Vec<V8<Native>> = (0..E::NP)
+                .map(|q| V8::from_array(std::array::from_fn(|_| next() * pow2(-53 * q as i32) * 4.0)))
+                .collect();
+            E::from_parts(&p)
+        };
+        let mut block = || -> Vec<(E, [E; N])> { (0..side).map(|_| (one(), std::array::from_fn(|_| one()))).collect() };
+        let blocks: Vec<Vec<(E, [E; N])>> = (0..5).map(|_| block()).collect();
+        let n = 2 * side - 1;
+        let cfg = Cfg {
+            mutate,
+            ..Cfg::default()
+        };
+        let fin = |acc: &[(E::Acc, [E::Acc; N])]| -> Vec<u64> {
+            acc.iter()
+                .flat_map(|(v, d)| std::iter::once(v).chain(d.iter()))
+                .flat_map(|a| {
+                    let v = E::acc_fin(a);
+                    (0..E::NP).flat_map(move |q| v.part(q).to_array().map(f64::to_bits))
+                })
+                .collect()
+        };
+        let zero = || vec![(E::acc_zero(), [E::acc_zero(); N]); n];
+        let (mut kept, mut ok, mut hits) = (Kept::default(), true, 0);
+        for i in 0..4 {
+            let (sh, o) = if vary_shared {
+                (&blocks[1 + i], &blocks[0])
+            } else {
+                (&blocks[0], &blocks[1 + i])
+            };
+            let (x, y) = if fixed == Fixed::X { (sh, o) } else { (o, sh) };
+            let mut fresh = zero();
+            block_mul_dual_n::<Native, E, (E, [E; N]), N>(x, y, &mut fresh, |u| *u);
+            let mut with = zero();
+            let mut av: Vec<E::Acc> = with.iter().map(|a| a.0).collect();
+            let mut ad: [Vec<E::Acc>; N] = std::array::from_fn(|k| with.iter().map(|a| a.1[k]).collect());
+            hits += dual_kept::<Native, E, (E, [E; N]), N>(x, y, &mut av, &mut ad, |u| *u, &mut kept, fixed, &cfg);
+            for (i, a) in with.iter_mut().enumerate() {
+                *a = (av[i], std::array::from_fn(|k| ad[k][i]));
+            }
+            ok &= fin(&fresh) == fin(&with);
+        }
+        (ok, hits)
+    }
+
+    /// Kept dual transforms: four squares of a dual lane that share a factor give the bits of squares formed afresh,
+    /// with 2N kept transforms taken in the first and 1 + 2N in each of the others (the other factor's value from one
+    /// product to the next, the shared factor's from the square before), x or y shared, on double- and octo-double lanes
+    /// of one tangent and quad- and octo-double lanes of two, at sides 64 and 1024. Controls: with the parts unchecked
+    /// (MUT_KEPT_STALE), another shared factor of the same plan must change the bits (the kept slots' check), and so
+    /// must another other factor (the thread's own keeper's)
+    #[test]
+    fn dual_kept_transforms_keep_the_bits() {
+        let want = |n: usize| 3 + 8 * n;
+        for side in [64, 1024] {
+            for fixed in [Fixed::X, Fixed::Y] {
+                let r = [
+                    (dual_kept_case::<crate::native::DV, 1>(side, fixed, 0, false), want(1)),
+                    (dual_kept_case::<OV, 1>(side, fixed, 0, false), want(1)),
+                    (dual_kept_case::<crate::native::QV, 2>(side, fixed, 0, false), want(2)),
+                    (dual_kept_case::<OV, 2>(side, fixed, 0, false), want(2)),
+                ];
+                assert!(
+                    r.iter().all(|&((ok, h), w)| ok && h == w),
+                    "side {side} {fixed:?}: {r:?}"
+                );
+                for vary in [true, false] {
+                    let c = [
+                        dual_kept_case::<crate::native::DV, 1>(side, fixed, MUT_KEPT_STALE, vary),
+                        dual_kept_case::<OV, 2>(side, fixed, MUT_KEPT_STALE, vary),
+                    ];
+                    assert!(
+                        c.iter().all(|&(ok, _)| !ok),
+                        "side {side} {fixed:?} vary_shared {vary}: control kept the bits"
+                    );
+                }
             }
         }
     }
