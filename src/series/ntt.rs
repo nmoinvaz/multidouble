@@ -14,8 +14,9 @@ use crate::simd::Simd;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-/// largest transform length: a pair of up to 2^LMAX_LOG2 terms, or an NTT tile pair
-pub(super) const LMAX_LOG2: usize = 17;
+/// largest transform length: a pair of up to 2^LMAX_LOG2 terms, or an NTT tile pair (each square of a relaxed product to
+/// order 2^21 in one transform)
+pub(super) const LMAX_LOG2: usize = 20;
 
 /// the two primes
 fn primes() -> &'static [Prime; 2] {
@@ -72,8 +73,9 @@ impl Shape {
     }
 }
 
-/// The scratch of the convolutions, one for the process: a convolution of 2^16 rows takes 300 MiB, so the threads
-/// form the large ones one after the other, each on all of them (`par_for`), instead of each keeping its own.
+/// The scratch of the convolutions, one for the process: a convolution of 2^16 rows takes 300 MiB, and one of 2^20 rows
+/// 16 times that, so the threads form the large ones one after the other, each on all of them (`par_for`), instead of
+/// each keeping its own.
 struct Scratch {
     /// 2 t slabs of l rows: the digits of the two factors, then their transforms; the second prime's weights replace them
     buf: Vec<R>,
@@ -622,17 +624,19 @@ mod tests {
         } else if small() {
             15
         } else {
-            17
+            LMAX_LOG2
         };
         for lg in 13..=top {
             let half = 1usize << (lg - 1);
-            // la + lb - 1 from 2^(lg-1) + 1 to 2^lg - 1, and odd lengths
-            for (la, lb, t, q0) in [
+            // la + lb - 1 from 2^(lg-1) + 1 to 2^lg - 1, and odd lengths; past 2^17 rows the longest pair alone
+            let cases = [
                 (half, half, 4, 0),
                 (half / 2 + 1, half / 2 + 1, 6, 3),
                 (half - 1, half - 3, 5, 0),
                 (half, 3, 4, 1),
-            ] {
+            ];
+            let n = if lg > 17 { 1 } else { cases.len() };
+            for &(la, lb, t, q0) in &cases[..n] {
                 let sh = shape(la, lb, t, q0);
                 let b = widest(t, la.min(lb));
                 for worst in [false, true] {
