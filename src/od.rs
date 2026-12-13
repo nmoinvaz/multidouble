@@ -42,8 +42,10 @@
 //!   98 u^8 |a_0 b_0| and a hill climb 582 (`od::tests`, `od_sloppy_mul`, `od_sloppy_worst_case`), where `*` errs by at
 //!   most u^8. Its bits differ from `*`'s.
 //! * Division: long division, nine quotient terms q_k = r_0 / b_0 with the remainder r - b q_k updated in one pass
-//!   (QD's accurate divide); the square root by Newton's iteration on 1/sqrt(a), two steps from the reciprocal of
-//!   the double-double square root, after scaling by a power of four.
+//!   (QD's accurate divide), the remainder before term k >= 2 in 11 - k levels: the parts it drops lie under u^10 |a|,
+//!   which keeps the proven bound's constants, and move the quotient's bits only where its last part rounds near a
+//!   tie. The square root by Newton's iteration on
+//!   1/sqrt(a), two steps from the reciprocal of the double-double square root, after scaling by a power of four.
 //! * `OdAcc`: sums of products, each product's nine levels added into nine running levels with two-sums (the scalar
 //!   twin of `ov::ODotAcc`); `finish` adds the levels with octo-double + f64.
 //!
@@ -98,10 +100,13 @@ pub mod mutate {
     /// sloppy mul: the carries out of level 6 dropped instead of added to level 7 (the truncation one level too
     /// high), an error of about u^7 |ab| whenever one is nonzero, past the sloppy multiply's proven bound
     pub const SLOPPY_C6: u32 = 15;
+    /// divide: each remainder after the second in two levels fewer, its dropped parts up to u^8 |a|, past the
+    /// proven bound (one level fewer stays inside the tests' thresholds but not inside the bound's constants)
+    pub const DIV_SHORT: u32 = 16;
     /// number of ids
-    pub const N: u32 = 15;
+    pub const N: u32 = 16;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 16] = [
+    pub const NAMES: [&str; 17] = [
         "none",
         "renorm: eighth part dropped",
         "two-sum: error with a wrong sign",
@@ -118,6 +123,7 @@ pub mod mutate {
         "mul: products of order 8 dropped",
         "od x dd, od + dd: second level one ulp up",
         "sloppy mul: carries out of level 6 dropped",
+        "divide: remainders two levels short",
     ];
 
     #[cfg(feature = "mutate")]
@@ -172,7 +178,8 @@ pub(crate) trait Limb: Copy {
     fn is_zero(self) -> Self::M;
     /// per lane: t where m, f elsewhere
     fn sel(m: Self::M, t: Self, f: Self) -> Self;
-    /// the renormalization of N >= 8 parts to eight (the scalar one branches on zero errors, the lanes' masks them)
+    /// the renormalization of N parts to eight, exact for N <= 8 (the scalar one branches on zero errors, the lanes'
+    /// masks them)
     fn renorm<const N: usize>(c: [Self; N]) -> [Self; 8];
     /// f, an `#[inline(always)]` closure, run as a function of its own on the lane backends that need no target
     /// features (`Simd::outline`) and in a target-feature function elsewhere: the steps of the operations below
@@ -667,19 +674,73 @@ pub(crate) mod alg {
         )
     }
 
+    /// r - b q for an f64 q as `sub_mul_f`, in M <= 8 levels: levels 0..M-2 by two-sums, level M-1 by one fused
+    /// multiply-add, the parts and errors below it dropped, renormalized (exact for M <= 8)
+    #[inline(always)]
+    pub fn sub_mul_f_to<L: Limb, const M: usize>(r: &[L; 8], b: &[L; 8], q: L) -> [L; 8] {
+        L::outline(
+            #[inline(always)]
+            || {
+                let mut s = [L::zero(); M];
+                let mut t = [L::zero(); M];
+                let mut e = [L::zero(); M];
+                for i in 0..M - 1 {
+                    let (p, pe) = two_prod(b[i], q);
+                    (s[i], t[i]) = two_sum(r[i], p.neg());
+                    e[i] = pe.neg();
+                }
+                s[M - 1] = b[M - 1].neg().fma(q, r[M - 1]);
+                for l in 0..M - 1 {
+                    dep(&mut s, l + 1, t[l]);
+                    dep(&mut s, l + 1, e[l]);
+                }
+                L::renorm(s)
+            },
+        )
+    }
+
     /// a / b by long division (QD's accurate divide with nine quotient terms), each quotient term q(r_0) = r_0 / b_0
-    /// (so that `ov::OV::div_by` can pass a shared divisor)
+    /// (so that `ov::OV::div_by` can pass a shared divisor). The remainder before term k, about u^k |a|, is kept in
+    /// all nine levels for k <= 2 and in 11 - k levels after, down to about u^9 |a|; the parts it drops lie under
+    /// u^10 |a|.
     #[inline(always)]
     pub fn div<L: Limb>(a: &[L; 8], b: &[L; 8], q: impl Fn(L) -> L) -> [L; 8] {
-        let mut qs = [L::zero(); 9];
-        let mut r = *a;
-        qs[0] = q(r[0]);
-        for k in 1..9 {
-            if !(k == 5 && mutate::on(mutate::DIV_REM)) {
-                r = sub_mul_f(&r, b, qs[k - 1]);
-            }
-            qs[k] = q(r[0]);
+        // the remainder of the next term in M levels, M - 2 under `DIV_SHORT`
+        macro_rules! step {
+            ($m:literal, $short:literal, $r:expr, $q:expr) => {
+                if mutate::on(mutate::DIV_SHORT) {
+                    sub_mul_f_to::<L, $short>($r, b, $q)
+                } else {
+                    sub_mul_f_to::<L, $m>($r, b, $q)
+                }
+            };
         }
+        let mut qs = [L::zero(); 9];
+        qs[0] = q(a[0]);
+        let r = sub_mul_f(a, b, qs[0]);
+        qs[1] = q(r[0]);
+        let r = if mutate::on(mutate::DIV_SHORT) {
+            sub_mul_f_to::<L, 7>(&r, b, qs[1])
+        } else {
+            sub_mul_f(&r, b, qs[1])
+        };
+        qs[2] = q(r[0]);
+        let r = step!(8, 6, &r, qs[2]);
+        qs[3] = q(r[0]);
+        let r = step!(7, 5, &r, qs[3]);
+        qs[4] = q(r[0]);
+        let r = if mutate::on(mutate::DIV_REM) {
+            r
+        } else {
+            step!(6, 4, &r, qs[4])
+        };
+        qs[5] = q(r[0]);
+        let r = step!(5, 3, &r, qs[5]);
+        qs[6] = q(r[0]);
+        let r = step!(4, 2, &r, qs[6]);
+        qs[7] = q(r[0]);
+        let r = step!(3, 1, &r, qs[7]);
+        qs[8] = q(r[0]);
         L::renorm(qs)
     }
 
