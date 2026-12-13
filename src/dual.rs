@@ -480,6 +480,19 @@ pub trait Lane:
             }
         }
     }
+    /// `block_mul` of a square whose factor `fixed` the next squares of its side share (`crate::series::Relaxed`'s): on
+    /// `DV`, `QV` and `crate::ov::OV` that factor's transform is kept in `kept` and used again by the next square whose
+    /// factor has the same parts and plan, with `block_mul`'s bits. By default `block_mul`.
+    fn block_mul_kept(
+        x: &[Self],
+        y: &[Self],
+        acc: &mut [Self::Acc],
+        kept: &mut crate::series::Kept,
+        fixed: crate::series::Fixed,
+    ) {
+        let _ = (kept, fixed);
+        Self::block_mul(x, y, acc)
+    }
 }
 
 /// A dual lane whose value and tangents are in one lane type `V` (double-double for `Du` and `Dun<N>`, quad-double for
