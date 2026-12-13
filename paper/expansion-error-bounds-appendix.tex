@@ -478,11 +478,16 @@ in $H(2)$, and the theorems above do not chain through it.
 \section{Division}
 
 QD's accurate division, with $n+1$ quotient terms, generalizes as follows. Let $r^{(0)} = a$
-and $q_0 = \RN(r^{(0)}_0/b_0)$, and for $k = 1, \dots, n$ let $r^{(k)} = \mathrm{SMF}(r^{(k-1)}, b, q_{k-1})$ and $q_k =
-\RN(r^{(k)}_0/b_0)$; return $x = \Ren_n(q_0, \dots, q_n)$. Here $\mathrm{SMF}(r, b, q)$ forms $(p_i, w_i) \gets
-\TwoProd(b_i, q)$ and $(s_i, t_i) \gets \TwoSum(r_i, -p_i)$ for $i < n$, sets $s_n \gets \RN(t_{n-1} - w_{n-1})$,
-performs $\dep(s, l+1, t_l)$ and $\dep(s, l+1, -w_l)$ for $l = 0, \dots, n-2$, and returns $\Ren_n(s)$. At $n = 8$ and $p =
-53$ this is multidouble's division (identical bits on the inputs of \texttt{campaign.py}).
+and $q_0 = \RN(r^{(0)}_0/b_0)$, and for $k = 1, \dots, n$ let $r^{(k)} = \mathrm{SMF}_{M_k}(r^{(k-1)}, b, q_{k-1})$ with
+$M_k = \min(n+1, n+3-k)$ and $q_k = \RN(r^{(k)}_0/b_0)$; return $x = \Ren_n(q_0, \dots, q_n)$. Here
+$\mathrm{SMF}_{n+1}(r, b, q)$ forms $(p_i, w_i) \gets \TwoProd(b_i, q)$ and $(s_i, t_i) \gets \TwoSum(r_i, -p_i)$ for
+$i < n$, sets $s_n \gets \RN(t_{n-1} - w_{n-1})$, performs $\dep(s, l+1, t_l)$ and $\dep(s, l+1, -w_l)$ for $l = 0,
+\dots, n-2$, and returns $\Ren_n(s)$. For $M \le n$, $\mathrm{SMF}_M(r, b, q)$ keeps $M$ levels: it forms $(p_i, w_i)$
+and $(s_i, t_i)$ as above for $i < M-1$, sets $s_{M-1} \gets \RN(r_{M-1} - b_{M-1}q)$ by one fused multiply-add,
+performs $\dep(s, l+1, t_l)$ and $\dep(s, l+1, -w_l)$ for $l = 0, \dots, M-2$, and returns $\Ren_n(s_0, \dots,
+s_{M-1})$, dropping the parts $r_i$ and the products $b_iq$ with $i \ge M$. The remainder $r^{(k-1)}$ is of order
+$u^{k-1}|a_0|$, so the terms dropped are of order $u^{n+2}|a_0|$. At $n = 8$ and $p = 53$ this is multidouble's division
+(identical bits on the inputs of \texttt{campaign.py}).
 
 \parhead{The constant $\kdiv$} For operands on $H(\theta)$ and $(2n-1)u < 1$, define, in units of $|a_0|$, $P^{(0)}_i = \rho^i$ ($0 \le i \le n-1$), and for $k = 0, \dots, n$ let
 $\bar q_k = (1+u)P^{(k)}_0$. For $k = 0, \dots, n-1$, with $P = P^{(k)}$, let
@@ -504,6 +509,14 @@ let $X_m$ and $R$ be those of Lemma~\ref{lem:l} with these $A_m$, $T_m = 2m$ and
 P^{(k+1)}_0 = (1+u)(\sigma_0 + W_1), \\
 P^{(k+1)}_i = (1+u)(uP^{(k+1)}_{i-1} + W_i).
 \end{gather*}
+These are the bounds of the update with $M = M_{k+1} = n+1$ levels. With $M \le n$ levels, let $L = M - 1$, keep $G_i$
+and $A_m$ above for $i, m < L$, and set $A_L = P_L + \rho^L\bar q_k + uG_{L-1} + u\rho^{L-1}\bar q_k$; let $X_0, \dots,
+X_L$ and $R$ be those of Lemma~\ref{lem:l} with these $A_m$, $n$ replaced by $L$, $T_m = 2m$ and $Q = 2M-1$, set $X_m
+= 0$ for $L < m \le n$, take $\sigma_l$, $V_j$ and $W_i$ from these $X_m$ as above, and set
+\[
+\Delta = \sum_{i \ge M}P_i + \bar q_k\sum_{i=M}^{n-1}\rho^i, \qquad \varepsilon_{k+1} = R + \Delta,
+\]
+with $P^{(k+1)}_i$ as above for $i < M$ and $P^{(k+1)}_i = 0$ for $M \le i < n$.
 Let $\Theta_0 = \sum_{i \ge 1}P^{(n)}_i + uP^{(n)}_0 + \bar q_n\rho/(1-\rho)$ and $\Theta = \Theta_0 + \sum_{k=1}^n \varepsilon_k$; let
 $V^q_j$ be the bounds $V_j$ above computed from $X_m = \bar q_m$ ($0 \le m \le n$), and $\Xi = u^n\sum_{j \ge 1}V^q_j +
 \sum_{j \ge 1}u^{n+1-j}V^q_j$,
@@ -528,7 +541,7 @@ update errs by $|\varepsilon^{\rm true}_k| \le \varepsilon_k|a_0|$, where $\vare
 q_kb) - r^{(k+1)}$. For $k = 0$, $H(\theta)$ gives the first claim, and $|q_k| \le (1+u)|r^{(k)}_0|/|b_0|$ by
 \eqref{eq:rn} gives the second for every $k$.
 
-\emph{The update.} $\mathrm{SMF}$ is a program of Lemma~\ref{lem:l}: assignments $s_i = \RN(r_i - p_i)$ for $i < n$
+\emph{The update.} $\mathrm{SMF}_{n+1}$ is a program of Lemma~\ref{lem:l}: assignments $s_i = \RN(r_i - p_i)$ for $i < n$
 and $s_n \gets t_{n-1}$, one rounding of $-w_{n-1}$ into level $n$, and deps of $t_l$ and $-w_l$ at level $l+1$. So
 $T_m = 2m$ and $Q = 1 + 2(n-1)$. Since $q = \RN(r_0/b_0)$, $|r_0 - b_0q| = |b_0|\,|r_0/b_0 - q| \le \us|r_0|$, and
 $|b_0q - p_0| \le \us|b_0q|$; so $|r_0 - p_0| \le G_0|a_0|$. For $i \ge 1$, $|r_i - p_i| \le |r_i| + (1+u)|b_i q| \le
@@ -537,7 +550,14 @@ G_i|a_0|$, using $|b_i| \le \rho^i|b_0|$. With $|t_i| \le \us|r_i - p_i|$ and $|
 X_m|a_0|$ and rounding errors at level $n$ of total at most $R|a_0|$. Theorem~\ref{thm:t1}(d) gives $|v_j| \le
 V_j|a_0|$ for VecSum's output, and Theorem~\ref{thm:t1}(b) bounds the renormalization's loss; the update's error is the
 sum of the two, at most $\varepsilon_{k+1}|a_0|$. Lemma~\ref{lem:o}, with $|S| \le \sigma_0|a_0|$, gives the part
-bounds $P^{(k+1)}$.
+bounds $P^{(k+1)}$. With $M \le n$ levels, $\mathrm{SMF}_M$ is a program of Lemma~\ref{lem:l} with $n$ replaced by $L =
+M-1$: assignments $s_i = \RN(r_i - p_i)$ for $i < L$ and $s_L \gets r_L$, one rounding of $-b_Lq$ into level $L$, and
+the deps of $t_l$ and $-w_l$ at level $l+1$ for $l < L$, so $T_m = 2m$ and $Q = 1 + 2L = 2M-1$, and the inputs of
+level $L$ total at most $A_L|a_0|$. By Lemma~\ref{lem:l}(c) its levels sum to $\sum_{i<M}(r_i - b_iq)$ less rounding
+errors of total at most $R|a_0|$, and the terms dropped, $\sum_{i \ge M}(r_i - b_iq)$, are at most $\Delta|a_0|$.
+$\Ren_n$ of $M \le n$ terms is exact (Theorem~\ref{thm:t1}(a)) and gives, up to the signs of zero parts, the parts of
+$\Ren_n$ of the levels padded with zeros to $n+1$, so Theorem~\ref{thm:t1}(d) and Lemma~\ref{lem:o} give the $V_j$ and
+the part bounds, and $r^{(k+1)}_i = 0$ for $i \ge M$.
 
 \emph{The quotient.} Summing the updates, $a - b\sum_{k \le n}q_k = r^{(n)} - q_nb + \sum_{k=1}^n
 \varepsilon^{\rm true}_k$, and

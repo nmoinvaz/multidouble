@@ -8,13 +8,13 @@ small: Theorems 15 and 19, operands on H(2): a_0 every mantissa, each later part
     ADDF 100352 pairs, 0 beyond the bound, largest error / bound 0.4297
     MULF 100352 pairs, 0 beyond the bound, largest error / bound 0.1111
     MUL  313600 pairs, 0 beyond the bound, largest error / bound 0.0154
-    DIV  25088 pairs, 0 beyond the bound, largest error / bound 0.0215
-    control (two-sum's error with the wrong sign), pairs beyond the bound: ADD 5108 of 5600, ADDF 4279 of 5120, MULF 4688 of 5120, MUL 4496 of 5200, DIV 4146 of 5024
+    DIV  25088 pairs, 0 beyond the bound, largest error / bound 0.0205
+    control (two-sum's error with the wrong sign), pairs beyond the bound: ADD 5108 of 5600, ADDF 4279 of 5120, MULF 4688 of 5120, MUL 4496 of 5200, DIV 4122 of 5024
   p = 7, n = 4: 2000 operands a (of the family's 8000), 24 operands b (and their negations for ADD), 4 of them as divisors (and their negations), 48 floats f
     ADD  96000 pairs, 0 beyond the bound, largest error / bound 0.0597
     ADDF 96000 pairs, 0 beyond the bound, largest error / bound 0.0646
     MULF 96000 pairs, 0 beyond the bound, largest error / bound 0.0451
     MUL  48000 pairs, 0 beyond the bound, largest error / bound 0.0036
-    DIV  16000 pairs, 0 beyond the bound, largest error / bound 0.0122
+    DIV  16000 pairs, 0 beyond the bound, largest error / bound 0.0117
     control (two-sum's error with the wrong sign), pairs beyond the bound: ADD 5034 of 5040, ADDF 5038 of 5040, MULF 5040 of 5040, MUL 5009 of 5016, DIV 4996 of 5000
 PASS
