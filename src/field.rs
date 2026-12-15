@@ -1399,6 +1399,31 @@ pub struct DMat<S: Simd, const B: usize> {
     /// with `use_diagonals`: the hi parts by diagonal, `diag64[8 B - 1 + i - j] = D[i][j]`, for the f64 dual lanes'
     /// products by sliding windows (`Fun::dmat_apply`)
     diag64: Option<Vec<f64>>,
+    /// D's two half-order blocks, where the f64 lanes take their products from them (`DMat::use_halves`)
+    halves: Option<Halves<S, B>>,
+}
+
+/// The largest defect max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]| that `DMat::use_halves` takes, relative to D's
+/// largest entry: 2^-80, so that taking D's top rows for its bottom ones moves a product by at most 2^-27 of the
+/// rounding of its largest term
+const HALVES_DEFECT_MAX: f64 = 1.0 / (1u128 << 80) as f64;
+
+/// D's two half-order blocks where D J = s J D (`DMat::use_halves`), J the reversal of the rows' order: with
+/// P = D's rows and columns i, j < 4 B and Q[i][j] = D[i][8 B - 1 - j], `sum` holds (P + Q) / 2 and `dif` (P - Q) / 2,
+/// each rounded once to f64 from the double-double entries, by columns as `DMat::cols64`, in blocks b < ceil(B / 2)
+/// and columns j < 8 ceil(B / 2) (rows and columns from 4 B on zero)
+#[derive(Clone)]
+struct Halves<S: Simd, const B: usize> {
+    s: f64,
+    sum: Vec<[V8<S>; B]>,
+    dif: Vec<[V8<S>; B]>,
+    /// `sum` and `dif` as slices, column j at 64 ceil(B / 2) j, for SME's outer products
+    flat: OnceLock<[Vec<f64>; 2]>,
+}
+
+impl<S: Simd, const B: usize> Halves<S, B> {
+    /// the 8-row blocks of a half
+    const BH: usize = B.div_ceil(2);
 }
 
 /// The fewest 8-row blocks whose f64 lanes take D's products by SME's outer products (on an Apple M5, on 1 to 8
@@ -1478,6 +1503,7 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             wide: Default::default(),
             flat64: OnceLock::new(),
             diag64: None,
+            halves: None,
         }
     }
 
@@ -1503,43 +1529,121 @@ impl<S: Simd, const B: usize> DMat<S, B> {
         self.diag64.is_some()
     }
 
-    /// D times k <= 8 f64 vectors by SME's outer products (`crate::sme::dmat`), where the CPU has them and
-    /// B >= `SME_DMAT_MIN_B`: x(jb, t) is lane vector jb of vector t, and the result's [b][t] lane vector b of its
-    /// product. Each sum is the fused multiply-adds of the columns in order, as the f64 lanes' loops form them, so the
-    /// bits are theirs. None elsewhere.
-    fn apply_f64_sme(&self, k: usize, x: impl Fn(usize, usize) -> V8<S>) -> Option<[[[f64; 8]; 8]; B]> {
-        if B < SME_DMAT_MIN_B || k > 8 || S::NAME != "neon" || !crate::sme::available() {
-            return None;
+    /// Take the f64 lanes' products (`F8`, `Fu`, `Fun`) from D's two half-order blocks where D J = s J D, J the
+    /// reversal of the 8 B rows' order and s = 1 or -1: D centrosymmetric or skew-centrosymmetric, as a symmetric or
+    /// antisymmetric Toeplitz D is. With r = J x, e = x + r and o = x - r on the top 4 B rows, D x's top half is
+    /// u + w and its bottom half, reversed, s (u - w), where u = (P + Q) e / 2 and w = (P - Q) o / 2 (`Halves`;
+    /// Cantoni and Butler, Linear Algebra Appl. 13 (1976) 275, doi:10.1016/0024-3795(76)90101-4). The two products
+    /// of order 4 B take half the dense product's multiply-adds where B is even, (B + 1) / 2 B of them where B is
+    /// odd. The roundings differ from the dense product's: row i < 4 B and its mirror are within
+    /// (4 B + 4) 2^-53 S_i of D x, S_i = sum over j < 4 B of (|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|).
+    /// Returns s, or the smallest defect max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]| relative to D's largest
+    /// entry, and the products unchanged, where neither sign holds to `HALVES_DEFECT_MAX`.
+    pub fn use_halves(&mut self) -> Result<f64, f64> {
+        let (m, h, bh) = (8 * B, 4 * B, Halves::<S, B>::BH);
+        let d = |i: usize, j: usize| self.cols[j].get(i);
+        let big = (0..m * m).fold(0.0f64, |a, k| a.max(d(k % m, k / m).hi.abs()));
+        let defect = |s: f64| {
+            (0..m * m).fold(0.0f64, |a, k| {
+                let (i, j) = (k % m, k / m);
+                let t = d(i, j);
+                let t = if s < 0.0 { -t } else { t };
+                a.max((d(m - 1 - i, m - 1 - j) - t).hi.abs())
+            })
+        };
+        let (s, def) = [-1.0, 1.0]
+            .map(|s| (s, defect(s)))
+            .into_iter()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("two signs");
+        if def > HALVES_DEFECT_MAX * big {
+            return Err(def / big);
         }
-        let _seat = SmeSeat::take()?;
-        let d = self.flat64.get_or_init(|| {
-            self.cols64
-                .iter()
-                .flat_map(|c| c.iter().flat_map(|v| v.to_array()))
-                .collect()
-        });
-        // vector t's entry j at ft[j / 8][j % 8][t]
-        let mut ft = [[[0.0f64; 8]; 8]; B];
-        for (jb, fb) in ft.iter_mut().enumerate() {
-            for t in 0..k {
-                for (jl, v) in x(jb, t).to_array().into_iter().enumerate() {
-                    fb[jl][t] = v;
-                }
+        let mut sum = vec![[V8::zero(); B]; 8 * bh];
+        let mut dif = vec![[V8::zero(); B]; 8 * bh];
+        for j in 0..h {
+            let (mut cs, mut cd) = ([[0.0f64; 8]; B], [[0.0f64; 8]; B]);
+            for i in 0..h {
+                let (p, q) = (d(i, j), d(i, m - 1 - j));
+                cs[i / 8][i % 8] = 0.5 * (p + q).hi;
+                cd[i / 8][i % 8] = 0.5 * (p - q).hi;
             }
+            sum[j] = cs.map(V8::from_array);
+            dif[j] = cd.map(V8::from_array);
         }
-        let mut out = [[[0.0f64; 8]; 8]; B];
-        crate::sme::dmat(
-            B,
-            d,
-            ft.as_flattened().as_flattened(),
-            out.as_flattened_mut().as_flattened_mut(),
-            k,
-        );
-        #[cfg(test)]
-        SME_DMAT_PRODUCTS.with(|c| c.set(c.get() + 1));
-        Some(out)
+        self.halves = Some(Halves {
+            s,
+            sum,
+            dif,
+            flat: OnceLock::new(),
+        });
+        Ok(s)
     }
 
+    /// whether the f64 lanes take their products from D's halves (`DMat::use_halves`)
+    pub fn uses_halves(&self) -> bool {
+        self.halves.is_some()
+    }
+
+    /// D times k <= 8 f64 vectors by SME's outer products (`f64_sme`), with x(jb, t) lane vector jb of vector t
+    fn apply_f64_sme(&self, k: usize, x: impl Fn(usize, usize) -> V8<S>) -> Option<[[[f64; 8]; 8]; B]> {
+        if !sme_takes::<S>(B, k) {
+            return None;
+        }
+        let d = self.flat64.get_or_init(|| flat_cols(&self.cols64, B));
+        f64_sme(B, d, k, x)
+    }
+}
+
+/// whether SME's outer products would take a product of order 8 nb on k f64 vectors (`f64_sme`)
+fn sme_takes<S: Simd>(nb: usize, k: usize) -> bool {
+    nb >= SME_DMAT_MIN_B && k <= 8 && S::NAME == "neon" && crate::sme::available()
+}
+
+/// the first nb blocks of the columns, as one slice, column j at 8 nb j
+fn flat_cols<S: Simd, const B: usize>(cols: &[[V8<S>; B]], nb: usize) -> Vec<f64> {
+    cols.iter()
+        .flat_map(|c| c[..nb].iter().flat_map(|v| v.to_array()))
+        .collect()
+}
+
+/// A matrix of order 8 nb <= 8 B (d by columns, column j at 8 nb j) times k <= 8 f64 vectors by SME's outer products
+/// (`crate::sme::dmat`), where `sme_takes(nb, k)` and one of `SME_DMAT_USERS_MAX` seats is free: x(jb, t) is lane
+/// vector jb < nb of vector t, and the result's [b][t] lane vector b < nb of its product. Each sum is the fused
+/// multiply-adds of the columns in order, as the f64 lanes' loops form them, so the bits are theirs. None elsewhere.
+fn f64_sme<S: Simd, const B: usize>(
+    nb: usize,
+    d: &[f64],
+    k: usize,
+    x: impl Fn(usize, usize) -> V8<S>,
+) -> Option<[[[f64; 8]; 8]; B]> {
+    if !sme_takes::<S>(nb, k) {
+        return None;
+    }
+    let _seat = SmeSeat::take()?;
+    // vector t's entry j at ft[j / 8][j % 8][t]
+    let mut ft = [[[0.0f64; 8]; 8]; B];
+    for (jb, fb) in ft[..nb].iter_mut().enumerate() {
+        for t in 0..k {
+            for (jl, v) in x(jb, t).to_array().into_iter().enumerate() {
+                fb[jl][t] = v;
+            }
+        }
+    }
+    let mut out = [[[0.0f64; 8]; 8]; B];
+    crate::sme::dmat(
+        nb,
+        d,
+        ft[..nb].as_flattened().as_flattened(),
+        out[..nb].as_flattened_mut().as_flattened_mut(),
+        k,
+    );
+    #[cfg(test)]
+    SME_DMAT_PRODUCTS.with(|c| c.set(c.get() + 1));
+    Some(out)
+}
+
+impl<S: Simd, const B: usize> DMat<S, B> {
     /// D f in the lane type's precision (`MatLane::dmat_apply`)
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
@@ -1970,6 +2074,10 @@ impl<S: Simd> MatLane for F8<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(hv) = &d.halves {
+            let p = Fun::<S, 0>::dmat_apply_halves(hv, &Fl(f.0.map(|x| Fun { v: x.0, d: [] })), true);
+            return Fl(p.0.map(|x| F8(x.v)));
+        }
         if let Some(p) = d.apply_f64_sme(1, |jb, _| f.0[jb].0) {
             let mut out: [Self; B] = std::array::from_fn(|b| F8(V8::from_array(p[b][0])));
             if let Some(o) = out.last_mut() {
@@ -2005,6 +2113,10 @@ impl<S: Simd> MatLane for Fu<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(hv) = &d.halves {
+            let p = Fun::<S, 1>::dmat_apply_halves(hv, &Fl(f.0.map(|x| Fun { v: x.v, d: [x.d] })), true);
+            return Fl(p.0.map(|x| Fu { v: x.v, d: x.d[0] }));
+        }
         if let Some(p) = d.apply_f64_sme(2, |jb, t| if t == 0 { f.0[jb].v } else { f.0[jb].d }) {
             let mut out: [Self; B] = std::array::from_fn(|b| Fu {
                 v: V8::from_array(p[b][0]),
@@ -2092,6 +2204,9 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(hv) = &dm.halves {
+            return Self::dmat_apply_halves(hv, f, true);
+        }
         if let Some(diag) = &dm.diag64 {
             return Self::dmat_apply_diag(diag, f);
         }
@@ -2166,6 +2281,129 @@ impl<S: Simd, const N: usize> Fun<S, N> {
         }
         Fl(out)
     }
+
+    /// `MatLane::dmat_apply` by D's halves (`DMat::use_halves`), with SME's outer products where they take it if
+    /// `sme`, the same bits
+    fn dmat_apply_halves<const B: usize>(hv: &Halves<S, B>, f: &Fl<Self, B>, sme: bool) -> Fl<Self, B> {
+        let (mut ev, mut ov) = ([[0.0f64; 8]; B], [[0.0f64; 8]; B]);
+        let (mut ed, mut od) = ([[[0.0f64; 8]; B]; N], [[[0.0f64; 8]; B]; N]);
+        halves_split(|b| f.0[b].v, &mut ev, &mut ov);
+        for i in 0..N {
+            halves_split(|b| f.0[b].d[i], &mut ed[i], &mut od[i]);
+        }
+        let flat = |k| if sme { hv.flat(k) } else { None };
+        let u = Self::half_product(&hv.sum, flat(0), &ev, &ed);
+        let w = Self::half_product(&hv.dif, flat(1), &ov, &od);
+        let mut out = [Self::zero(); B];
+        let y = halves_join::<S, B>(hv.s, |b| u.0[b].v, |b| w.0[b].v);
+        for (o, y) in out.iter_mut().zip(&y) {
+            o.v = V8::from_array(*y);
+        }
+        for i in 0..N {
+            let y = halves_join::<S, B>(hv.s, |b| u.0[b].d[i], |b| w.0[b].d[i]);
+            for (o, y) in out.iter_mut().zip(&y) {
+                o.d[i] = V8::from_array(*y);
+            }
+        }
+        if let Some(o) = out.last_mut() {
+            o.v = dmat_mutated(o.v);
+        }
+        Fl(out)
+    }
+
+    /// One half's product of order 8 ceil(B / 2) (columns `cols`, as one slice `flat`) on the value e and the
+    /// tangents ed, given as 8-row blocks of scalars: SME's outer products where they take it (`f64_sme`), else the
+    /// lanes' fused multiply-adds as `dmat_apply_fma`'s, in the first ceil(B / 2) lane vectors of the result
+    fn half_product<const B: usize>(
+        cols: &[[V8<S>; B]],
+        flat: Option<&[f64]>,
+        e: &[[f64; 8]; B],
+        ed: &[[[f64; 8]; B]; N],
+    ) -> Fl<Self, B> {
+        let bh = Halves::<S, B>::BH;
+        let row = |a: &[[f64; 8]; B], jb: usize| V8::<S>::from_array(a[jb]);
+        if let Some(p) = flat.and_then(|d| {
+            f64_sme::<S, B>(
+                bh,
+                d,
+                N + 1,
+                |jb, t| if t == 0 { row(e, jb) } else { row(&ed[t - 1], jb) },
+            )
+        }) {
+            return Fl(std::array::from_fn(|b| Fun {
+                v: V8::from_array(p[b][0]),
+                d: std::array::from_fn(|i| V8::from_array(p[b][1 + i])),
+            }));
+        }
+        let mut out = [Self::zero(); B];
+        for jb in 0..bh {
+            let sv = e[jb];
+            let sd: [[f64; 8]; N] = std::array::from_fn(|i| ed[i][jb]);
+            let cols = &cols[8 * jb..8 * jb + 8];
+            for (b, o) in out[..bh].iter_mut().enumerate() {
+                let (mut av, mut ad) = (o.v, o.d);
+                for jl in 0..8 {
+                    let c = cols[jl][b];
+                    av = V8::splat(sv[jl]).fma(c, av);
+                    for i in 0..N {
+                        ad[i] = V8::splat(sd[i][jl]).fma(c, ad[i]);
+                    }
+                }
+                *o = Fun { v: av, d: ad };
+            }
+        }
+        Fl(out)
+    }
+}
+
+impl<S: Simd, const B: usize> Halves<S, B> {
+    /// half k's columns (0: `sum`, 1: `dif`) as one slice, where SME's outer products would take its products
+    fn flat(&self, k: usize) -> Option<&[f64]> {
+        if !sme_takes::<S>(Self::BH, 1) {
+            return None;
+        }
+        let f = self
+            .flat
+            .get_or_init(|| [flat_cols(&self.sum, Self::BH), flat_cols(&self.dif, Self::BH)]);
+        Some(&f[k])
+    }
+}
+
+/// e = x + J x and o = x - J x on the rows i < 4 B of x (lane vector b is x(b), 8 B rows), J the reversal of the
+/// rows' order, into 8-row blocks of scalars, zero from row 4 B on
+fn halves_split<S: Simd, const B: usize>(x: impl Fn(usize) -> V8<S>, e: &mut [[f64; 8]; B], o: &mut [[f64; 8]; B]) {
+    let xs: [[f64; 8]; B] = std::array::from_fn(|b| x(b).to_array());
+    let xs = xs.as_flattened();
+    let (ef, of) = (e.as_flattened_mut(), o.as_flattened_mut());
+    for i in 0..4 * B {
+        let k = 8 * B - 1 - i;
+        let r = xs[if mutate::on(mutate::DMAT_HALVES) { k - 1 } else { k }];
+        ef[i] = xs[i] + r;
+        of[i] = xs[i] - r;
+    }
+}
+
+/// D x's 8 B rows, as 8-row blocks of scalars, from u = (P + Q) e / 2 and w = (P - Q) o / 2 (`Halves`; lane vector b
+/// u(b), w(b)) on the rows i < 4 B: u + w at row i and s (u - w) at row 8 B - 1 - i
+fn halves_join<S: Simd, const B: usize>(
+    s: f64,
+    u: impl Fn(usize) -> V8<S>,
+    w: impl Fn(usize) -> V8<S>,
+) -> [[f64; 8]; B] {
+    let bh = B.div_ceil(2);
+    let (mut ua, mut wa) = ([[0.0f64; 8]; B], [[0.0f64; 8]; B]);
+    for b in 0..bh {
+        ua[b] = u(b).to_array();
+        wa[b] = w(b).to_array();
+    }
+    let (uf, wf) = (ua.as_flattened(), wa.as_flattened());
+    let mut y = [[0.0f64; 8]; B];
+    let yf = y.as_flattened_mut();
+    for i in 0..4 * B {
+        yf[i] = uf[i] + wf[i];
+        yf[8 * B - 1 - i] = s * (uf[i] - wf[i]);
+    }
+    y
 }
 
 /// The wrapped type's product, bitwise; counted as the default product would be (8 B x B `accc` and B `fin`).
@@ -2625,7 +2863,8 @@ mod sme_tests {
         d: &DMat<Native, B>,
         f: &Fl<Fun<Native, N>, B>,
     ) -> Fl<Fun<Native, N>, B> {
-        let sme = B >= SME_DMAT_MIN_B && Native::NAME == "neon" && crate::sme::available();
+        let nb = if d.uses_halves() { B.div_ceil(2) } else { B };
+        let sme = nb >= SME_DMAT_MIN_B && Native::NAME == "neon" && crate::sme::available();
         for _ in 0..100_000 {
             let n = SME_DMAT_PRODUCTS.with(|c| c.get());
             let x = d.apply(f);
@@ -2662,6 +2901,54 @@ mod sme_tests {
             }
         }
         bad
+    }
+
+    /// the number of entries of the products by a centrosymmetric D's halves (`DMat::use_halves`; SME wherever it
+    /// applies) whose bits differ from the halves' products by the lanes' fused multiply-adds; `wrong` perturbs one
+    /// input of the second
+    fn halves_mismatches<const B: usize>(wrong: bool) -> usize {
+        let mut r = Rng(0x9e37_79b9_7f4a_7c15 ^ B as u64);
+        let m = 8 * B;
+        let mut hi = vec![0.0; m * m];
+        for i in 0..m / 2 {
+            for j in 0..m {
+                let t = r.val();
+                hi[i * m + j] = t;
+                hi[(m - 1 - i) * m + m - 1 - j] = t;
+            }
+        }
+        let mut d = DMat::<Native, B>::from_rows(&hi, &vec![0.0; m * m]);
+        assert_eq!(d.use_halves(), Ok(1.0));
+        let f = field::<4, B>(&mut r);
+        let mut g = f;
+        if wrong {
+            let mut a = g.0[B / 2].d[3].to_array();
+            a[3] = a[3] * 3.0 + 1.0;
+            g.0[B / 2].d[3] = V8::from_array(a);
+        }
+        let (x, y) = (
+            apply_sme(&d, &f),
+            Fun::dmat_apply_halves(d.halves.as_ref().unwrap(), &g, false),
+        );
+        let mut bad = 0;
+        for b in 0..B {
+            for (xv, yv) in std::iter::once((x.0[b].v, y.0[b].v)).chain(x.0[b].d.into_iter().zip(y.0[b].d)) {
+                let (xa, ya) = (xv.to_array(), yv.to_array());
+                bad += (0..8).filter(|&l| xa[l].to_bits() != ya[l].to_bits()).count();
+            }
+        }
+        bad
+    }
+
+    /// The products by D's halves are the same bits with SME's outer products as with the lanes' fused multiply-adds,
+    /// below SME's threshold (halves of 19 blocks) and above it (20, and 21 with the last group of 8 blocks
+    /// overlapping).
+    #[test]
+    fn halves_products_match_the_lanes() {
+        assert_eq!(halves_mismatches::<38>(false), 0);
+        assert_eq!(halves_mismatches::<40>(false), 0);
+        assert_eq!(halves_mismatches::<41>(false), 0);
+        assert!(halves_mismatches::<40>(true) > 0, "control: a perturbed input not seen");
     }
 
     /// The f64 tangent lanes' products are the same bits with SME's outer products as with the lanes' fused
