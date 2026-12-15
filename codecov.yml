@@ -1,4 +1,4 @@
-# Coverage is uploaded in four parts per commit (build.yml); report only once all four are merged.
+# Coverage is uploaded in four parts per commit (coverage.yml); report only once all four are merged.
 codecov:
   notify:
     after_n_builds: 4
