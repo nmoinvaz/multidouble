@@ -685,6 +685,12 @@ pub struct ODMixedLu {
 }
 
 impl ODMixedLu {
+    /// Borrow the original matrix passed to [`Self::factor`], including its padding.
+    /// Part q of entry (i, j) is at `original_parts()[q][j * ld + i]`.
+    pub fn original_parts(&self) -> &[Vec<f64>; 8] {
+        &self.a
+    }
+
     /// Factor the n x n matrix as `ODLu::factor` takes it (column-major, part q of entry (i, j) at c[q][j * ld + i],
     /// each entry's parts normalized), in quad-double: each entry rounded to quad-double, then `QDLu::factor`. par:
     /// update the trailing columns in parallel. Where that LU has a zero pivot, `ODLu` factors A at once, and a zero
