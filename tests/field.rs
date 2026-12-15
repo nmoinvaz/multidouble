@@ -1887,3 +1887,41 @@ fn halves_refuse_a_half_sum_below_twice_f64_min_positive() {
         assert_eq!(d.uses_halves(), takes);
     }
 }
+
+#[test]
+fn horner_at_matches_the_full_jet() {
+    use multidouble::field::horner_at;
+    use multidouble::native::OJet;
+
+    fn check<T: Lane<S = Native>>() {
+        let mut r = Rng(73);
+        let s: Vec<_> = (0..9)
+            .map(|_| {
+                let mut f = Fl::<T, B>::zero();
+                for j in 0..T::NJ {
+                    let (v, _) = field(&mut r, 1.0);
+                    f.set_coef(j, &v);
+                }
+                f
+            })
+            .collect();
+        let h = DD::new(0.3, 1e-18);
+        for terms in [&s[..0], &s[..1], &s[..]] {
+            let full = horner(terms, h);
+            for j in 0..T::NJ {
+                let mut out = s[1];
+                horner_at(&mut out, terms, h, j);
+                for k in 0..T::NJ {
+                    let want = if k == j { &full } else { &s[1] };
+                    for i in 0..M {
+                        let bits = |v: &Fl<T, B>| v.coef_od(k).get(i).x.map(f64::to_bits);
+                        assert_eq!(bits(&out), bits(want));
+                    }
+                }
+            }
+        }
+    }
+    check::<Jet<3>>();
+    check::<QJet<3>>();
+    check::<OJet<3>>();
+}

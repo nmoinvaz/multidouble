@@ -1360,11 +1360,26 @@ fn cs_il_into<T: Lane, const B: usize>(
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn horner<T: Lane, const B: usize>(s: &[Fl<T, B>], h: DD) -> Fl<T, B> {
-    let mut out = Fl::<T, B>::zero();
-    for k in (0..s.len()).rev() {
-        out = out.muls(h) + s[k];
+    horner_rev(s.iter().rev().copied(), h)
+}
+
+#[inline]
+fn horner_rev<T: Lane, const B: usize>(s: impl Iterator<Item = Fl<T, B>>, h: DD) -> Fl<T, B> {
+    s.fold(Fl::zero(), |acc, f| acc.muls(h) + f)
+}
+
+/// Evaluate coefficient j of a jet series by Horner's rule, leaving the other coefficients of out unchanged.
+/// Read each coefficient in its own precision as it enters the sum.
+pub fn horner_at<T: Lane, const B: usize>(out: &mut Fl<T, B>, s: &[Fl<T, B>], h: DD, j: usize) {
+    assert!(j < T::NJ, "horner_at: coefficient outside the jet");
+    let terms = s.iter().rev();
+    if T::VAL_OD {
+        out.set_coef_od(j, &horner_rev(terms.map(|f| f.coef_od(j)), h));
+    } else if T::VAL_QD {
+        out.set_coef_qd(j, &horner_rev(terms.map(|f| f.coef_qd(j)), h));
+    } else {
+        out.set_coef(j, &horner_rev(terms.map(|f| f.coef(j)), h));
     }
-    out
 }
 
 impl<T: Tangents, const B: usize> Fl<T, B> {
