@@ -222,16 +222,15 @@ impl<S: Simd, const B: usize> Fft<S, B> {
         }
     }
 
-    /// D z for one complex field z, two real fields as its real and imaginary parts
-    pub(crate) fn product(&self, z: [C8<S>; B]) -> [C8<S>; B] {
+    /// D z in place for one complex field z (two real fields as its real and imaginary parts), with scratch b
+    pub(crate) fn product(&self, a: &mut [C8<S>; B], b: &mut [C8<S>; B]) {
         let [fw, iv] = &self.dir;
-        let mut a = z;
         if let Some(psi) = &self.psi {
             for (x, p) in a.iter_mut().zip(psi) {
                 *x = mul(*x, *p);
             }
         }
-        let mut a = self.stages(fw, a);
+        self.stages(fw, a, b);
         let bad = mutate::on(mutate::DMAT_FFT);
         for (g, lam) in self.lam.iter().enumerate() {
             let (k0, n) = (8 * g, (B - 8 * g).min(8));
@@ -260,28 +259,31 @@ impl<S: Simd, const B: usize> Fft<S, B> {
                 a[k0 + j] = mul(y, iv.tw[k0 + j]);
             }
         }
-        let mut a = self.stages(iv, a);
+        self.stages(iv, a, b);
         if let Some(psi) = &self.psi {
             for (x, p) in a.iter_mut().zip(psi) {
                 *x = mulc(*x, *p);
             }
         }
-        a
     }
 
-    /// the B-point DFTs along the lane vectors by the stages of dir, natural order in and out
-    fn stages(&self, dir: &Dir<S>, mut a: [C8<S>; B]) -> [C8<S>; B] {
-        let mut b = [[V8::zero(); 2]; B];
+    /// the B-point DFTs along the lane vectors by the stages of dir, natural order in and out, in place in a: the
+    /// stages alternate between a and the scratch b
+    fn stages(&self, dir: &Dir<S>, a: &mut [C8<S>; B], b: &mut [C8<S>; B]) {
+        let mut in_b = false;
         for st in &dir.stages {
+            let (src, dst) = if in_b { (&*b, &mut *a) } else { (&*a, &mut *b) };
             match st.r {
-                2 => Self::radix2(st, &a, &mut b),
-                3 => self.radix3(st, dir.sg, &a, &mut b),
-                4 => Self::radix4(st, dir.sg, &a, &mut b),
-                _ => self.radix5(st, dir.sg, &a, &mut b),
+                2 => Self::radix2(st, src, dst),
+                3 => self.radix3(st, dir.sg, src, dst),
+                4 => Self::radix4(st, dir.sg, src, dst),
+                _ => self.radix5(st, dir.sg, src, dst),
             }
-            std::mem::swap(&mut a, &mut b);
+            in_b = !in_b;
         }
-        a
+        if in_b {
+            *a = *b;
+        }
     }
 
     /// input q of butterfly j (vector j + q B / r) times its twiddle, none at p = 0
@@ -405,11 +407,13 @@ impl<S: Simd, const N: usize> Fun<S, N> {
     pub(crate) fn dmat_apply_fft<const B: usize>(ft: &Fft<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
         let part = |c: usize, b: usize| if c == 0 { f.0[b].v } else { f.0[b].d[c - 1] };
         let mut out = [Self::zero(); B];
+        let (mut a, mut scratch) = ([[V8::zero(); 2]; B], [[V8::zero(); 2]; B]);
         for c in (0..=N).step_by(2) {
-            let y = ft.product(std::array::from_fn(|b| {
-                [part(c, b), if c < N { part(c + 1, b) } else { V8::zero() }]
-            }));
-            for (o, y) in out.iter_mut().zip(y) {
+            for (b, x) in a.iter_mut().enumerate() {
+                *x = [part(c, b), if c < N { part(c + 1, b) } else { V8::zero() }];
+            }
+            ft.product(&mut a, &mut scratch);
+            for (o, y) in out.iter_mut().zip(a) {
                 if c == 0 {
                     o.v = y[0];
                 } else {
