@@ -1535,11 +1535,14 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// u + w and its bottom half, reversed, s (u - w), where u = (P + Q) e / 2 and w = (P - Q) o / 2 (`Halves`;
     /// Cantoni and Butler, Linear Algebra Appl. 13 (1976) 275, doi:10.1016/0024-3795(76)90101-4). The two products
     /// of order 4 B take half the dense product's multiply-adds where B is even, (B + 1) / (2 B) of them where B is
-    /// odd. The roundings differ from the dense product's: row i < 4 B and its mirror are within
-    /// (4 B + 4) 2^-53 S_i of D x, S_i = sum over j < 4 B of `(|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|)`.
-    /// Returns s, or the smallest defect `max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|` relative to D's largest
-    /// entry, and the products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite
-    /// (an infinite defect).
+    /// odd. The roundings differ from the dense product's: row i < 4 B is within (4 B + 4) 2^-53 S_i of D x,
+    /// S_i = sum over j < 4 B of `(|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|)`, and its mirror within that
+    /// plus `delta sum_j |x_j|`, since the bottom rows are taken as the mirrors of the top ones and differ from them
+    /// by up to the defect delta below. e and o add two entries of x, so they overflow where an entry is above
+    /// f64::MAX / 2 in magnitude, though the dense product may not. Returns s, or the smallest defect relative to
+    /// D's largest entry, `delta / max |D|` with `delta = max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|`, and the
+    /// products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite (an infinite
+    /// defect).
     pub fn use_halves(&mut self) -> Result<f64, f64> {
         let (m, h, bh) = (8 * B, 4 * B, Halves::<S, B>::BH);
         let d = |i: usize, j: usize| self.cols[j].get(i);
