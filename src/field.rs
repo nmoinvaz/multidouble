@@ -1396,6 +1396,9 @@ pub struct DMat<S: Simd, const B: usize> {
     wide: [OnceLock<WideData>; 2],
     /// `cols64` as one slice, column j at j 8 B, for SME's outer products (`DMat::apply_f64_sme`)
     flat64: OnceLock<Vec<f64>>,
+    /// with `use_diagonals`: the hi parts by diagonal, `diag64[8 B - 1 + i - j]` = D[i][j], for the f64 dual lanes'
+    /// products by sliding windows (`Fun::dmat_apply`)
+    diag64: Option<Vec<f64>>,
 }
 
 /// The fewest 8-row blocks whose f64 lanes take D's products by SME's outer products (on an Apple M5, on 1 to 8
@@ -1474,7 +1477,29 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             cols64,
             wide: Default::default(),
             flat64: OnceLock::new(),
+            diag64: None,
         }
+    }
+
+    /// Form the f64 dual lanes' products (`Fun`) by sliding windows over D's diagonals when its hi parts are
+    /// Toeplitz, each D[i][j] depending on i - j alone, bit for bit; true when they are, and D is unchanged
+    /// otherwise. The windows take the columns in the order of the lanes' fused multiply-adds, so the bits are
+    /// theirs and SME's. On an Apple M5 they were slower than SME at B >= 40 on one thread.
+    pub fn use_diagonals(&mut self) -> bool {
+        let m = 8 * B;
+        let at = |i: usize, j: usize| self.cols64[j][i / 8].to_array()[i % 8];
+        let mut diag: Vec<f64> = (1..m).rev().map(|j| at(0, j)).collect();
+        diag.extend((0..m).map(|i| at(i, 0)));
+        let toeplitz = (0..m).all(|i| (0..m).all(|j| at(i, j).to_bits() == diag[m - 1 + i - j].to_bits()));
+        if toeplitz && m > 0 {
+            self.diag64 = Some(diag);
+        }
+        self.diag64.is_some()
+    }
+
+    /// true when the f64 dual lanes' products go by D's diagonals (`use_diagonals`)
+    pub fn uses_diagonals(&self) -> bool {
+        self.diag64.is_some()
     }
 
     /// D times k <= 8 f64 vectors by SME's outer products (`crate::sme::dmat`), where the CPU has them and
@@ -2066,6 +2091,9 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(diag) = &dm.diag64 {
+            return Self::dmat_apply_diag(diag, f);
+        }
         if let Some(p) = dm.apply_f64_sme(N + 1, |jb, t| if t == 0 { f.0[jb].v } else { f.0[jb].d[t - 1] }) {
             let mut out: [Self; B] = std::array::from_fn(|b| Fun {
                 v: V8::from_array(p[b][0]),
@@ -2081,6 +2109,34 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
 }
 
 impl<S: Simd, const N: usize> Fun<S, N> {
+    /// `MatLane::dmat_apply` by sliding windows over D's diagonals (`DMat::use_diagonals`): row block b's
+    /// coefficients for column j = 8 jb + jl are the 8 entries of `diag` from 8 B - 1 + 8 b - j, so the window moves
+    /// down one entry per column. Each lane's sum takes the columns in order, as `dmat_apply_fma`'s.
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    pub(crate) fn dmat_apply_diag<const B: usize>(diag: &[f64], f: &Fl<Self, B>) -> Fl<Self, B> {
+        let m = 8 * B;
+        let mut out: [Self; B] = std::array::from_fn(|b| {
+            let (mut av, mut ad) = (V8::zero(), [V8::zero(); N]);
+            for jb in 0..B {
+                let sv = f.0[jb].v.to_array();
+                let sd: [[f64; 8]; N] = std::array::from_fn(|i| f.0[jb].d[i].to_array());
+                for jl in 0..8 {
+                    let c = V8::load(&diag[m - 1 + 8 * b - (8 * jb + jl)..]);
+                    av = V8::splat(sv[jl]).fma(c, av);
+                    for i in 0..N {
+                        ad[i] = V8::splat(sd[i][jl]).fma(c, ad[i]);
+                    }
+                }
+            }
+            Fun { v: av, d: ad }
+        });
+        if let Some(o) = out.last_mut() {
+            o.v = dmat_mutated(o.v);
+        }
+        Fl(out)
+    }
+
     /// `MatLane::dmat_apply` by the lanes' fused multiply-adds, without SME
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
