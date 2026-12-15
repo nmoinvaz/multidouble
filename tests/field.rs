@@ -1724,11 +1724,11 @@ fn halves_products_within_their_bound() {
     assert!(h <= 1.0, "an error of the halves' product above its bound");
 }
 
-/// Control (feature `mutate`): with each row's mirror taken one row up (`dual::mutate::DMAT_HALVES`) the same check
-/// must fail.
+/// Control (feature `mutate`): with each lane vector's mirror taken with its lanes not reversed
+/// (`dual::mutate::DMAT_HALVES`) the same check must fail.
 #[cfg(feature = "mutate")]
 #[test]
-fn halves_products_control_mirror_off_by_one() {
+fn halves_products_control_mirror_not_reversed() {
     use multidouble::dual::mutate;
     mutate::set(mutate::DMAT_HALVES);
     let (h, _) = halves_err_all();
