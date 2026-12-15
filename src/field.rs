@@ -1542,8 +1542,9 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// twice the dense product's terms, so they overflow where an entry of x or `max |D| max |x|` is above
     /// f64::MAX / 2 in magnitude, though the dense product may not. Returns s, or the smallest defect relative to
     /// D's largest entry, `delta / max |D|` with `delta = max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|`, and the
-    /// products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite or above
-    /// f64::MAX / 2 in magnitude (an infinite defect).
+    /// products unchanged, where neither sign holds to `HALVES_DEFECT_MAX`, or where an entry is not finite or above
+    /// f64::MAX / 2 in magnitude or a sum `D[i][j] +- D[i][8 B - 1 - j]` is not zero and below 2 f64::MIN_POSITIVE,
+    /// whose half would drop a bit (an infinite defect).
     pub fn use_halves(&mut self) -> Result<f64, f64> {
         let (m, h, bh) = (8 * B, 4 * B, Halves::<S, B>::BH);
         let d = |i: usize, j: usize| self.cols[j].get(i);
@@ -1581,8 +1582,13 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             let (mut cs, mut cd) = ([[0.0f64; 8]; B], [[0.0f64; 8]; B]);
             for i in 0..h {
                 let (p, q) = (d(i, j), d(i, m - 1 - j));
-                cs[i / 8][i % 8] = 0.5 * (p + q).hi;
-                cd[i / 8][i % 8] = 0.5 * (p - q).hi;
+                let (a, b) = ((p + q).hi, (p - q).hi);
+                // halving a sum below 2 f64::MIN_POSITIVE could drop its last bit
+                if [a, b].iter().any(|&v| v != 0.0 && v.abs() < 2.0 * f64::MIN_POSITIVE) {
+                    return Err(f64::INFINITY);
+                }
+                cs[i / 8][i % 8] = 0.5 * a;
+                cd[i / 8][i % 8] = 0.5 * b;
             }
             sum[j] = cs.map(V8::from_array);
             dif[j] = cd.map(V8::from_array);

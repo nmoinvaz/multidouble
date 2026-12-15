@@ -1874,3 +1874,16 @@ fn halves_refuse_an_entry_above_half_of_f64_max() {
         assert_eq!(d.uses_halves(), takes);
     }
 }
+
+/// `DMat::use_halves` refuses c I with c = 2^-1074, whose half-sums c would halve to zero, as an infinite defect, and
+/// takes c = 2^-1021, whose halves are exact.
+#[test]
+fn halves_refuse_a_half_sum_below_twice_f64_min_positive() {
+    for (c, takes) in [(2f64.powi(-1021), true), (f64::from_bits(1), false)] {
+        let h: Vec<f64> = (0..M * M).map(|k| if k % (M + 1) == 0 { c } else { 0.0 }).collect();
+        let mut d = DMat::<Native, B>::from_rows(&h, &vec![0.0; M * M]);
+        let got = d.use_halves();
+        assert_eq!(got, if takes { Ok(1.0) } else { Err(f64::INFINITY) }, "c {c:e}");
+        assert_eq!(d.uses_halves(), takes);
+    }
+}
