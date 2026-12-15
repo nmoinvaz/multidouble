@@ -1360,25 +1360,36 @@ fn cs_il_into<T: Lane, const B: usize>(
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn horner<T: Lane, const B: usize>(s: &[Fl<T, B>], h: DD) -> Fl<T, B> {
-    horner_rev(s.iter().rev().copied(), h)
-}
-
-#[inline]
-fn horner_rev<T: Lane, const B: usize>(s: impl Iterator<Item = Fl<T, B>>, h: DD) -> Fl<T, B> {
-    s.fold(Fl::zero(), |acc, f| acc.muls(h) + f)
+    let mut out = Fl::<T, B>::zero();
+    for k in (0..s.len()).rev() {
+        out = out.muls(h) + s[k];
+    }
+    out
 }
 
 /// Evaluate coefficient j of a jet series by Horner's rule, leaving the other coefficients of out unchanged.
 /// Read each coefficient in its own precision as it enters the sum.
 pub fn horner_at<T: Lane, const B: usize>(out: &mut Fl<T, B>, s: &[Fl<T, B>], h: DD, j: usize) {
     assert!(j < T::NJ, "horner_at: coefficient outside the jet");
-    let terms = s.iter().rev();
-    if T::VAL_OD {
-        out.set_coef_od(j, &horner_rev(terms.map(|f| f.coef_od(j)), h));
-    } else if T::VAL_QD {
-        out.set_coef_qd(j, &horner_rev(terms.map(|f| f.coef_qd(j)), h));
-    } else {
-        out.set_coef(j, &horner_rev(terms.map(|f| f.coef(j)), h));
+    // Small double-double fields fit in registers and can advance both lanes together.
+    if B <= 2 && !T::VAL_QD && !T::VAL_OD {
+        let r = s.iter().rev().fold(Fl::zero(), |acc, f| acc.muls(h) + f.coef(j));
+        out.set_coef(j, &r);
+        return;
+    }
+    // Keep one lane vector live across orders for larger fields and wider precisions.
+    for (b, lane) in out.0.iter_mut().enumerate() {
+        let terms = s.iter().rev();
+        if T::VAL_OD {
+            let r = terms.fold(OV::zero(), |acc, f| acc.muls(h) + f.0[b].coef_od(j));
+            lane.set_coef_od(j, r);
+        } else if T::VAL_QD {
+            let r = terms.fold(QV::zero(), |acc, f| acc.muls(h) + f.0[b].coef_qd(j));
+            lane.set_coef_qd(j, r);
+        } else {
+            let r = terms.fold(DV::zero(), |acc, f| acc.muls(h) + f.0[b].coef(j));
+            lane.set_coef(j, r);
+        }
     }
 }
 
