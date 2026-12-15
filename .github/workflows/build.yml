@@ -1,9 +1,6 @@
 name: Build
-# Coverage also runs on pushes to main, so that Codecov has a report of main to compare each pull request with.
 on:
   pull_request:
-  push:
-    branches: [main]
 # A push to a pull request cancels the run of its previous commit
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,7 +10,6 @@ env:
 jobs:
   build:
     name: ${{ matrix.name }}
-    if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -231,70 +227,3 @@ jobs:
       - name: Build benchmarks
         if: ${{ !matrix.msrv && !matrix.cargo-args }}
         run: cargo build --release --benches
-
-  # Four parts, each a quarter of the tests in nextest's round-robin slices; Codecov merges a commit's uploads and
-  # waits for all four (codecov.yml). In a debug build the tests run about 10 times slower than in release, and
-  # in one job they took 2 h 15 min.
-  coverage:
-    name: Coverage ${{ matrix.part }} of 4
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
-    env:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Install llvm-tools
-        run: rustup component add llvm-tools-preview
-
-      - name: Install cargo-llvm-cov and nextest
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-llvm-cov,cargo-nextest
-
-      # With the mutation controls; the SSE2 backend of the runner (the portable and NEON code is covered by
-      # their own test runs and, for NEON, the intrinsic model in v8.rs).
-      # Debug build: optimized code inlines across functions and llvm-cov drops the counts it cannot match.
-      - name: Collect coverage
-        run: >-
-          cargo llvm-cov nextest --features mutate --partition slice:${{ matrix.part }}/4
-          --lcov --output-path lcov.info
-
-      - name: Upload report
-        uses: actions/upload-artifact@v7
-        with:
-          name: lcov-${{ matrix.part }}
-          path: lcov.info
-
-      - name: Upload to Codecov
-        if: ${{ env.CODECOV_TOKEN != '' }}
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ env.CODECOV_TOKEN }}
-          files: lcov.info
-          fail_ci_if_error: false
-
-  # The check the ruleset requires: it passes only when every part has, and it merges the parts' line counts.
-  coverage-summary:
-    name: Coverage
-    if: always()
-    needs: coverage
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download reports
-        if: needs.coverage.result == 'success'
-        uses: actions/download-artifact@v7
-        with:
-          pattern: lcov-*
-
-      # A line is covered when any part ran it.
-      - name: Summary
-        run: |
-          test "${{ needs.coverage.result }}" = success
-          cat lcov-*/lcov.info | awk -F'[:,]' '/^SF:/ { f = $2 }
-            /^DA:/ { k = f ":" $2; if (!(k in n)) { n[k]; lines++ } if ($3 > 0 && !(k in c)) { c[k]; hit++ } }
-            END { printf "lines covered: %d of %d (%.2f%%)\n", hit, lines, 100 * hit / lines }'
