@@ -2325,11 +2325,14 @@ impl<S: Simd, const N: usize> Fun<S, N> {
             });
         }
         let mut out = [Self::zero(); B];
+        // an opaque count keeps the loop over output blocks a loop: unrolled over a few blocks (3 at B = 6), its
+        // accumulators spill out of the vector registers
+        let nb = std::hint::black_box(bh);
         for jb in 0..bh {
             let sv = fold(jb, 0);
             let sd: [[f64; 8]; N] = std::array::from_fn(|i| fold(jb, i + 1));
             let cols = &cols[8 * jb..8 * jb + 8];
-            for (b, o) in out[..bh].iter_mut().enumerate() {
+            for (b, o) in out[..nb].iter_mut().enumerate() {
                 let (mut av, mut ad) = (o.v, o.d);
                 for jl in 0..8 {
                     let c = cols[jl][b];
