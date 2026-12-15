@@ -874,3 +874,19 @@ fn bench_od_lu() {
         println!("{n:>5} {scalar:>12.4} {lanes:>12.4} {par:>12.4} {qd:>12.4} {qdp:>12.4}");
     }
 }
+
+#[test]
+fn od_mixed_borrows_original_parts() {
+    let n = 7;
+    let (ld, mut c) = matrix_od(n, &mut Rng(93));
+    c[7][n] = -0.0;
+    let pointers = c.each_ref().map(|p| p.as_ptr());
+    let bits = c.each_ref().map(|p| p.iter().map(|x| x.to_bits()).collect::<Vec<_>>());
+    let lu = ODMixedLu::factor(n, ld, c, false).unwrap();
+    let mut b = vec![OD::ONE; n];
+    lu.solve_t(&mut b, OD_REFINE_STEPS).unwrap();
+    for (q, p) in lu.original_parts().iter().enumerate() {
+        assert_eq!(p.as_ptr(), pointers[q]);
+        assert!(p.iter().map(|x| x.to_bits()).eq(bits[q].iter().copied()));
+    }
+}
