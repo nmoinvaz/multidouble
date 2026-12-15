@@ -278,7 +278,13 @@ impl<const N: usize> Packed<N> {
             side: Vec::new(),
             esc: Vec::new(),
         };
-        for &x in v {
+        // Full blocks overwrite every field. Only the last partial block needs padding.
+        let (full, tail) = v.split_at(v.len() / 8 * 8);
+        p.words.resize(((full.len() / 8) * Self::BITS).div_ceil(8), 0);
+        for &x in full {
+            p.append_parts(x.to_parts());
+        }
+        for &x in tail {
             p.push(x);
         }
         p
@@ -286,10 +292,10 @@ impl<const N: usize> Packed<N> {
 
     /// appends one value
     pub fn push<T: Parts<N>>(&mut self, v: T) {
-        let p = v.to_parts().map(f64::to_bits);
-        let (b, j) = (self.len / 8, self.len % 8);
-        let at = Self::block_at(b);
-        if j == 0 {
+        let parts = v.to_parts();
+        if self.len.is_multiple_of(8) {
+            let b = self.len / 8;
+            let at = Self::block_at(b);
             // a new block, its 8 places +0
             self.words.resize(((b + 1) * Self::BITS).div_ceil(8), 0);
             for i in 0..8 {
@@ -298,6 +304,14 @@ impl<const N: usize> Packed<N> {
                 }
             }
         }
+        self.append_parts(parts);
+    }
+
+    #[inline]
+    fn append_parts(&mut self, parts: [f64; N]) {
+        let p = parts.map(f64::to_bits);
+        let at = Self::block_at(self.len / 8);
+        let j = self.len % 8;
         put(&mut self.words, at + 64 * j, p[0], 64);
         let f = fields(&p).unwrap_or_else(|| {
             // escaped: the side table row in the first field, zero fields after it
