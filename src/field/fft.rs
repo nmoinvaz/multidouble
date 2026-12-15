@@ -286,68 +286,57 @@ impl<S: Simd, const B: usize> Fft<S, B> {
         }
     }
 
-    /// input q of butterfly j (vector j + q B / r) times its twiddle, none at p = 0
+    /// one radix-R stage from a to out by the butterfly f: butterfly j = blk ns + p takes the vectors j + q B / R,
+    /// times their twiddles (none at p = 0), and puts its output k at blk ns R + p + k ns
     #[inline(always)]
-    fn input(st: &Stage<S>, a: &[C8<S>; B], j: usize, q: usize) -> C8<S> {
-        let p = j % st.ns;
-        let x = a[j + q * (B / st.r)];
-        if p == 0 {
-            x
-        } else {
-            mul(x, st.tw[p * (st.r - 1) + q - 1])
-        }
-    }
-
-    /// where butterfly j's output 0 goes; output k goes ns after output k - 1
-    #[inline(always)]
-    fn dest(st: &Stage<S>, j: usize) -> usize {
-        (j / st.ns) * st.ns * st.r + j % st.ns
-    }
-
-    fn radix2(st: &Stage<S>, a: &[C8<S>; B], out: &mut [C8<S>; B]) {
-        for j in 0..B / 2 {
-            let (v0, v1) = (a[j], Self::input(st, a, j, 1));
-            let d = Self::dest(st, j);
-            out[d] = add(v0, v1);
-            out[d + st.ns] = sub(v0, v1);
-        }
-    }
-
-    fn radix4(st: &Stage<S>, sg: f64, a: &[C8<S>; B], out: &mut [C8<S>; B]) {
-        for j in 0..B / 4 {
-            let v = [
-                a[j],
-                Self::input(st, a, j, 1),
-                Self::input(st, a, j, 2),
-                Self::input(st, a, j, 3),
-            ];
-            let d = Self::dest(st, j);
-            let y = dft4(v, sg);
-            for (k, y) in y.into_iter().enumerate() {
-                out[d + k * st.ns] = y;
+    fn butterflies<const R: usize>(
+        st: &Stage<S>,
+        a: &[C8<S>; B],
+        out: &mut [C8<S>; B],
+        f: impl Fn([C8<S>; R]) -> [C8<S>; R],
+    ) {
+        let (ns, m) = (st.ns, B / R);
+        for blk in 0..m / ns {
+            for p in 0..ns {
+                let j = blk * ns + p;
+                let tw = &st.tw[p * (R - 1)..(p + 1) * (R - 1)];
+                let v = std::array::from_fn(|q| {
+                    if q == 0 || p == 0 {
+                        a[j + q * m]
+                    } else {
+                        mul(a[j + q * m], tw[q - 1])
+                    }
+                });
+                let d = blk * ns * R + p;
+                for (k, y) in f(v).into_iter().enumerate() {
+                    out[d + k * ns] = y;
+                }
             }
         }
     }
 
+    fn radix2(st: &Stage<S>, a: &[C8<S>; B], out: &mut [C8<S>; B]) {
+        Self::butterflies::<2>(st, a, out, |v| [add(v[0], v[1]), sub(v[0], v[1])]);
+    }
+
+    fn radix4(st: &Stage<S>, sg: f64, a: &[C8<S>; B], out: &mut [C8<S>; B]) {
+        Self::butterflies::<4>(st, a, out, |v| dft4(v, sg));
+    }
+
     fn radix3(&self, st: &Stage<S>, sg: f64, a: &[C8<S>; B], out: &mut [C8<S>; B]) {
         let half = V8::splat(-0.5);
-        for j in 0..B / 3 {
-            let (v0, v1, v2) = (a[j], Self::input(st, a, j, 1), Self::input(st, a, j, 2));
-            let (s, df) = (add(v1, v2), sub(v1, v2));
+        Self::butterflies::<3>(st, a, out, |v| {
+            let (s, df) = (add(v[1], v[2]), sub(v[1], v[2]));
             // v0 - s / 2, and sg i sin(2 pi / 3) (v1 - v2)
-            let mid = [s[0].fma(half, v0[0]), s[1].fma(half, v0[1])];
+            let mid = [s[0].fma(half, v[0][0]), s[1].fma(half, v[0][1])];
             let r = rot(scale(df, self.k3), sg);
-            let d = Self::dest(st, j);
-            out[d] = add(v0, s);
-            out[d + st.ns] = add(mid, r);
-            out[d + 2 * st.ns] = sub(mid, r);
-        }
+            [add(v[0], s), add(mid, r), sub(mid, r)]
+        });
     }
 
     fn radix5(&self, st: &Stage<S>, sg: f64, a: &[C8<S>; B], out: &mut [C8<S>; B]) {
         let [c1, c2, s1, s2] = self.k5;
-        for j in 0..B / 5 {
-            let v = std::array::from_fn::<_, 5, _>(|q| if q == 0 { a[j] } else { Self::input(st, a, j, q) });
+        Self::butterflies::<5>(st, a, out, |v| {
             let (a1, b1, a2, b2) = (add(v[1], v[4]), sub(v[1], v[4]), add(v[2], v[3]), sub(v[2], v[3]));
             // v0 + c1 a1 + c2 a2, v0 + c2 a1 + c1 a2; s1 b1 + s2 b2, s2 b1 - s1 b2
             let t1: C8<S> = std::array::from_fn(|i| a2[i].fma(c2, a1[i].fma(c1, v[0][i])));
@@ -355,13 +344,14 @@ impl<S: Simd, const B: usize> Fft<S, B> {
             let u1: C8<S> = std::array::from_fn(|i| b1[i].fma(s1, b2[i].mul(s2)));
             let u2: C8<S> = std::array::from_fn(|i| b1[i].fms(s2, b2[i].mul(s1)));
             let (r1, r2) = (rot(u1, sg), rot(u2, sg));
-            let d = Self::dest(st, j);
-            out[d] = add(add(v[0], a1), a2);
-            out[d + st.ns] = add(t1, r1);
-            out[d + 2 * st.ns] = add(t2, r2);
-            out[d + 3 * st.ns] = sub(t2, r2);
-            out[d + 4 * st.ns] = sub(t1, r1);
-        }
+            [
+                add(add(v[0], a1), a2),
+                add(t1, r1),
+                add(t2, r2),
+                sub(t2, r2),
+                sub(t1, r1),
+            ]
+        });
     }
 
     /// the 8-point DFT of t, exp(sg 2 pi i l k / 8), on whole lane vectors: the 4-point DFTs of the even and odd
