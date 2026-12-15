@@ -120,17 +120,13 @@ pub(crate) fn axpy_rows<S: Simd>(
 #[inline(always)]
 fn fma_rows<S: Simd>(b: &mut [f64], l: &[f64], lo: usize, hi: usize, t: f64) {
     let tv = V8::<S>::splat(t);
-    let mut i = 8 * (lo / 8);
-    while i < hi {
-        let a = V8::load(&b[i..i + 8]);
-        let u = V8::load(&l[i..i + 8]).fma(tv, a);
-        let u = if i >= lo && i + 8 <= hi {
-            u
-        } else {
-            rows_in::<S>(i, lo, hi).sel(u, a)
-        };
-        u.store(&mut b[i..i + 8]);
-        i += 8;
+    let (dst, tail) = b[lo..hi].as_chunks_mut::<8>();
+    let (src, rest) = l[lo..hi].as_chunks::<8>();
+    for (out, col) in dst.iter_mut().zip(src) {
+        V8::load(col).fma(tv, V8::load(out)).store(out);
+    }
+    for (out, &x) in tail.iter_mut().zip(rest) {
+        *out = x.mul_add(t, *out);
     }
 }
 
