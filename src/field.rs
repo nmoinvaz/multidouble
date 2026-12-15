@@ -1605,15 +1605,19 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// Take the f64 lanes' products (`F8`, `Fu`, `Fun`) by FFTs of length M = 8 B where D is circulant (s = 1) or
     /// skew-circulant (s = -1): `D[i][j] = t(i - j)` for i >= j and `s t(i - j + M)` for i < j, `t(k) = D[k][0]`, as
     /// the odd spectral derivative matrix is skew-circulant. The value and the tangents go through in pairs, each pair
-    /// one complex field (module `fft`). B's prime factors must be 2, 3 and 5. The roundings differ from the dense
-    /// product's: to first order in u = 2^-53, each pair's error is within `(18 log2 M + 16) u ||D||_2 ||x||_2` in the
-    /// 2-norm, `||D||_2 = M max |lambda_k|`, x the pair's two parts as one complex vector: about 9 u per level of the
+    /// one complex field (module `fft`). B may have no prime factor above 5. The products are those of D', the
+    /// circulant or skew-circulant matrix of t, and their roundings differ from the dense product's: to first order
+    /// in u = 2^-53, each pair's error against D' x is within `(18 log2 M + 16) u ||D'||_2 ||x||_2` in the 2-norm,
+    /// `||D'||_2 = M max |lambda_k|`, x the pair's two parts as one complex vector: about 9 u per level of the
     /// forward and the inverse transform, and the products by psi and lambda (in the manner of Higham, Accuracy and
-    /// Stability of Numerical Algorithms, 2nd ed., SIAM 2002, chapter 24). Products of a field whose entries span
-    /// many orders of magnitude keep only that normwise accuracy, where the dense product's is entrywise. Returns s,
-    /// or D's smallest defect against either sign relative to its largest entry (infinite where an entry is not
-    /// finite, NaN where B has a prime factor above 5), and the products unchanged, where neither sign holds to
-    /// `FFT_DEFECT_MAX`. The FFT form takes precedence over the halves and the diagonals.
+    /// Stability of Numerical Algorithms, 2nd ed., SIAM 2002, chapter 24). Against D x the bound gains
+    /// `M delta ||x||_2`, since `||D - D'||_2 <= M delta`. Products of a field whose entries span many orders of
+    /// magnitude keep only that normwise accuracy, where the dense product's is entrywise. The transforms add up to
+    /// M entries of x at a time, so they can overflow where `sum_j |x_j|` nears f64::MAX, though the dense product
+    /// may not. Returns s, or D's smallest defect against either sign relative to its largest entry,
+    /// `delta / max |D|` with `delta = max |D[i][j] - D'[i][j]|` (infinite where an entry is not finite, NaN where B
+    /// has a prime factor above 5), and the products unchanged, where neither sign holds to `FFT_DEFECT_MAX`. The FFT
+    /// form takes precedence over the halves and the diagonals.
     pub fn use_fft(&mut self) -> Result<f64, f64> {
         let m = 8 * B;
         let d = |i: usize, j: usize| self.cols[j].get(i);
