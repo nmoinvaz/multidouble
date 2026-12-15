@@ -85,8 +85,8 @@ fn sel_dv<S: Simd>(m: M8<S>, u: DV<S>, a: DV<S>) -> DV<S> {
     }
 }
 
-/// b[i] = dd_axpy(b[i], l[i], nt) for i in lo..hi, on the 8-row blocks that meet lo..hi; rows outside keep their value
-/// (bitwise the scalar loop). l's low parts are ll, or zero when None. Every slice holds hi rounded up to 8 rows.
+/// b[i] = dd_axpy(b[i], l[i], nt) for i in lo..hi, eight rows at a time with a scalar tail; other rows are untouched
+/// (bitwise the scalar loop). l's low parts are ll, or zero when None.
 #[inline(always)]
 pub(crate) fn axpy_rows<S: Simd>(
     bh: &mut [f64],
@@ -98,21 +98,25 @@ pub(crate) fn axpy_rows<S: Simd>(
     nt: DD,
 ) {
     let t = DV::<S>::splat(nt);
-    let mut i = 8 * (lo / 8);
-    while i < hi {
-        let a = DV::load(&bh[i..i + 8], &bl[i..i + 8]);
+    let (bh, bl, lh) = (&mut bh[lo..hi], &mut bl[lo..hi], &lh[lo..hi]);
+    let ll = ll.map(|x| &x[lo..hi]);
+    let full = bh.len() / 8 * 8;
+    for i in (0..full).step_by(8) {
+        let a = DV::load(&bh[i..], &bl[i..]);
         let l = DV {
-            hi: V8::load(&lh[i..i + 8]),
-            lo: ll.map_or(V8::zero(), |x| V8::load(&x[i..i + 8])),
+            hi: V8::load(&lh[i..]),
+            lo: ll.map_or(V8::zero(), |x| V8::load(&x[i..])),
         };
-        let u = axpy8(a, l, t);
-        let u = if i >= lo && i + 8 <= hi {
-            u
-        } else {
-            sel_dv(rows_in::<S>(i, lo, hi), u, a)
+        axpy8(a, l, t).store(&mut bh[i..], &mut bl[i..]);
+    }
+    for i in full..bh.len() {
+        let a = DD { hi: bh[i], lo: bl[i] };
+        let l = DD {
+            hi: lh[i],
+            lo: ll.map_or(0.0, |x| x[i]),
         };
-        u.store(&mut bh[i..i + 8], &mut bl[i..i + 8]);
-        i += 8;
+        let v = dd_axpy(a, l, nt);
+        (bh[i], bl[i]) = (v.hi, v.lo);
     }
 }
 
