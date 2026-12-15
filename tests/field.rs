@@ -1583,3 +1583,68 @@ fn from_fn_puts_f_of_j_in_lane_j() {
     let r = Fl::<DV, B>::from_fn(|j| f(M - 1 - j));
     assert!((0..M).any(|j| r.get(j).hi != v[j].hi));
 }
+
+/// The number of entries of D f on Fun<N> lanes that differ between a Toeplitz D's dense products (the fused
+/// multiply-adds, or SME's where the CPU has them and B >= 20) and its products by diagonals
+/// (`DMat::use_diagonals`); with `moved`, the diagonal form's D has its diagonal i - j = 1 one ulp up, a Toeplitz D
+/// other than the dense one.
+fn diagonal_mismatches<const B: usize, const N: usize>(seed: u64, moved: bool) -> usize {
+    use multidouble::native::V8;
+    let m = 8 * B;
+    let mut r = Rng(seed);
+    let diag: Vec<f64> = (0..2 * m - 1).map(|_| r.sym()).collect();
+    let hi: Vec<f64> = (0..m * m).map(|x| diag[m - 1 + x / m - x % m]).collect();
+    let lo: Vec<f64> = (0..m * m).map(|_| r.sym() * 1e-17).collect();
+    let dense = DMat::<Native, B>::from_rows(&hi, &lo);
+    let mut hi2 = hi.clone();
+    if moved {
+        for i in 1..m {
+            hi2[i * m + i - 1] = hi2[i * m + i - 1].next_up();
+        }
+    }
+    let mut by_diag = DMat::<Native, B>::from_rows(&hi2, &lo);
+    assert!(by_diag.use_diagonals() && by_diag.uses_diagonals() && !dense.uses_diagonals());
+    let mut vector = || V8::from_array(std::array::from_fn(|_| r.sym()));
+    let f: Fl<Fun<N>, B> = Fl(std::array::from_fn(|_| Fun {
+        v: vector(),
+        d: std::array::from_fn(|_| vector()),
+    }));
+    let (want, got) = (dense.apply(&f), by_diag.apply(&f));
+    let bits = |x: &Fun<N>| -> Vec<u64> {
+        std::iter::once(x.v)
+            .chain(x.d)
+            .flat_map(|v| v.to_array().map(f64::to_bits))
+            .collect()
+    };
+    (0..B)
+        .map(|b| {
+            bits(&want.0[b])
+                .iter()
+                .zip(bits(&got.0[b]))
+                .filter(|(a, c)| **a != *c)
+                .count()
+        })
+        .sum()
+}
+
+/// `DMat::use_diagonals` on a Toeplitz D gives the dense products bit for bit on Fun<1>, Fun<4> and Fun<8> lanes at
+/// B 1, 6 and 20, and a D that is not Toeplitz is refused and keeps its dense products.
+#[test]
+fn dmat_diagonals_match_the_dense_products() {
+    let bad = diagonal_mismatches::<1, 1>(71, false)
+        + diagonal_mismatches::<1, 4>(72, false)
+        + diagonal_mismatches::<6, 4>(73, false)
+        + diagonal_mismatches::<6, 8>(74, false)
+        + diagonal_mismatches::<20, 4>(75, false);
+    assert_eq!(bad, 0);
+    let mut r = Rng(76);
+    let h: Vec<f64> = (0..48 * 48).map(|_| r.sym()).collect();
+    let mut d = DMat::<Native, 6>::from_rows(&h, &vec![0.0; 48 * 48]);
+    assert!(!d.use_diagonals() && !d.uses_diagonals());
+}
+
+/// Control: the diagonal form of a D with one diagonal moved by an ulp gives other products.
+#[test]
+fn control_dmat_diagonals_moved_diagonal_is_caught() {
+    assert!(diagonal_mismatches::<6, 4>(73, true) > 0);
+}
