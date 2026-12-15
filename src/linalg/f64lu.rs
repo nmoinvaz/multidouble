@@ -98,14 +98,22 @@ fn tile_rows_f64<S: Simd, const R: usize, const W: usize>(
             acc[r][q] = V8::load(&ch[o..o + 8]);
         }
     }
+    // Check the packed rows and factor columns once per tile.
+    let packed: [_; R] = std::array::from_fn(|r| {
+        let start = rows[r].1;
+        &pk[start..start + 8 * jb]
+    });
+    let factors: [_; W] = std::array::from_fn(|q| {
+        let start = nto[q];
+        &nt[start..start + jb]
+    });
     for c in 0..jb {
         let mut l = [V8::zero(); R];
         for r in 0..R {
-            let pb = rows[r].1 + c * 8;
-            l[r] = V8::load(&pk[pb..pb + 8]);
+            l[r] = V8::load(&packed[r][c * 8..]);
         }
         for q in 0..W {
-            let t = V8::splat(nt[nto[q] + c]);
+            let t = V8::splat(factors[q][c]);
             for r in 0..R {
                 acc[r][q] = l[r].fma(t, acc[r][q]);
             }
