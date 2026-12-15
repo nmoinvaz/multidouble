@@ -12,7 +12,7 @@ use multidouble::dual::{op, take_counts, Counted, Lane};
 use multidouble::exact::Dy;
 use multidouble::field::{cs, cs_range, cs_w, horner, DMat, FieldSolve, Fl, MatLane, TangentTail};
 use multidouble::linalg::{ld_for, DDLu};
-use multidouble::native::{Dc, Dtn, Du, Dun, Fu, Fun, Jet, Oun, QJet, Qu, Qun, F8, QV};
+use multidouble::native::{Dc, Dtn, Du, Dun, Fu, Fun, Jet, Oun, QJet, Qu, Qun, F8, QV, V8};
 use multidouble::qd::QD;
 use multidouble::simd::Native;
 
@@ -1647,4 +1647,189 @@ fn dmat_diagonals_match_the_dense_products() {
 #[test]
 fn control_dmat_diagonals_moved_diagonal_is_caught() {
     assert!(diagonal_mismatches::<6, 4>(73, true) > 0);
+}
+
+/// A D of order 8 B with D[8 B - 1 - i][8 B - 1 - j] = s D[i][j], as row-major hi / lo arrays: random double-double
+/// top rows mirrored into the bottom ones, or with `toeplitz` D[i][j] = v(i - j) with v(-k) = s v(k) (and v(0) = 0
+/// where s = -1), symmetric or antisymmetric
+fn mirrored(r: &mut Rng, m: usize, s: f64, toeplitz: bool) -> (Vec<f64>, Vec<f64>) {
+    let mut d = vec![DD::ZERO; m * m];
+    if toeplitz {
+        let v: Vec<DD> = (0..m)
+            .map(|k| if k == 0 && s < 0.0 { DD::ZERO } else { r.dd(3) })
+            .collect();
+        for i in 0..m {
+            for j in 0..m {
+                d[i * m + j] = if i >= j {
+                    v[i - j]
+                } else if s < 0.0 {
+                    -v[j - i]
+                } else {
+                    v[j - i]
+                };
+            }
+        }
+    } else {
+        for i in 0..m / 2 {
+            for j in 0..m {
+                let t = r.dd(3);
+                d[i * m + j] = t;
+                d[(m - 1 - i) * m + m - 1 - j] = if s < 0.0 { -t } else { t };
+            }
+        }
+    }
+    d.iter().map(|x| (x.hi, x.lo)).unzip()
+}
+
+/// The largest error of the f64 lanes' D f by D's halves (`DMat::use_halves`, on Fun<4>) relative to its bound
+/// (4 B + 4) 2^-53 S_i, against D f in double-double, and the same for the dense product against its bound
+/// (8 B + 2) 2^-53 sum_j |D[i][j] x_j|; with F8's and Fu's products by the halves checked against Fun<4>'s value and
+/// first tangent, bit for bit. The field's entries span 2^-20 to 2^20, and its lane vector 0 is its mirror's
+/// negative plus a part in 2^-30 (e of nearly 0 against o) in the value and its mirror in the first tangent.
+fn halves_err<const B: usize>(seed: u64, s: f64, toeplitz: bool) -> (f64, f64) {
+    let m = 8 * B;
+    let mut r = Rng(seed);
+    let (h, l) = mirrored(&mut r, m, s, toeplitz);
+    let dense = DMat::<Native, B>::from_rows(&h, &l);
+    let mut halves = dense.clone();
+    assert_eq!(halves.use_halves(), Ok(s), "B {B}: the sign of the mirror");
+    assert!(halves.uses_halves());
+    let mut vec8 = || {
+        V8::from_array(std::array::from_fn(|_| {
+            r.sym() * 2f64.powi((r.next_u64() % 41) as i32 - 20)
+        }))
+    };
+    let mut f = Fl(std::array::from_fn(|_| Fun::<4> {
+        v: vec8(),
+        d: std::array::from_fn(|_| vec8()),
+    }));
+    let mut lanes = f.0.map(|x| x.v.to_array());
+    let mut tan = f.0.map(|x| x.d[0].to_array());
+    for jl in 0..8 {
+        let k = m - 1 - jl;
+        lanes[0][jl] = -lanes[k / 8][k % 8] * (1.0 + 2f64.powi(-30));
+        tan[0][jl] = tan[k / 8][k % 8];
+    }
+    for b in 0..B {
+        f.0[b].v = V8::from_array(lanes[b]);
+        f.0[b].d[0] = V8::from_array(tan[b]);
+    }
+    let (y, yd) = (halves.apply(&f), dense.apply(&f));
+    let y8 = halves.apply(&Fl(f.0.map(|x| multidouble::dual::F8(x.v))));
+    let yu = halves.apply(&Fl(f.0.map(|x| Fu { v: x.v, d: x.d[0] })));
+    for b in 0..B {
+        assert_eq!(
+            y8.0[b].0.to_array().map(f64::to_bits),
+            y.0[b].v.to_array().map(f64::to_bits),
+            "B {B}: F8"
+        );
+        assert_eq!(
+            yu.0[b].v.to_array().map(f64::to_bits),
+            y.0[b].v.to_array().map(f64::to_bits),
+            "B {B}: Fu v"
+        );
+        assert_eq!(
+            yu.0[b].d.to_array().map(f64::to_bits),
+            y.0[b].d[0].to_array().map(f64::to_bits),
+            "B {B}: Fu d"
+        );
+    }
+    let d = |i: usize, j: usize| DD::new(h[i * m + j], l[i * m + j]);
+    let (mut worst, mut worst_dense) = (0.0f64, 0.0f64);
+    for t in 0..5 {
+        let comp = |g: &Fun<4>| if t == 0 { g.v } else { g.d[t - 1] };
+        let x: Vec<f64> = (0..m).map(|i| comp(&f.0[i / 8]).to_array()[i % 8]).collect();
+        let exact = dense.apply_dd(&Fl::<DV, B>::load(&x, &vec![0.0; m]));
+        for i in 0..m {
+            let k = i.min(m - 1 - i);
+            let si: f64 = (0..m / 2)
+                .map(|j| (d(k, j).hi.abs() + d(k, m - 1 - j).hi.abs()) * (x[j].abs() + x[m - 1 - j].abs()))
+                .sum();
+            let sd: f64 = (0..m).map(|j| (d(i, j).hi * x[j]).abs()).sum();
+            let err = |g: &Fl<Fun<4>, B>| {
+                (DD::from_f64(comp(&g.0[i / 8]).to_array()[i % 8]) - exact.get(i))
+                    .hi
+                    .abs()
+            };
+            worst = worst.max(err(&y) / ((4 * B + 4) as f64 * 2f64.powi(-53) * si * (1.0 + 1e-12)));
+            worst_dense = worst_dense.max(err(&yd) / ((8 * B + 2) as f64 * 2f64.powi(-53) * sd * (1.0 + 1e-12)));
+        }
+    }
+    (worst, worst_dense)
+}
+
+/// the largest `halves_err` over both signs, random and Toeplitz matrices and B = 1, 2, 3, 5, 6 and 40 (the halves by
+/// SME's outer products where the CPU has them)
+fn halves_err_all() -> (f64, f64) {
+    let mut w = (0.0f64, 0.0f64);
+    for (k, &s) in [-1.0, 1.0].iter().enumerate() {
+        for toeplitz in [false, true] {
+            let seed = 7000 + 10 * k as u64 + u64::from(toeplitz);
+            for e in [
+                halves_err::<1>(seed, s, toeplitz),
+                halves_err::<2>(seed, s, toeplitz),
+                halves_err::<3>(seed, s, toeplitz),
+                halves_err::<5>(seed, s, toeplitz),
+                halves_err::<6>(seed, s, toeplitz),
+                halves_err::<40>(seed, s, toeplitz),
+            ] {
+                w = (w.0.max(e.0), w.1.max(e.1));
+            }
+        }
+    }
+    w
+}
+
+/// The f64 lanes' products by D's halves (`DMat::use_halves`) are within their bound of D f, on centrosymmetric and
+/// skew-centrosymmetric matrices, Toeplitz or not, at even and odd B.
+#[test]
+fn halves_products_within_their_bound() {
+    let (h, d) = halves_err_all();
+    println!("largest error / bound: halves {h:.3e}, dense {d:.3e}");
+    assert!(h <= 1.0, "an error of the halves' product above its bound");
+}
+
+/// Control (feature `mutate`): with each row's mirror taken one row up (`dual::mutate::DMAT_HALVES`) the same check
+/// must fail.
+#[cfg(feature = "mutate")]
+#[test]
+fn halves_products_control_mirror_off_by_one() {
+    use multidouble::dual::mutate;
+    mutate::set(mutate::DMAT_HALVES);
+    let (h, _) = halves_err_all();
+    mutate::set(0);
+    println!("control: largest error / bound {h:.3e}");
+    assert!(h > 1.0, "control: a wrong mirror not seen");
+}
+
+/// `DMat::use_halves` refuses a matrix mirrored to a defect of 2^-70 of its largest entry, and keeps the dense
+/// products, bit for bit; it takes one mirrored to 2^-90.
+#[test]
+fn halves_refuse_an_unmirrored_matrix() {
+    let mut r = Rng(7100);
+    let (h, l) = mirrored(&mut r, M, -1.0, false);
+    let big = h.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    for (bump, takes) in [(2f64.powi(-70), false), (2f64.powi(-90), true)] {
+        let mut lb = l.clone();
+        lb[M * M - 1] += bump * big;
+        let dense = DMat::<Native, B>::from_rows(&h, &lb);
+        let mut d = dense.clone();
+        let got = d.use_halves();
+        assert_eq!(got.is_ok(), takes, "bump {bump:e}: {got:?}");
+        assert_eq!(d.uses_halves(), takes);
+        if let Err(def) = got {
+            assert!(def > 2f64.powi(-80) && def < 2f64.powi(-69), "defect {def:e}");
+            let f = Fl(std::array::from_fn(|_| Fun::<4> {
+                v: V8::from_array(std::array::from_fn(|_| r.sym())),
+                d: std::array::from_fn(|_| V8::from_array(std::array::from_fn(|_| r.sym()))),
+            }));
+            let (a, b) = (dense.apply(&f), d.apply(&f));
+            for k in 0..B {
+                assert_eq!(
+                    a.0[k].v.to_array().map(f64::to_bits),
+                    b.0[k].v.to_array().map(f64::to_bits)
+                );
+            }
+        }
+    }
 }
