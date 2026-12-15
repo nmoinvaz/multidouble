@@ -2118,12 +2118,14 @@ impl<S: Simd, const N: usize> Fun<S, N> {
     pub(crate) fn dmat_apply_diag<const B: usize>(diag: &[f64], f: &Fl<Self, B>) -> Fl<Self, B> {
         let m = 8 * B;
         let mut out: [Self; B] = std::array::from_fn(|b| {
+            // Check the full span of the sliding eight-row window once per output block.
+            let span = &diag[8 * b..8 * b + m + 7];
             let (mut av, mut ad) = (V8::zero(), [V8::zero(); N]);
             for jb in 0..B {
                 let sv = f.0[jb].v.to_array();
                 let sd: [[f64; 8]; N] = std::array::from_fn(|i| f.0[jb].d[i].to_array());
                 for jl in 0..8 {
-                    let c = V8::load(&diag[m - 1 + 8 * b - (8 * jb + jl)..]);
+                    let c = V8::load(&span[m - 1 - (8 * jb + jl)..]);
                     av = V8::splat(sv[jl]).fma(c, av);
                     for i in 0..N {
                         ad[i] = V8::splat(sd[i][jl]).fma(c, ad[i]);
