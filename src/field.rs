@@ -2285,60 +2285,49 @@ impl<S: Simd, const N: usize> Fun<S, N> {
     /// `MatLane::dmat_apply` by D's halves (`DMat::use_halves`), with SME's outer products where they take it if
     /// `sme`, the same bits
     fn dmat_apply_halves<const B: usize>(hv: &Halves<S, B>, f: &Fl<Self, B>, sme: bool) -> Fl<Self, B> {
-        let (mut ev, mut ov) = ([[0.0f64; 8]; B], [[0.0f64; 8]; B]);
-        let (mut ed, mut od) = ([[[0.0f64; 8]; B]; N], [[[0.0f64; 8]; B]; N]);
-        halves_split(|b| f.0[b].v, &mut ev, &mut ov);
-        for i in 0..N {
-            halves_split(|b| f.0[b].d[i], &mut ed[i], &mut od[i]);
-        }
         let flat = |k| if sme { hv.flat(k) } else { None };
-        let u = Self::half_product(&hv.sum, flat(0), &ev, &ed);
-        let w = Self::half_product(&hv.dif, flat(1), &ov, &od);
-        let mut out = [Self::zero(); B];
-        let y = halves_join::<S, B>(hv.s, |b| u.0[b].v, |b| w.0[b].v);
-        for (o, y) in out.iter_mut().zip(&y) {
-            o.v = V8::from_array(*y);
-        }
-        for i in 0..N {
-            let y = halves_join::<S, B>(hv.s, |b| u.0[b].d[i], |b| w.0[b].d[i]);
-            for (o, y) in out.iter_mut().zip(&y) {
-                o.d[i] = V8::from_array(*y);
-            }
-        }
+        let u = Self::half_product(&hv.sum, flat(0), f, 1.0);
+        let w = Self::half_product(&hv.dif, flat(1), f, -1.0);
+        let mut out: [Self; B] = std::array::from_fn(|b| Fun {
+            v: halves_out::<S, B>(hv.s, b, |k| u[k].v, |k| w[k].v),
+            d: std::array::from_fn(|i| halves_out::<S, B>(hv.s, b, |k| u[k].d[i], |k| w[k].d[i])),
+        });
         if let Some(o) = out.last_mut() {
             o.v = dmat_mutated(o.v);
         }
         Fl(out)
     }
 
-    /// One half's product of order 8 ceil(B / 2) (columns `cols`, as one slice `flat`) on the value e and the
-    /// tangents ed, given as 8-row blocks of scalars: SME's outer products where they take it (`f64_sme`), else the
-    /// lanes' fused multiply-adds as `dmat_apply_fma`'s, in the first ceil(B / 2) lane vectors of the result
+    /// One half's product of order 8 ceil(B / 2) (columns `cols`, as one slice `flat`) on f + sigma J f
+    /// (`halves_fold`): SME's outer products where they take it (`f64_sme`), else the lanes' fused multiply-adds as
+    /// `dmat_apply_fma`'s, in the first ceil(B / 2) lane vectors of the result
     fn half_product<const B: usize>(
         cols: &[[V8<S>; B]],
         flat: Option<&[f64]>,
-        e: &[[f64; 8]; B],
-        ed: &[[[f64; 8]; B]; N],
-    ) -> Fl<Self, B> {
+        f: &Fl<Self, B>,
+        sigma: f64,
+    ) -> [Self; B] {
         let bh = Halves::<S, B>::BH;
-        let row = |a: &[[f64; 8]; B], jb: usize| V8::<S>::from_array(a[jb]);
-        if let Some(p) = flat.and_then(|d| {
-            f64_sme::<S, B>(
-                bh,
-                d,
-                N + 1,
-                |jb, t| if t == 0 { row(e, jb) } else { row(&ed[t - 1], jb) },
-            )
-        }) {
-            return Fl(std::array::from_fn(|b| Fun {
+        // lanes of the folded value (t = 0) and tangents (t >= 1) on lane vector jb
+        let fold = |jb: usize, t: usize| {
+            let (a, m) = (&f.0[jb], &f.0[B - 1 - jb]);
+            let n = if 2 * jb + 1 == B { 4 } else { 8 };
+            if t == 0 {
+                halves_fold(a.v, m.v, sigma, n)
+            } else {
+                halves_fold(a.d[t - 1], m.d[t - 1], sigma, n)
+            }
+        };
+        if let Some(p) = flat.and_then(|d| f64_sme::<S, B>(bh, d, N + 1, |jb, t| V8::from_array(fold(jb, t)))) {
+            return std::array::from_fn(|b| Fun {
                 v: V8::from_array(p[b][0]),
                 d: std::array::from_fn(|i| V8::from_array(p[b][1 + i])),
-            }));
+            });
         }
         let mut out = [Self::zero(); B];
         for jb in 0..bh {
-            let sv = e[jb];
-            let sd: [[f64; 8]; N] = std::array::from_fn(|i| ed[i][jb]);
+            let sv = fold(jb, 0);
+            let sd: [[f64; 8]; N] = std::array::from_fn(|i| fold(jb, i + 1));
             let cols = &cols[8 * jb..8 * jb + 8];
             for (b, o) in out[..bh].iter_mut().enumerate() {
                 let (mut av, mut ad) = (o.v, o.d);
@@ -2352,7 +2341,7 @@ impl<S: Simd, const N: usize> Fun<S, N> {
                 *o = Fun { v: av, d: ad };
             }
         }
-        Fl(out)
+        out
     }
 }
 
@@ -2369,41 +2358,45 @@ impl<S: Simd, const B: usize> Halves<S, B> {
     }
 }
 
-/// e = x + J x and o = x - J x on the rows i < 4 B of x (lane vector b is x(b), 8 B rows), J the reversal of the
-/// rows' order, into 8-row blocks of scalars, zero from row 4 B on
-fn halves_split<S: Simd, const B: usize>(x: impl Fn(usize) -> V8<S>, e: &mut [[f64; 8]; B], o: &mut [[f64; 8]; B]) {
-    let xs: [[f64; 8]; B] = std::array::from_fn(|b| x(b).to_array());
-    let xs = xs.as_flattened();
-    let (ef, of) = (e.as_flattened_mut(), o.as_flattened_mut());
-    for i in 0..4 * B {
-        let k = 8 * B - 1 - i;
-        let r = xs[if mutate::on(mutate::DMAT_HALVES) { k - 1 } else { k }];
-        ef[i] = xs[i] + r;
-        of[i] = xs[i] - r;
-    }
+/// Lanes l < n of a + sigma J m (sigma = 1 or -1, J the reversal of the 8 lanes), zero from lane n on: lane vector jb
+/// of f + sigma J f on a field of B lane vectors, with a its lane vector jb and m its mirror, lane vector B - 1 - jb;
+/// n = 4 on the middle lane vector where B is odd, whose second half lies past row 4 B, else 8
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn halves_fold<S: Simd>(a: V8<S>, m: V8<S>, sigma: f64, n: usize) -> [f64; 8] {
+    let (a, m) = (a.to_array(), m.to_array());
+    let flip = !mutate::on(mutate::DMAT_HALVES);
+    std::array::from_fn(|l| {
+        if l < n {
+            a[l] + sigma * m[if flip { 7 - l } else { l }]
+        } else {
+            0.0
+        }
+    })
 }
 
-/// D x's 8 B rows, as 8-row blocks of scalars, from u = (P + Q) e / 2 and w = (P - Q) o / 2 (`Halves`; lane vector b
-/// u(b), w(b)) on the rows i < 4 B: u + w at row i and s (u - w) at row 8 B - 1 - i
-fn halves_join<S: Simd, const B: usize>(
+/// Lane vector b of D x from u = (P + Q) e / 2 and w = (P - Q) o / 2 (`Halves`; their lane vector k is u(k), w(k)):
+/// row i < 4 B is u + w at row i, row 8 B - 1 - i is s (u - w) at row i
+#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+fn halves_out<S: Simd, const B: usize>(
     s: f64,
+    b: usize,
     u: impl Fn(usize) -> V8<S>,
     w: impl Fn(usize) -> V8<S>,
-) -> [[f64; 8]; B] {
-    let bh = B.div_ceil(2);
-    let (mut ua, mut wa) = ([[0.0f64; 8]; B], [[0.0f64; 8]; B]);
-    for b in 0..bh {
-        ua[b] = u(b).to_array();
-        wa[b] = w(b).to_array();
+) -> V8<S> {
+    if 2 * b + 1 < B {
+        return u(b).add(w(b));
     }
-    let (uf, wf) = (ua.as_flattened(), wa.as_flattened());
-    let mut y = [[0.0f64; 8]; B];
-    let yf = y.as_flattened_mut();
-    for i in 0..4 * B {
-        yf[i] = uf[i] + wf[i];
-        yf[8 * B - 1 - i] = s * (uf[i] - wf[i]);
+    let k = B - 1 - b;
+    let mut d = u(k).sub(w(k)).mul(V8::splat(s)).to_array();
+    d.reverse();
+    if 2 * b + 1 > B {
+        return V8::from_array(d);
     }
-    y
+    // the middle lane vector (B odd): rows to 4 B from u + w, the rest from s (u - w)
+    let t = u(b).add(w(b)).to_array();
+    V8::from_array(std::array::from_fn(|l| if l < 4 { t[l] } else { d[l] }))
 }
 
 /// The wrapped type's product, bitwise; counted as the default product would be (8 B x B `accc` and B `fin`).
