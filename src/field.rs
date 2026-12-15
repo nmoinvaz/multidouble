@@ -1612,12 +1612,14 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// forward and the inverse transform, and the products by psi and lambda (in the manner of Higham, Accuracy and
     /// Stability of Numerical Algorithms, 2nd ed., SIAM 2002, chapter 24). Against D x the bound gains
     /// `M delta ||x||_2`, since `||D - D'||_2 <= M delta`. Products of a field whose entries span many orders of
-    /// magnitude keep only that normwise accuracy, where the dense product's is entrywise. The transforms add up to
-    /// M entries of x at a time, so they can overflow where `sum_j |x_j|` nears f64::MAX, though the dense product
-    /// may not. Returns s, or D's smallest defect against either sign relative to its largest entry,
-    /// `delta / max |D|` with `delta = max |D[i][j] - D'[i][j]|` (infinite where an entry is not finite, NaN where B
-    /// has a prime factor above 5), and the products unchanged, where neither sign holds to `FFT_DEFECT_MAX`. The FFT
-    /// form takes precedence over the halves and the diagonals.
+    /// magnitude keep only that normwise accuracy, where the dense product's is entrywise. The forward transform's
+    /// sums reach about `sum_j |x_j|` and the inverse's `||D'||_2 sum_j |x_j|`, so they can overflow where those near
+    /// f64::MAX, though the dense product may not. Returns s, or D's smallest defect against either sign relative to
+    /// its largest entry, `delta / max |D|` with `delta = max |D[i][j] - D'[i][j]|`, and the products unchanged,
+    /// where neither sign holds to `FFT_DEFECT_MAX`. The defect is infinite where an entry is not finite or `max |D|`
+    /// is outside `[M f64::MIN_POSITIVE, f64::MAX / (2 M)]`, where lambda's sums could overflow or its largest entry
+    /// fall below the normal range, and NaN where B is 0 or has a prime factor above 5. The FFT form takes precedence
+    /// over the halves and the diagonals.
     pub fn use_fft(&mut self) -> Result<f64, f64> {
         let m = 8 * B;
         let d = |i: usize, j: usize| self.cols[j].get(i);
@@ -1632,6 +1634,11 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             return Err(f64::NAN);
         }
         let big = (0..m * m).fold(0.0f64, |a, k| a.max(d(k % m, k / m).hi.abs()));
+        // lambda's sums reach M max |D|, and its largest entry is at least max |D| / M; the defect's differences then
+        // stay below f64::MAX / M
+        if !(m as f64 * f64::MIN_POSITIVE..=f64::MAX / (2 * m) as f64).contains(&big) {
+            return Err(f64::INFINITY);
+        }
         let defect = |s: f64| {
             (0..m * m).fold(0.0f64, |a, k| {
                 let (i, j) = (k % m, k / m);

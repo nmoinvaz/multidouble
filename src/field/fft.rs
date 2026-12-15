@@ -62,11 +62,12 @@ fn scale<S: Simd>(a: C8<S>, c: V8<S>) -> C8<S> {
     [a[0].mul(c), a[1].mul(c)]
 }
 
-/// The radices of the B-point DFT's stages: 4 while it divides, then 2, 3 and 5; None where B has a prime factor above 5
+/// The radices of the B-point DFT's stages: 4 while it divides, then 2, 3 and 5; None where B is 0 or has a prime
+/// factor above 5
 pub(crate) fn radices(b: usize) -> Option<Vec<usize>> {
     let (mut out, mut n) = (Vec::new(), b);
     for p in [4, 2, 3, 5] {
-        while n % p == 0 {
+        while n > 1 && n % p == 0 {
             out.push(p);
             n /= p;
         }

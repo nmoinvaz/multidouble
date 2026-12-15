@@ -158,7 +158,7 @@ fn control_fft_wrong_twiddles() {
 
 /// `DMat::use_fft` refuses a Toeplitz D that is neither circulant nor skew-circulant (and keeps the dense products,
 /// bit for bit), a D off either form by 2^-70 of its largest entry, a D with an infinite or NaN entry, and an order
-/// whose B has a prime factor above 5; it takes one off by 2^-90.
+/// whose B is 0 or has a prime factor above 5; it takes one off by 2^-90.
 #[test]
 fn fft_refusals() {
     const B: usize = 6;
@@ -203,4 +203,29 @@ fn fft_refusals() {
     let mut d = DMat::<Native, 7>::from_rows(&h, &l);
     assert!(matches!(d.use_fft(), Err(e) if e.is_nan()), "B 7 taken");
     assert!(!d.uses_fft());
+    let mut d = DMat::<Native, 0>::from_rows(&[], &[]);
+    assert!(matches!(d.use_fft(), Err(e) if e.is_nan()), "B 0 taken");
+    assert!(!d.uses_fft());
+}
+
+/// `DMat::use_fft` takes a skew-circulant D scaled by a power of two to a largest entry at f64::MAX / (2 M) or
+/// below, and at M f64::MIN_POSITIVE or above, and refuses it scaled once more past either end, as an infinite
+/// defect.
+#[test]
+fn fft_refuses_a_largest_entry_out_of_range() {
+    const B: usize = 6;
+    let m = 8 * B;
+    let (lo, hi) = (m as f64 * f64::MIN_POSITIVE, f64::MAX / (2 * m) as f64);
+    let (h, l, _) = circulant(&mut Rng(9400), m, -1.0);
+    let big = h.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    let up = 2f64.powi((hi / big).log2().floor() as i32);
+    let down = 2f64.powi((lo / big).log2().ceil() as i32);
+    assert!(big * up <= hi && 2.0 * big * up > hi && big * down >= lo && 0.5 * big * down < lo);
+    for (c, takes) in [(up, true), (2.0 * up, false), (down, true), (0.5 * down, false)] {
+        let (hc, lc): (Vec<f64>, Vec<f64>) = h.iter().zip(&l).map(|(x, y)| (x * c, y * c)).unzip();
+        let mut d = DMat::<Native, B>::from_rows(&hc, &lc);
+        let got = d.use_fft();
+        assert_eq!(got, if takes { Ok(-1.0) } else { Err(f64::INFINITY) }, "scale {c:e}");
+        assert_eq!(d.uses_fft(), takes);
+    }
 }
