@@ -68,6 +68,8 @@ fn bench<const B: usize>(threads: usize) {
                 let e = (DD::from_f64(comp(&y.0[i / 8]).to_array()[i % 8]) - exact.get(i))
                     .hi
                     .abs();
+                // f64::max would drop a NaN
+                assert!(e.is_finite(), "row {i}'s product not finite");
                 err[k] = err[k].max(e / (2f64.powi(-53) * s));
             }
         }

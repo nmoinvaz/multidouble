@@ -1751,8 +1751,11 @@ fn halves_err<const B: usize>(seed: u64, s: f64, toeplitz: bool) -> (f64, f64) {
                     .hi
                     .abs()
             };
-            worst = worst.max(err(&y) / ((4 * B + 4) as f64 * 2f64.powi(-53) * si * (1.0 + 1e-12)));
-            worst_dense = worst_dense.max(err(&yd) / ((8 * B + 2) as f64 * 2f64.powi(-53) * sd * (1.0 + 1e-12)));
+            let (e, ed) = (err(&y), err(&yd));
+            // f64::max would drop a NaN
+            assert!(e.is_finite() && ed.is_finite(), "B {B}: row {i}'s product not finite");
+            worst = worst.max(e / ((4 * B + 4) as f64 * 2f64.powi(-53) * si * (1.0 + 1e-12)));
+            worst_dense = worst_dense.max(ed / ((8 * B + 2) as f64 * 2f64.powi(-53) * sd * (1.0 + 1e-12)));
         }
     }
     (worst, worst_dense)
