@@ -1400,13 +1400,13 @@ pub struct DMat<S: Simd, const B: usize> {
     halves: Option<Halves<S, B>>,
 }
 
-/// The largest defect max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]| that `DMat::use_halves` takes, relative to D's
+/// The largest defect `max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|` that `DMat::use_halves` takes, relative to D's
 /// largest entry: 2^-80, so that taking D's top rows for its bottom ones moves a product by at most 2^-27 of the
 /// rounding of its largest term
 const HALVES_DEFECT_MAX: f64 = 1.0 / (1u128 << 80) as f64;
 
 /// D's two half-order blocks where D J = s J D (`DMat::use_halves`), J the reversal of the rows' order: with
-/// P = D's rows and columns i, j < 4 B and Q[i][j] = D[i][8 B - 1 - j], `sum` holds (P + Q) / 2 and `dif` (P - Q) / 2,
+/// P = D's rows and columns i, j < 4 B and `Q[i][j] = D[i][8 B - 1 - j]`, `sum` holds (P + Q) / 2 and `dif` (P - Q) / 2,
 /// each rounded once to f64 from the double-double entries, by columns as `DMat::cols64`, in blocks b < ceil(B / 2)
 /// and columns j < 8 ceil(B / 2) (rows and columns from 4 B on zero)
 #[derive(Clone)]
@@ -1508,10 +1508,10 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// antisymmetric Toeplitz D is. With r = J x, e = x + r and o = x - r on the top 4 B rows, D x's top half is
     /// u + w and its bottom half, reversed, s (u - w), where u = (P + Q) e / 2 and w = (P - Q) o / 2 (`Halves`;
     /// Cantoni and Butler, Linear Algebra Appl. 13 (1976) 275, doi:10.1016/0024-3795(76)90101-4). The two products
-    /// of order 4 B take half the dense product's multiply-adds where B is even, (B + 1) / 2 B of them where B is
+    /// of order 4 B take half the dense product's multiply-adds where B is even, (B + 1) / (2 B) of them where B is
     /// odd. The roundings differ from the dense product's: row i < 4 B and its mirror are within
-    /// (4 B + 4) 2^-53 S_i of D x, S_i = sum over j < 4 B of (|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|).
-    /// Returns s, or the smallest defect max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]| relative to D's largest
+    /// (4 B + 4) 2^-53 S_i of D x, S_i = sum over j < 4 B of `(|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|)`.
+    /// Returns s, or the smallest defect `max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|` relative to D's largest
     /// entry, and the products unchanged, where neither sign holds to `HALVES_DEFECT_MAX`.
     pub fn use_halves(&mut self) -> Result<f64, f64> {
         let (m, h, bh) = (8 * B, 4 * B, Halves::<S, B>::BH);
