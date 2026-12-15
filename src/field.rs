@@ -1541,8 +1541,8 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// by up to the defect delta below. e and o add two entries of x, so they overflow where an entry is above
     /// f64::MAX / 2 in magnitude, though the dense product may not. Returns s, or the smallest defect relative to
     /// D's largest entry, `delta / max |D|` with `delta = max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|`, and the
-    /// products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite (an infinite
-    /// defect).
+    /// products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite or above
+    /// f64::MAX / 2 in magnitude (an infinite defect).
     pub fn use_halves(&mut self) -> Result<f64, f64> {
         let (m, h, bh) = (8 * B, 4 * B, Halves::<S, B>::BH);
         let d = |i: usize, j: usize| self.cols[j].get(i);
@@ -1554,6 +1554,10 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             return Err(f64::INFINITY);
         }
         let big = (0..m * m).fold(0.0f64, |a, k| a.max(d(k % m, k / m).hi.abs()));
+        // the defect's differences and the blocks' sums add two entries, and their overflow would drop out as well
+        if big > f64::MAX / 2.0 {
+            return Err(f64::INFINITY);
+        }
         let defect = |s: f64| {
             (0..m * m).fold(0.0f64, |a, k| {
                 let (i, j) = (k % m, k / m);
