@@ -1853,3 +1853,21 @@ fn halves_refuse_a_non_finite_entry() {
         assert!(!d.uses_halves());
     }
 }
+
+/// `DMat::use_halves` takes a mirrored matrix scaled by a power of two to a largest entry at most f64::MAX / 2, and
+/// refuses it scaled once more, past that, as an infinite defect.
+#[test]
+fn halves_refuse_an_entry_above_half_of_f64_max() {
+    let mut r = Rng(7300);
+    let (h, l) = mirrored(&mut r, M, -1.0, false);
+    let big = h.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    let c = 2f64.powi((f64::MAX / 2.0 / big).log2().floor() as i32);
+    assert!(big * c <= f64::MAX / 2.0 && 2.0 * big * c > f64::MAX / 2.0);
+    for (c, takes) in [(c, true), (2.0 * c, false)] {
+        let (hc, lc): (Vec<f64>, Vec<f64>) = h.iter().zip(&l).map(|(x, y)| (x * c, y * c)).unzip();
+        let mut d = DMat::<Native, B>::from_rows(&hc, &lc);
+        let got = d.use_halves();
+        assert_eq!(got, if takes { Ok(-1.0) } else { Err(f64::INFINITY) }, "scale {c:e}");
+        assert_eq!(d.uses_halves(), takes);
+    }
+}
