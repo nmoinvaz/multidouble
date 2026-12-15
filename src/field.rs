@@ -1538,10 +1538,18 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// odd. The roundings differ from the dense product's: row i < 4 B and its mirror are within
     /// (4 B + 4) 2^-53 S_i of D x, S_i = sum over j < 4 B of `(|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|)`.
     /// Returns s, or the smallest defect `max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|` relative to D's largest
-    /// entry, and the products unchanged, where neither sign holds to `HALVES_DEFECT_MAX`.
+    /// entry, and the products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite
+    /// (an infinite defect).
     pub fn use_halves(&mut self) -> Result<f64, f64> {
         let (m, h, bh) = (8 * B, 4 * B, Halves::<S, B>::BH);
         let d = |i: usize, j: usize| self.cols[j].get(i);
+        // an infinite entry would make the bound infinite, and a NaN one drop out of the maxima
+        if !(0..m * m).all(|k| {
+            let t = d(k % m, k / m);
+            t.hi.is_finite() && t.lo.is_finite()
+        }) {
+            return Err(f64::INFINITY);
+        }
         let big = (0..m * m).fold(0.0f64, |a, k| a.max(d(k % m, k / m).hi.abs()));
         let defect = |s: f64| {
             (0..m * m).fold(0.0f64, |a, k| {

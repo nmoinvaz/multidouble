@@ -1833,3 +1833,23 @@ fn halves_refuse_an_unmirrored_matrix() {
         }
     }
 }
+
+/// `DMat::use_halves` refuses a mirrored matrix with one infinite or NaN entry, which its defect's maxima would not
+/// see, as an infinite defect; it takes the same matrix without that entry.
+#[test]
+fn halves_refuse_a_non_finite_entry() {
+    let mut r = Rng(7200);
+    let (h, l) = mirrored(&mut r, M, -1.0, false);
+    assert_eq!(
+        DMat::<Native, B>::from_rows(&h, &l).use_halves(),
+        Ok(-1.0),
+        "control: the matrix is mirrored"
+    );
+    for bad in [f64::INFINITY, f64::NAN] {
+        let mut hb = h.clone();
+        hb[M + 2] = bad;
+        let mut d = DMat::<Native, B>::from_rows(&hb, &l);
+        assert_eq!(d.use_halves(), Err(f64::INFINITY), "entry {bad}");
+        assert!(!d.uses_halves());
+    }
+}
