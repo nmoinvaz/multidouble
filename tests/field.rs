@@ -1925,3 +1925,28 @@ fn horner_at_matches_the_full_jet() {
     check::<QJet<3>>();
     check::<OJet<3>>();
 }
+
+#[test]
+fn horner_at_across_large_double_double_fields() {
+    let mut r = Rng(19);
+    let terms: Vec<_> = (0..17)
+        .map(|_| {
+            let mut f = Fl::<Jet<3>, 8>::zero();
+            for lane in &mut f.0 {
+                let mut v = [0.0; 8];
+                v.fill_with(|| r.sym());
+                lane.set_coef(1, Fl::<DV, 1>::load(&v, &[0.0; 8]).0[0]);
+            }
+            f
+        })
+        .collect();
+    let h = DD::new(0.7, 1e-20);
+    let expected = horner(&terms, h).coef(1);
+    let mut out = Fl::zero();
+    multidouble::field::horner_at(&mut out, &terms, h, 1);
+    let got = out.coef(1);
+    for i in 0..64 {
+        assert_eq!(got.get(i).hi.to_bits(), expected.get(i).hi.to_bits());
+        assert_eq!(got.get(i).lo.to_bits(), expected.get(i).lo.to_bits());
+    }
+}
