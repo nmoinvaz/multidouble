@@ -73,10 +73,13 @@ pub mod mutate {
     /// `crate::field::DMat::use_halves`' products on the f64 lanes: each lane vector's mirror taken with its lanes in
     /// order, not reversed
     pub const DMAT_HALVES: u32 = 7;
+    /// `crate::field::DMat::use_fft`'s products on the f64 lanes: the forward 8-point DFT's odd twiddles 1 and 3 of
+    /// the inverse direction
+    pub const DMAT_FFT: u32 = 8;
     /// number of ids
-    pub const N: u32 = 7;
+    pub const N: u32 = 8;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 8] = [
+    pub const NAMES: [&str; 9] = [
         "none",
         "octo-double jet product: last convolution term dropped",
         "octo-double jet solve: residual at the iterate rounded to quad-double",
@@ -85,6 +88,7 @@ pub mod mutate {
         "jet times an f64 to order k: coefficient k left unweighted",
         "f64 lanes' matrix product: last lane vector moved by an ulp",
         "f64 lanes' product by a matrix's halves: mirror lanes not reversed",
+        "f64 lanes' product by FFTs: forward 8-point twiddles of the inverse direction",
     ];
 
     #[cfg(feature = "mutate")]

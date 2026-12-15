@@ -36,6 +36,8 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
+mod fft;
+
 /// 8 B values of the lane type T as B lane vectors: value j is lane j % 8 of vector j / 8.
 #[derive(Clone, Copy, Debug)]
 pub struct Fl<T: Lane, const B: usize>(pub [T; B]);
@@ -1401,12 +1403,18 @@ pub struct DMat<S: Simd, const B: usize> {
     diag64: Option<Vec<f64>>,
     /// D's two half-order blocks, where the f64 lanes take their products from them (`DMat::use_halves`)
     halves: Option<Halves<S, B>>,
+    /// D's eigenvalues and the FFT tables, where the f64 lanes take their products by FFTs (`DMat::use_fft`)
+    fft: Option<fft::Fft<S, B>>,
 }
 
 /// The largest defect `max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|` that `DMat::use_halves` takes, relative to D's
 /// largest entry: 2^-80, so that taking D's top rows for its bottom ones moves a product by at most 2^-27 of the
 /// rounding of its largest term
 const HALVES_DEFECT_MAX: f64 = 1.0 / (1u128 << 80) as f64;
+
+/// The largest defect `max |D[i][j] - t(i - j)|` (t(k - M) = s t(k)) that `DMat::use_fft` takes, relative to D's
+/// largest entry: 2^-80, far below the FFT's own rounding
+const FFT_DEFECT_MAX: f64 = 1.0 / (1u128 << 80) as f64;
 
 /// D's two half-order blocks where D J = s J D (`DMat::use_halves`), J the reversal of the rows' order: with
 /// P = D's rows and columns i, j < 4 B and `Q[i][j] = D[i][8 B - 1 - j]`, `sum` holds (P + Q) / 2 and `dif` (P - Q) / 2,
@@ -1504,6 +1512,7 @@ impl<S: Simd, const B: usize> DMat<S, B> {
             flat64: OnceLock::new(),
             diag64: None,
             halves: None,
+            fft: None,
         }
     }
 
@@ -1591,6 +1600,63 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// whether the f64 lanes take their products from D's halves (`DMat::use_halves`)
     pub fn uses_halves(&self) -> bool {
         self.halves.is_some()
+    }
+
+    /// Take the f64 lanes' products (`F8`, `Fu`, `Fun`) by FFTs of length M = 8 B where D is circulant (s = 1) or
+    /// skew-circulant (s = -1): `D[i][j] = t(i - j)` for i >= j and `s t(i - j + M)` for i < j, `t(k) = D[k][0]`, as
+    /// the odd spectral derivative matrix is skew-circulant. The value and the tangents go through in pairs, each pair
+    /// one complex field (module `fft`). B's prime factors must be 2, 3 and 5. The roundings differ from the dense
+    /// product's: to first order in u = 2^-53, each pair's error is within `(18 log2 M + 16) u ||D||_2 ||x||_2` in the
+    /// 2-norm, `||D||_2 = M max |lambda_k|`, x the pair's two parts as one complex vector: about 9 u per level of the
+    /// forward and the inverse transform, and the products by psi and lambda (in the manner of Higham, Accuracy and
+    /// Stability of Numerical Algorithms, 2nd ed., SIAM 2002, chapter 24). Products of a field whose entries span
+    /// many orders of magnitude keep only that normwise accuracy, where the dense product's is entrywise. Returns s,
+    /// or D's smallest defect against either sign relative to its largest entry (infinite where an entry is not
+    /// finite, NaN where B has a prime factor above 5), and the products unchanged, where neither sign holds to
+    /// `FFT_DEFECT_MAX`. The FFT form takes precedence over the halves and the diagonals.
+    pub fn use_fft(&mut self) -> Result<f64, f64> {
+        let m = 8 * B;
+        let d = |i: usize, j: usize| self.cols[j].get(i);
+        // an infinite entry would make the bound infinite, and a NaN one drop out of the maxima
+        if !(0..m * m).all(|k| {
+            let t = d(k % m, k / m);
+            t.hi.is_finite() && t.lo.is_finite()
+        }) {
+            return Err(f64::INFINITY);
+        }
+        if fft::radices(B).is_none() {
+            return Err(f64::NAN);
+        }
+        let big = (0..m * m).fold(0.0f64, |a, k| a.max(d(k % m, k / m).hi.abs()));
+        let defect = |s: f64| {
+            (0..m * m).fold(0.0f64, |a, k| {
+                let (i, j) = (k % m, k / m);
+                let t = if i >= j {
+                    d(i - j, 0)
+                } else if s < 0.0 {
+                    -d(i + m - j, 0)
+                } else {
+                    d(i + m - j, 0)
+                };
+                a.max((d(i, j) - t).hi.abs())
+            })
+        };
+        let (s, def) = [-1.0, 1.0]
+            .map(|s| (s, defect(s)))
+            .into_iter()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("two signs");
+        if def > FFT_DEFECT_MAX * big {
+            return Err(def / big);
+        }
+        let t: Vec<DD> = (0..m).map(|k| d(k, 0)).collect();
+        self.fft = Some(fft::Fft::new(s, &t));
+        Ok(s)
+    }
+
+    /// whether the f64 lanes take their products by FFTs (`DMat::use_fft`)
+    pub fn uses_fft(&self) -> bool {
+        self.fft.is_some()
     }
 
     /// D times k <= 8 f64 vectors by SME's outer products (`f64_sme`), with x(jb, t) lane vector jb of vector t
@@ -2082,6 +2148,10 @@ impl<S: Simd> MatLane for F8<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(ft) = &d.fft {
+            let p = Fun::<S, 0>::dmat_apply_fft(ft, &Fl(f.0.map(|x| Fun { v: x.0, d: [] })));
+            return Fl(p.0.map(|x| F8(x.v)));
+        }
         if let Some(hv) = &d.halves {
             let p = Fun::<S, 0>::dmat_apply_halves(hv, &Fl(f.0.map(|x| Fun { v: x.0, d: [] })), true);
             return Fl(p.0.map(|x| F8(x.v)));
@@ -2121,6 +2191,10 @@ impl<S: Simd> MatLane for Fu<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(d: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(ft) = &d.fft {
+            let p = Fun::<S, 1>::dmat_apply_fft(ft, &Fl(f.0.map(|x| Fun { v: x.v, d: [x.d] })));
+            return Fl(p.0.map(|x| Fu { v: x.v, d: x.d[0] }));
+        }
         if let Some(hv) = &d.halves {
             let p = Fun::<S, 1>::dmat_apply_halves(hv, &Fl(f.0.map(|x| Fun { v: x.v, d: [x.d] })), true);
             return Fl(p.0.map(|x| Fu { v: x.v, d: x.d[0] }));
@@ -2212,6 +2286,9 @@ impl<S: Simd, const N: usize> MatLane for Fun<S, N> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn dmat_apply<const B: usize>(dm: &DMat<S, B>, f: &Fl<Self, B>) -> Fl<Self, B> {
+        if let Some(ft) = &dm.fft {
+            return Self::dmat_apply_fft(ft, f);
+        }
         if let Some(hv) = &dm.halves {
             return Self::dmat_apply_halves(hv, f, true);
         }
