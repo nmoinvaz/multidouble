@@ -1538,7 +1538,8 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// odd. The roundings differ from the dense product's: row i < 4 B is within (4 B + 4) 2^-53 S_i of D x,
     /// S_i = sum over j < 4 B of `(|D[i][j]| + |D[i][8 B - 1 - j]|) (|x_j| + |r_j|)`, and its mirror within that
     /// plus `delta sum_j |x_j|`, since the bottom rows are taken as the mirrors of the top ones and differ from them
-    /// by up to the defect delta below. e and o add two entries of x, so they overflow where an entry is above
+    /// by up to the defect delta below. e and o add two entries of x, and their products by the half-sums reach
+    /// twice the dense product's terms, so they overflow where an entry of x or `max |D| max |x|` is above
     /// f64::MAX / 2 in magnitude, though the dense product may not. Returns s, or the smallest defect relative to
     /// D's largest entry, `delta / max |D|` with `delta = max |D[8 B - 1 - i][8 B - 1 - j] - s D[i][j]|`, and the
     /// products unchanged, where neither sign holds to `HALVES_DEFECT_MAX` or an entry is not finite or above
