@@ -1626,16 +1626,16 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     /// in u = 2^-53, each pair's error against D' x is within `(18 log2 M + 16) u ||D'||_2 ||x||_2` in the 2-norm,
     /// `||D'||_2 = M max |lambda_k|`, x the pair's two parts as one complex vector: about 9 u per level of the
     /// forward and the inverse transform, and the products by psi and lambda (in the manner of Higham, Accuracy and
-    /// Stability of Numerical Algorithms, 2nd ed., SIAM 2002, chapter 24). Against D x the bound gains
-    /// `M delta ||x||_2`, since `||D - D'||_2 <= M delta`. Products of a field whose entries span many orders of
-    /// magnitude keep only that normwise accuracy, where the dense product's is entrywise. The forward transform's
-    /// sums reach about `sum_j |x_j|` and the inverse's `||D'||_2 sum_j |x_j|`, so they can overflow where those near
-    /// f64::MAX, though the dense product may not. Returns s, or D's smallest defect against either sign relative to
-    /// its largest entry, `delta / max |D|` with `delta = max |D[i][j] - D'[i][j]|`, and the products unchanged,
-    /// where neither sign holds to `FFT_DEFECT_MAX`. The defect is infinite where an entry is not finite or `max |D|`
-    /// is outside `[M f64::MIN_POSITIVE, f64::MAX / (2 M)]`, where lambda's sums could overflow or its largest entry
-    /// fall below the normal range, and NaN where B is 0 or has a prime factor above 5. The FFT form takes precedence
-    /// over the halves and the diagonals.
+    /// Stability of Numerical Algorithms, 2nd ed., SIAM 2002, chapter 24). It assumes that no product underflows.
+    /// Against D x the bound gains `M delta ||x||_2`, since `||D - D'||_2 <= M delta`. Products of a field whose
+    /// entries span many orders of magnitude keep only that normwise accuracy, where the dense product's is entrywise.
+    /// The forward transform's sums reach about `sum_j |x_j|` and the inverse's `||D'||_2 sum_j |x_j|`, so they can
+    /// overflow where those near f64::MAX, though the dense product may not. Returns s, or D's smallest defect against
+    /// either sign relative to its largest entry, `delta / max |D|` with `delta = max |D[i][j] - D'[i][j]|`, and the
+    /// products unchanged, where neither sign holds to `FFT_DEFECT_MAX`. The defect is infinite where an entry is not
+    /// finite or `max |D|` is outside `[M f64::MIN_POSITIVE, f64::MAX / (2 M)]`, where lambda's sums could overflow or
+    /// its largest entry fall below the normal range, and NaN where B is 0 or has a prime factor above 5. The FFT form
+    /// takes precedence over the halves and the diagonals.
     pub fn use_fft(&mut self) -> Result<f64, f64> {
         let m = 8 * B;
         let d = |i: usize, j: usize| self.cols[j].get(i);
