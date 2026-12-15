@@ -1396,7 +1396,7 @@ pub struct DMat<S: Simd, const B: usize> {
     wide: [OnceLock<WideData>; 2],
     /// `cols64` as one slice, column j at j 8 B, for SME's outer products (`DMat::apply_f64_sme`)
     flat64: OnceLock<Vec<f64>>,
-    /// with `use_diagonals`: the hi parts by diagonal, `diag64[8 B - 1 + i - j]` = D[i][j], for the f64 dual lanes'
+    /// with `use_diagonals`: the hi parts by diagonal, `diag64[8 B - 1 + i - j] = D[i][j]`, for the f64 dual lanes'
     /// products by sliding windows (`Fun::dmat_apply`)
     diag64: Option<Vec<f64>>,
 }
@@ -1482,9 +1482,10 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     }
 
     /// Form the f64 dual lanes' products (`Fun`) by sliding windows over D's diagonals when its hi parts are
-    /// Toeplitz, each D[i][j] depending on i - j alone, bit for bit; true when they are, and D is unchanged
+    /// Toeplitz, each `D[i][j]` depending on `i - j` alone, bit for bit; true when they are, and D is unchanged
     /// otherwise. The windows take the columns in the order of the lanes' fused multiply-adds, so the bits are
-    /// theirs and SME's. On an Apple M5 they were slower than SME at B >= 40 on one thread.
+    /// theirs and SME's. On an Apple M5 at one thread they were slower than the dense products at every B from 6
+    /// to 48 (`examples/dmat_diagonals.rs`).
     pub fn use_diagonals(&mut self) -> bool {
         let m = 8 * B;
         let at = |i: usize, j: usize| self.cols64[j][i / 8].to_array()[i % 8];
