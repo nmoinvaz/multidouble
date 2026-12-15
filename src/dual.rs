@@ -70,7 +70,8 @@ pub mod mutate {
     /// `crate::field::MatLane::dmat_apply` on the f64 lanes (`F8`, `Fu`, `Fun`, `Dtn`): the last lane vector's value
     /// moved by one ulp in lane 0
     pub const DMAT_CHUNK: u32 = 6;
-    /// `crate::field::DMat::use_halves`' products on the f64 lanes: each row's mirror taken one row up
+    /// `crate::field::DMat::use_halves`' products on the f64 lanes: each lane vector's mirror taken with its lanes in
+    /// order, not reversed
     pub const DMAT_HALVES: u32 = 7;
     /// number of ids
     pub const N: u32 = 7;
@@ -83,7 +84,7 @@ pub mod mutate {
         "split order-k Cauchy sum: last lane vector moved by an ulp",
         "jet times an f64 to order k: coefficient k left unweighted",
         "f64 lanes' matrix product: last lane vector moved by an ulp",
-        "f64 lanes' product by a matrix's halves: each row's mirror one row up",
+        "f64 lanes' product by a matrix's halves: mirror lanes not reversed",
     ];
 
     #[cfg(feature = "mutate")]
