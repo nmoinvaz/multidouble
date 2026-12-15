@@ -99,15 +99,16 @@ fn fft_err<const B: usize>(seed: u64, s: f64) -> f64 {
         .collect();
     let (gu, gud) = (lanes(&|b| yu.0[b].v), lanes(&|b| yu.0[b].d));
     let g8 = lanes(&|b| y8.0[b].0);
-    [
+    let r = [
         ratio(&g4[0], Some(&g4[1]), 0, Some(1)),
         ratio(&g4[2], Some(&g4[3]), 2, Some(3)),
         ratio(&g4[4], None, 4, None),
         ratio(&gu, Some(&gud), 0, Some(1)),
         ratio(&g8, None, 0, None),
-    ]
-    .into_iter()
-    .fold(0.0, f64::max)
+    ];
+    // f64::max would drop a NaN
+    assert!(r.iter().all(|x| x.is_finite()), "B {B}: a ratio not finite, {r:?}");
+    r.into_iter().fold(0.0, f64::max)
 }
 
 /// the largest `fft_err` over both signs and B = 1 to 6, 8, 10, 20, 40 and 48 (M 8 to 384; radices 4, 2, 3 and 5)
