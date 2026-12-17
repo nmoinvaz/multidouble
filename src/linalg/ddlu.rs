@@ -1118,12 +1118,20 @@ pub(super) fn gram_on<S: Simd>(
     bh: &[f64],
     bl: &[f64],
 ) -> (Vec<f64>, Vec<f64>, Vec<DD>) {
-    fn dots<S: Simd, const K: usize>(a: usize, ld: usize, jh: &[f64], jl: &[f64], yh: &[f64], yl: &[f64]) -> [DD; K] {
+    fn dots<S: Simd, const K: usize>(
+        a: usize,
+        ld: usize,
+        jh: &[f64],
+        jl: &[f64],
+        yh: &[f64],
+        yl: &[f64],
+        offsets: impl Iterator<Item = usize>,
+    ) -> [DD; K] {
         S::vectorize(
             #[inline(always)]
             || {
                 let mut acc = [dv::DDotAcc::<S>::zero(); K];
-                for i in (0..ld).step_by(8) {
+                for i in offsets {
                     let y = DV::load(&yh[i..i + 8], &yl[i..i + 8]);
                     for (j, sum) in acc.iter_mut().enumerate() {
                         let off = (a + j) * ld + i;
@@ -1145,22 +1153,41 @@ pub(super) fn gram_on<S: Simd>(
     }
     let mut gh = vec![0.0; ld * n];
     let mut gl = vec![0.0; ld * n];
+    let can_skip_zeros = std::sync::OnceLock::new();
     // Give each task one output column, then mirror its upper triangle after the tasks finish.
     gh.par_chunks_mut(ld.max(1))
         .zip(gl.par_chunks_mut(ld.max(1)))
         .enumerate()
-        .for_each(|(c, (h, l))| {
+        .for_each_init(Vec::new, |offsets, (c, (h, l))| {
             // Share each load of column c between two independent sums.
             let (ch, cl) = (&jh[c * ld..(c + 1) * ld], &jl[c * ld..(c + 1) * ld]);
+            let blocks = || (0..ld).step_by(8);
+            let empty = |i: usize| ch[i..i + 8].iter().chain(&cl[i..i + 8]).all(|&x| x == 0.0);
+            // Pack row offsets once per sparse column. Keep the original eight lanes in each block.
+            if blocks().any(empty) {
+                offsets.clear();
+                offsets.extend(blocks().filter(|&i| !empty(i)));
+                // Zero products leave finite sums unchanged. Check J once, only for sparse inputs.
+                // Parts up to 1e100 leave room for more than usize::MAX products without overflow.
+                if offsets.len() * 2 <= ld / 8
+                    && *can_skip_zeros.get_or_init(|| jh.iter().chain(jl).all(|x| x.abs() <= 1e100))
+                {
+                    for r in 0..=c {
+                        let [v] = dots::<S, 1>(r, ld, jh, jl, ch, cl, offsets.iter().copied());
+                        (h[r], l[r]) = (v.hi, v.lo);
+                    }
+                    return;
+                }
+            }
             // On M5, the extra accumulator pays off for short columns but slows long ones.
             let paired = if ld <= 512 { (c + 1) & !1 } else { 0 };
             for r in (0..paired).step_by(2) {
-                let [x, y] = dots::<S, 2>(r, ld, jh, jl, ch, cl);
+                let [x, y] = dots::<S, 2>(r, ld, jh, jl, ch, cl, blocks());
                 (h[r], l[r]) = (x.hi, x.lo);
                 (h[r + 1], l[r + 1]) = (y.hi, y.lo);
             }
             for r in paired..=c {
-                let [v] = dots::<S, 1>(r, ld, jh, jl, ch, cl);
+                let [v] = dots::<S, 1>(r, ld, jh, jl, ch, cl, blocks());
                 (h[r], l[r]) = (v.hi, v.lo);
             }
         });
@@ -1179,7 +1206,7 @@ pub(super) fn gram_on<S: Simd>(
     bpad_l[..n].copy_from_slice(&bl[..n]);
     let g: Vec<DD> = (0..n)
         .into_par_iter()
-        .map(|c| dots::<S, 1>(c, ld, jh, jl, &bpad_h, &bpad_l)[0])
+        .map(|c| dots::<S, 1>(c, ld, jh, jl, &bpad_h, &bpad_l, (0..ld).step_by(8))[0])
         .collect();
     (gh, gl, g)
 }

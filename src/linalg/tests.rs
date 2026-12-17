@@ -769,10 +769,16 @@ fn bits_differ(a: &[f64], b: &[f64]) -> usize {
 /// Scalar lane sums check both halves of the Gram matrix, including the last partial block.
 #[test]
 fn gram_matches_scalar_lanes() {
+    check_gram_lanes(35, mat(35, 341));
+    let (ld, mut h, mut l) = sparse(129, 8, 341);
+    h[72 * ld + 1] = -0.0;
+    l[72 * ld + 1] = 1e-17;
+    check_gram_lanes(129, (ld, h, l));
+}
+
+fn check_gram_lanes(n: usize, (ld, h, l): (usize, Vec<f64>, Vec<f64>)) {
     use crate::dd::DdAcc;
 
-    let n = 35;
-    let (ld, h, l) = mat(n, 341);
     let at = |c: usize, i: usize| DD {
         hi: h[c * ld + i],
         lo: l[c * ld + i],
@@ -796,6 +802,18 @@ fn gram_matches_scalar_lanes() {
     // Drop a mirrored low part in the last block.
     gl[(n - 2) * ld + n - 1] = 0.0;
     assert_eq!(bits_differ(&gl, &wl), 1);
+}
+
+#[test]
+fn gram_keeps_zero_times_infinity() {
+    let n = 32;
+    let mut h = vec![0.0; n * n];
+    let l = vec![0.0; n * n];
+    h[0] = f64::INFINITY;
+    let (gh, _, _) = gram(n, n, &h, &l, &l, &l);
+    assert!(gh[n].is_nan());
+    assert!(gh[1].is_nan());
+    assert_eq!(gh[n + 1], 0.0);
 }
 
 /// The factors, the solutions (dense and staircase, one and many right-hand sides) and the Gram matrix are bitwise
