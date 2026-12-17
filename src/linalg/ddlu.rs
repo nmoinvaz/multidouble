@@ -1153,10 +1153,13 @@ pub(super) fn gram_on<S: Simd>(
                 l[r] = v.lo;
             }
         });
-    for c in 0..n {
-        for r in 0..c {
-            gh[r * ld + c] = gh[c * ld + r];
-            gl[r * ld + c] = gl[c * ld + r];
+    // Limit the number of destination columns touched before writing their next entries.
+    for start in (0..n).step_by(32) {
+        for c in start + 1..n {
+            for r in start..c.min(start + 32) {
+                gh[r * ld + c] = gh[c * ld + r];
+                gl[r * ld + c] = gl[c * ld + r];
+            }
         }
     }
     let mut bpad_h = vec![0.0; ld];
