@@ -474,7 +474,6 @@ impl StaircaseLu {
                     ys.push(v);
                 }
                 let mut xr: Vec<DD> = Vec::new();
-                let mut xs: Vec<Vec<DD>> = vec![Vec::new(); ns];
                 for s in (0..ns).rev() {
                     let st = &self.steps[s];
                     let mut y = std::mem::take(&mut ys[s]);
@@ -494,17 +493,16 @@ impl StaircaseLu {
                         axpy_rows::<S>(&mut yh, &mut yl, col, Self::l_lo(st, k), 0, k, -q);
                     }
                     join(&mut y, &yh, &yl);
-                    xr = y.clone();
-                    xs[s] = y;
-                }
-                for (s, g) in self.groups.iter().enumerate() {
+                    // The forward pass consumed b. Write this group now and carry it to the next step.
+                    let g = &self.groups[s];
                     let o = g.len_for(self.iparams.len()) - g.zlen;
-                    b[g.zoff..g.zoff + g.zlen].copy_from_slice(&xs[s][o..o + g.zlen]);
+                    b[g.zoff..g.zoff + g.zlen].copy_from_slice(&y[o..o + g.zlen]);
                     if s == self.gparam {
                         for (j, &i) in self.iparams.iter().enumerate() {
-                            b[i] = xs[s][j];
+                            b[i] = y[j];
                         }
                     }
+                    xr = y;
                 }
             },
         )
@@ -552,7 +550,7 @@ impl StaircaseLu {
         }
         // L^T and P^T, backward over the steps; each step's leading entries are the adjoint of the rows it carried in
         let mut adj: Vec<DD> = Vec::new();
-        let mut out = vec![DD::ZERO; self.n];
+        // All inputs are in ws, and the row blocks and initial rows partition b.
         for s in (0..ns).rev() {
             let st = &self.steps[s];
             let mut v = std::mem::take(&mut ws[s]);
@@ -575,16 +573,15 @@ impl StaircaseLu {
             if s + 1 < ns {
                 if s == 0 {
                     for (j, &i) in self.irows0.iter().enumerate() {
-                        out[i] = v[st.nc + j];
+                        b[i] = v[st.nc + j];
                     }
                 }
                 let e = st.nc + self.irows0.len();
-                out[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
+                b[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
             }
             v.truncate(st.nc);
             adj = v;
         }
-        b.copy_from_slice(&out);
     }
 
     /// Several right-hand sides, row-major (nrhs, n) as (hi, lo), in place; each row bitwise as solve / solve_t
@@ -664,7 +661,6 @@ impl StaircaseLu {
                     ys.push(v);
                 }
                 let mut xr: Vec<DV<S>> = Vec::new();
-                let mut xs: Vec<Vec<DV<S>>> = vec![Vec::new(); ns];
                 for s in (0..ns).rev() {
                     let st = &self.steps[s];
                     let mut y = std::mem::take(&mut ys[s]);
@@ -687,17 +683,16 @@ impl StaircaseLu {
                             y[i] = axpy8(y[i], l8(col[i]), nt);
                         }
                     }
-                    xr = y.clone();
-                    xs[s] = y;
-                }
-                for (s, g) in self.groups.iter().enumerate() {
+                    // The forward pass consumed b. Write this group now and carry it to the next step.
+                    let g = &self.groups[s];
                     let o = g.len_for(self.iparams.len()) - g.zlen;
-                    b[g.zoff..g.zoff + g.zlen].copy_from_slice(&xs[s][o..o + g.zlen]);
+                    b[g.zoff..g.zoff + g.zlen].copy_from_slice(&y[o..o + g.zlen]);
                     if s == self.gparam {
                         for (j, &i) in self.iparams.iter().enumerate() {
-                            b[i] = xs[s][j];
+                            b[i] = y[j];
                         }
                     }
+                    xr = y;
                 }
             },
         )
@@ -749,7 +744,7 @@ impl StaircaseLu {
                     ws.push(v);
                 }
                 let mut adj: Vec<DV<S>> = Vec::new();
-                let mut out = vec![DV::<S>::zero(); self.n];
+                // All inputs are in ws, and the row blocks and initial rows partition b.
                 for s in (0..ns).rev() {
                     let st = &self.steps[s];
                     let mut v = std::mem::take(&mut ws[s]);
@@ -771,16 +766,15 @@ impl StaircaseLu {
                     if s + 1 < ns {
                         if s == 0 {
                             for (j, &i) in self.irows0.iter().enumerate() {
-                                out[i] = v[st.nc + j];
+                                b[i] = v[st.nc + j];
                             }
                         }
                         let e = st.nc + self.irows0.len();
-                        out[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
+                        b[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
                     }
                     v.truncate(st.nc);
                     adj = v;
                 }
-                b.copy_from_slice(&out);
             },
         )
     }
