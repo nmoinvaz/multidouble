@@ -19,6 +19,9 @@
 //!   fraction bits with the bits of exact integer arithmetic for |x_0| up to 2^52, and of their lanes [`dv::DV`],
 //!   [`qv::QV`] and [`ov::OV`], each lane bitwise the scalar function of its value.
 //! * [`exact`]: exact dyadic and decimal arithmetic, the reference the tests compare against.
+//! * [`ball`]: ball arithmetic on double-double numbers ([`ball::Ball`], a midpoint and a radius), whose results
+//!   contain the exact ones, from the proved error bounds of the double-double algorithms: the arithmetic of
+//!   computer-assisted proofs.
 //! * [`any_order`]: how the constructors `QD::new`, `OD::new` and `OV::new` take their parts in any order, and the
 //!   controls' mutations of the constructors.
 //! * [`explog`]: `exp` and `ln` of [`dd::DD`], [`qd::QD`] and [`od::OD`], and of their lanes [`dv::DV`], [`qv::QV`]
@@ -92,6 +95,7 @@
 #![cfg_attr(feature = "f128", feature(f128))]
 
 pub mod any_order;
+pub mod ball;
 pub mod dd;
 pub mod dense;
 pub mod dot;
