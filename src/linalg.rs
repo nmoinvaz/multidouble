@@ -50,6 +50,7 @@ fn solve_groups<S: Simd>(
     bl: &mut [f64],
     nrhs: usize,
     par: bool,
+    negated: bool,
     solve: impl Fn(&mut [DV<S>]) + Sync,
 ) {
     use rayon::prelude::*;
@@ -78,7 +79,9 @@ fn solve_groups<S: Simd>(
                     };
                 }
                 solve(v);
-                for (i, vi) in v.iter().enumerate() {
+                // Transpose solves keep solved rows negated for the remaining updates.
+                for (i, &vi) in v.iter().enumerate() {
+                    let vi = if negated { -vi } else { vi };
                     let (h, l) = (vi.hi.to_array(), vi.lo.to_array());
                     for r in 0..live {
                         hi[r * n + i] = h[r];

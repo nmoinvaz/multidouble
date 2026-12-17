@@ -623,7 +623,7 @@ impl DDLu {
         par: bool,
     ) {
         let rg = self.col_ranges();
-        super::solve_groups::<S>(self.n, bh, bl, nrhs, par, |v| {
+        super::solve_groups::<S>(self.n, bh, bl, nrhs, par, transpose, |v| {
             if transpose {
                 self.solve_t_dv(v, &rg);
             } else {
@@ -699,13 +699,12 @@ impl DDLu {
         )
     }
 
-    /// `solve_t` lane by lane.
+    /// Negated `solve_t` lane by lane. `solve_groups` restores the signs during unpacking.
     fn solve_t_dv<S: Simd>(&self, b: &mut [DV<S>], rg: &[(usize, usize)]) {
         S::vectorize(
             #[inline(always)]
             move || {
                 let n = self.n;
-                let mut nb = vec![DV::<S>::zero(); n];
                 for k in 0..n {
                     let col = k * self.ld;
                     let mut acc = b[k];
@@ -716,15 +715,14 @@ impl DDLu {
                                 hi: self.hi[col + i],
                                 lo: self.lo[col + i],
                             }),
-                            nb[i],
+                            b[i],
                         );
                     }
-                    b[k] = acc / DV::splat(self.at(k, k));
-                    nb[k] = -b[k];
+                    b[k] = -(acc / DV::splat(self.at(k, k)));
                 }
                 for k in (0..n).rev() {
                     let col = k * self.ld;
-                    let mut acc = b[k];
+                    let mut acc = -b[k];
                     for i in (k + 1).max(rg[k].0)..rg[k].1.max(k + 1) {
                         acc = axpy8(
                             acc,
@@ -732,11 +730,10 @@ impl DDLu {
                                 hi: self.hi[col + i],
                                 lo: self.lo[col + i],
                             }),
-                            nb[i],
+                            b[i],
                         );
                     }
-                    b[k] = acc;
-                    nb[k] = -acc;
+                    b[k] = -acc;
                 }
                 for k in (0..n).rev() {
                     let p = self.perm[k];
