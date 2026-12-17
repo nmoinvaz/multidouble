@@ -1118,28 +1118,31 @@ pub(super) fn gram_on<S: Simd>(
     bh: &[f64],
     bl: &[f64],
 ) -> (Vec<f64>, Vec<f64>, Vec<DD>) {
-    let dot = |a: usize, bh2: &[f64], bl2: &[f64]| -> DD {
+    fn dots<S: Simd, const K: usize>(a: usize, ld: usize, jh: &[f64], jl: &[f64], yh: &[f64], yl: &[f64]) -> [DD; K] {
         S::vectorize(
             #[inline(always)]
             || {
-                let mut acc = dv::DDotAcc::<S>::zero();
-                let mut i = 0;
-                while i < ld {
-                    let x = DV::load(&jh[a * ld + i..a * ld + i + 8], &jl[a * ld + i..a * ld + i + 8]);
-                    let y = DV::load(&bh2[i..i + 8], &bl2[i..i + 8]);
-                    acc = acc.add_prod(x, y);
-                    i += 8;
+                let mut acc = [dv::DDotAcc::<S>::zero(); K];
+                for i in (0..ld).step_by(8) {
+                    let y = DV::load(&yh[i..i + 8], &yl[i..i + 8]);
+                    for (j, sum) in acc.iter_mut().enumerate() {
+                        let off = (a + j) * ld + i;
+                        let x = DV::load(&jh[off..off + 8], &jl[off..off + 8]);
+                        *sum = sum.add_prod(x, y);
+                    }
                 }
-                let v = acc.finish();
-                let (h, l) = (v.hi.to_array(), v.lo.to_array());
-                let mut s = DD::ZERO;
-                for k in 0..8 {
-                    s = s + DD { hi: h[k], lo: l[k] };
-                }
-                s
+                acc.map(|sum| {
+                    let v = sum.finish();
+                    let (h, l) = (v.hi.to_array(), v.lo.to_array());
+                    let mut s = DD::ZERO;
+                    for k in 0..8 {
+                        s = s + DD { hi: h[k], lo: l[k] };
+                    }
+                    s
+                })
             },
         )
-    };
+    }
     let mut gh = vec![0.0; ld * n];
     let mut gl = vec![0.0; ld * n];
     // Give each task one output column, then mirror its upper triangle after the tasks finish.
@@ -1147,10 +1150,18 @@ pub(super) fn gram_on<S: Simd>(
         .zip(gl.par_chunks_mut(ld.max(1)))
         .enumerate()
         .for_each(|(c, (h, l))| {
-            for r in 0..=c {
-                let v = dot(r, &jh[c * ld..c * ld + ld], &jl[c * ld..c * ld + ld]);
-                h[r] = v.hi;
-                l[r] = v.lo;
+            // Share each load of column c between two independent sums.
+            let (ch, cl) = (&jh[c * ld..(c + 1) * ld], &jl[c * ld..(c + 1) * ld]);
+            // On M5, the extra accumulator pays off for short columns but slows long ones.
+            let paired = if ld <= 512 { (c + 1) & !1 } else { 0 };
+            for r in (0..paired).step_by(2) {
+                let [x, y] = dots::<S, 2>(r, ld, jh, jl, ch, cl);
+                (h[r], l[r]) = (x.hi, x.lo);
+                (h[r + 1], l[r + 1]) = (y.hi, y.lo);
+            }
+            for r in paired..=c {
+                let [v] = dots::<S, 1>(r, ld, jh, jl, ch, cl);
+                (h[r], l[r]) = (v.hi, v.lo);
             }
         });
     // Limit the number of destination columns touched before writing their next entries.
@@ -1166,7 +1177,10 @@ pub(super) fn gram_on<S: Simd>(
     let mut bpad_l = vec![0.0; ld];
     bpad_h[..n].copy_from_slice(&bh[..n]);
     bpad_l[..n].copy_from_slice(&bl[..n]);
-    let g: Vec<DD> = (0..n).into_par_iter().map(|c| dot(c, &bpad_h, &bpad_l)).collect();
+    let g: Vec<DD> = (0..n)
+        .into_par_iter()
+        .map(|c| dots::<S, 1>(c, ld, jh, jl, &bpad_h, &bpad_l)[0])
+        .collect();
     (gh, gl, g)
 }
 
