@@ -1101,6 +1101,52 @@ fn lu_rect_dd_on<S: Simd>(
     )
 }
 
+/// One bit per eight rows, including padding as in the dense dot product.
+fn gram_masks(n: usize, ld: usize, hi: &[f64], lo: &[f64]) -> Vec<u64> {
+    // Sample columns to avoid indexing dense inputs. A missed zero block only costs speed.
+    if ld == 0
+        || (0..n)
+            .step_by((n / 8).max(1))
+            .all(|c| (0..ld).step_by(8).all(|i| hi[c * ld + i] != 0.0))
+    {
+        return Vec::new();
+    }
+    let words = ld.div_ceil(512);
+    let mut masks = vec![0u64; n * words];
+    let mut used = 0;
+    for (c, mask) in masks.chunks_exact_mut(words).enumerate() {
+        for i in (0..ld).step_by(8) {
+            let start = c * ld + i;
+            let occupied = |part: &[f64]| part[start..start + 8].iter().any(|&x| x != 0.0);
+            if occupied(hi) || occupied(lo) {
+                mask[i / 512] |= 1 << ((i / 8) % 64);
+                used += 1;
+            }
+        }
+    }
+    // Zero products leave finite sums unchanged. Parts up to 1e100 leave room for more
+    // than usize::MAX products without overflow.
+    if used > n * ld / 16 || !hi.iter().chain(lo).all(|x| x.abs() <= 1e100) {
+        return Vec::new();
+    }
+    masks
+}
+
+/// Walk the shared blocks in ascending order so each lane keeps its summation order.
+fn shared_offsets<'a>(left: &'a [u64], right: &'a [u64]) -> impl Iterator<Item = usize> + 'a {
+    left.iter().zip(right).enumerate().flat_map(|(word, (&x, &y))| {
+        let mut bits = x & y;
+        std::iter::from_fn(move || {
+            if bits == 0 {
+                return None;
+            }
+            let row = word * 512 + bits.trailing_zeros() as usize * 8;
+            bits &= bits - 1;
+            Some(row)
+        })
+    })
+}
+
 /// Gram matrix G = J^T J and g = J^T b for a column-major J (n x n, leading dimension ld): G column-major with
 /// leading dimension ld (only what LU needs; G is symmetric and filled completely).
 pub fn gram(n: usize, ld: usize, jh: &[f64], jl: &[f64], bh: &[f64], bl: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<DD>) {
@@ -1150,32 +1196,24 @@ pub(super) fn gram_on<S: Simd>(
     }
     let mut gh = vec![0.0; ld * n];
     let mut gl = vec![0.0; ld * n];
-    let can_skip_zeros = std::sync::OnceLock::new();
+    let masks = gram_masks(n, ld, jh, jl);
+    let words = ld.div_ceil(512);
+    let mask = |c: usize| &masks[c * words..(c + 1) * words];
     // Give each task one output column, then mirror its upper triangle after the tasks finish.
     gh.par_chunks_mut(ld.max(1))
         .zip(gl.par_chunks_mut(ld.max(1)))
         .enumerate()
-        .for_each_init(Vec::new, |offsets, (c, (h, l))| {
-            // Share each load of column c between two independent sums.
+        .for_each(|(c, (h, l))| {
             let (ch, cl) = (&jh[c * ld..(c + 1) * ld], &jl[c * ld..(c + 1) * ld]);
-            let blocks = || (0..ld).step_by(8);
-            let empty = |i: usize| ch[i..i + 8].iter().chain(&cl[i..i + 8]).all(|&x| x == 0.0);
-            // Pack row offsets once per sparse column. Keep the original eight lanes in each block.
-            if blocks().any(empty) {
-                offsets.clear();
-                offsets.extend(blocks().filter(|&i| !empty(i)));
-                // Zero products leave finite sums unchanged. Check J once, only for sparse inputs.
-                // Parts up to 1e100 leave room for more than usize::MAX products without overflow.
-                if offsets.len() * 2 <= ld / 8
-                    && *can_skip_zeros.get_or_init(|| jh.iter().chain(jl).all(|x| x.abs() <= 1e100))
-                {
-                    for r in 0..=c {
-                        let [v] = dots::<S, 1>(r, ld, jh, jl, ch, cl, offsets.iter().copied());
-                        (h[r], l[r]) = (v.hi, v.lo);
-                    }
-                    return;
+            if !masks.is_empty() {
+                for r in 0..=c {
+                    let [v] = dots::<S, 1>(r, ld, jh, jl, ch, cl, shared_offsets(mask(r), mask(c)));
+                    (h[r], l[r]) = (v.hi, v.lo);
                 }
+                return;
             }
+            let blocks = || (0..ld).step_by(8);
+            // Share each load of column c between two independent sums.
             // On M5, the extra accumulator pays off for short columns but slows long ones.
             let paired = if ld <= 512 { (c + 1) & !1 } else { 0 };
             for r in (0..paired).step_by(2) {
@@ -1370,4 +1408,26 @@ fn column_range_matches_scalar_scan() {
         column_range(&[0.0; 17], &lo, 8),
         column_range(&[0.0; 17], &[0.0; 17], 8)
     );
+}
+
+#[test]
+fn gram_shared_offsets_span_mask_words() {
+    let (n, ld) = (8, 1040);
+    let mut h = vec![0.0; n * ld];
+    let mut l = h.clone();
+    for row in [0, 511, 512, 712, 1039] {
+        h[row] = 1.0;
+    }
+    for row in [5, 504, 519, 900, 1032] {
+        h[ld + row] = -0.0;
+        l[ld + row] = 1e-18;
+    }
+    let common = |low: &[f64]| {
+        let m = gram_masks(n, ld, &h, low);
+        shared_offsets(&m[..3], &m[3..6]).collect::<Vec<_>>()
+    };
+    assert_eq!(common(&l), [0, 504, 512, 1032]);
+    // Removing the low-only entry drops the first block of the second word.
+    l[ld + 519] = 0.0;
+    assert_eq!(common(&l), [0, 504, 1032]);
 }
