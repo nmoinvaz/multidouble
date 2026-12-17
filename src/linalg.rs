@@ -43,6 +43,64 @@ pub fn ld_for(n: usize) -> usize {
     n.div_ceil(8) * 8
 }
 
+/// Pack, solve and write back disjoint groups of eight right-hand sides. Each task reuses one buffer.
+fn solve_groups<S: Simd>(
+    n: usize,
+    bh: &mut [f64],
+    bl: &mut [f64],
+    nrhs: usize,
+    par: bool,
+    solve: impl Fn(&mut [DV<S>]) + Sync,
+) {
+    use rayon::prelude::*;
+
+    let len = n.checked_mul(nrhs).expect("right-hand sides too large");
+    let (bh, bl) = (&mut bh[..len], &mut bl[..len]);
+    if len == 0 {
+        return;
+    }
+    let group = |v: &mut Vec<DV<S>>, (hi, lo): (&mut [f64], &mut [f64])| {
+        S::vectorize(
+            #[inline(always)]
+            || {
+                let live = hi.len() / n;
+                v.resize(n, DV::zero());
+                let mut h = [0.0; 8];
+                let mut l = [0.0; 8];
+                for (i, vi) in v.iter_mut().enumerate() {
+                    for r in 0..live {
+                        h[r] = hi[r * n + i];
+                        l[r] = lo[r * n + i];
+                    }
+                    *vi = DV {
+                        hi: V8::from_array(h),
+                        lo: V8::from_array(l),
+                    };
+                }
+                solve(v);
+                for (i, vi) in v.iter().enumerate() {
+                    let (h, l) = (vi.hi.to_array(), vi.lo.to_array());
+                    for r in 0..live {
+                        hi[r * n + i] = h[r];
+                        lo[r * n + i] = l[r];
+                    }
+                }
+            },
+        );
+    };
+    let size = nrhs.min(8) * n;
+    if par && nrhs > 8 {
+        bh.par_chunks_mut(size)
+            .zip(bl.par_chunks_mut(size))
+            .for_each_init(Vec::new, group);
+    } else {
+        let mut v = Vec::new();
+        for pair in bh.chunks_mut(size).zip(bl.chunks_mut(size)) {
+            group(&mut v, pair);
+        }
+    }
+}
+
 /// a - l t on 8 rows (l, a lane vectors; t scalar), as one DD product added with an error-free sum
 #[inline(always)]
 fn axpy8<S: Simd>(a: DV<S>, l: DV<S>, nt: DV<S>) -> DV<S> {

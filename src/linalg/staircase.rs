@@ -27,7 +27,6 @@ use crate::dd::DD;
 use crate::dv::DV;
 use crate::simd::{self, Kernel, Simd};
 use crate::v8::V8;
-use rayon::prelude::*;
 /// A column group of a `StaircaseLu`'s augmented system: a copy of each parameter first if `param` (in the order of
 /// the parameters' indices), then the unknowns z[zoff..zoff + zlen].
 #[derive(Clone, Copy, Debug)]
@@ -611,57 +610,13 @@ impl StaircaseLu {
         transpose: bool,
         par: bool,
     ) {
-        S::vectorize(
-            #[inline(always)]
-            move || {
-                let n = self.n;
-                assert!(bh.len() >= nrhs * n && bl.len() >= nrhs * n);
-                let ng = nrhs.div_ceil(8);
-                let (bh0, bl0): (&[f64], &[f64]) = (bh, bl);
-                let group = |g: usize| -> Vec<DV<S>> {
-                    S::vectorize(
-                        #[inline(always)]
-                        || {
-                            let live = (nrhs - 8 * g).min(8);
-                            let mut v = vec![DV::<S>::zero(); n];
-                            let mut h = [0.0f64; 8];
-                            let mut l = [0.0f64; 8];
-                            for (i, vi) in v.iter_mut().enumerate() {
-                                for r in 0..live {
-                                    h[r] = bh0[(8 * g + r) * n + i];
-                                    l[r] = bl0[(8 * g + r) * n + i];
-                                }
-                                *vi = DV {
-                                    hi: V8::from_array(h),
-                                    lo: V8::from_array(l),
-                                };
-                            }
-                            if transpose {
-                                self.solve_t_dv(&mut v);
-                            } else {
-                                self.solve_dv(&mut v);
-                            }
-                            v
-                        },
-                    )
-                };
-                let out: Vec<Vec<DV<S>>> = if par && ng > 1 {
-                    (0..ng).into_par_iter().map(group).collect()
-                } else {
-                    (0..ng).map(group).collect()
-                };
-                for (g, v) in out.iter().enumerate() {
-                    let live = (nrhs - 8 * g).min(8);
-                    for (i, vi) in v.iter().enumerate() {
-                        let (h, l) = (vi.hi.to_array(), vi.lo.to_array());
-                        for r in 0..live {
-                            bh[(8 * g + r) * n + i] = h[r];
-                            bl[(8 * g + r) * n + i] = l[r];
-                        }
-                    }
-                }
-            },
-        )
+        super::solve_groups::<S>(self.n, bh, bl, nrhs, par, |v| {
+            if transpose {
+                self.solve_t_dv(v);
+            } else {
+                self.solve_dv(v);
+            }
+        });
     }
 
     /// `solve` lane by lane: each lane a right-hand side (padding lanes hold zeros and stay zero). The scalar solve

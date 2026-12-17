@@ -585,59 +585,14 @@ impl DDLu {
         transpose: bool,
         par: bool,
     ) {
-        S::vectorize(
-            #[inline(always)]
-            move || {
-                let n = self.n;
-                assert!(bh.len() >= nrhs * n && bl.len() >= nrhs * n);
-                let ng = nrhs.div_ceil(8);
-                let (bh0, bl0): (&[f64], &[f64]) = (bh, bl);
-                let rg = self.col_ranges();
-                let rg = &rg;
-                let group = |g: usize| -> Vec<DV<S>> {
-                    S::vectorize(
-                        #[inline(always)]
-                        || {
-                            let live = (nrhs - 8 * g).min(8);
-                            let mut v = vec![DV::<S>::zero(); n];
-                            let mut h = [0.0f64; 8];
-                            let mut l = [0.0f64; 8];
-                            for (i, vi) in v.iter_mut().enumerate() {
-                                for r in 0..live {
-                                    h[r] = bh0[(8 * g + r) * n + i];
-                                    l[r] = bl0[(8 * g + r) * n + i];
-                                }
-                                *vi = DV {
-                                    hi: V8::from_array(h),
-                                    lo: V8::from_array(l),
-                                };
-                            }
-                            if transpose {
-                                self.solve_t_dv(&mut v, rg);
-                            } else {
-                                self.solve_dv(&mut v, rg);
-                            }
-                            v
-                        },
-                    )
-                };
-                let out: Vec<Vec<DV<S>>> = if par && ng > 1 {
-                    (0..ng).into_par_iter().map(group).collect()
-                } else {
-                    (0..ng).map(group).collect()
-                };
-                for (g, v) in out.iter().enumerate() {
-                    let live = (nrhs - 8 * g).min(8);
-                    for (i, vi) in v.iter().enumerate() {
-                        let (h, l) = (vi.hi.to_array(), vi.lo.to_array());
-                        for r in 0..live {
-                            bh[(8 * g + r) * n + i] = h[r];
-                            bl[(8 * g + r) * n + i] = l[r];
-                        }
-                    }
-                }
-            },
-        )
+        let rg = self.col_ranges();
+        super::solve_groups::<S>(self.n, bh, bl, nrhs, par, |v| {
+            if transpose {
+                self.solve_t_dv(v, &rg);
+            } else {
+                self.solve_dv(v, &rg);
+            }
+        });
     }
 
     /// For each column of the factors, the first and one past the last row holding a nonzero entry. Entries outside

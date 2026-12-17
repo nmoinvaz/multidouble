@@ -2478,3 +2478,40 @@ fn ln_det_is_the_double_double_logarithm() {
         }
     }
 }
+
+#[test]
+fn solve_many_keeps_the_unused_tail() {
+    let n = 17;
+    let mut rng = Rng(321);
+    let (ld, hi, lo) = matrix(n, &mut rng);
+    let lu = DDLu::factor(n, ld, hi, lo, false).unwrap();
+    for nrhs in [0, 1, 8, 17, 33] {
+        for transpose in [false, true] {
+            let b: Vec<_> = (0..n * nrhs + 3)
+                .map(|_| DD::new(rng.sym(), rng.sym() * 1e-17))
+                .collect();
+            let mut reference = b.clone();
+            for row in reference[..n * nrhs].chunks_mut(n) {
+                if transpose {
+                    lu.solve_t(row);
+                } else {
+                    lu.solve(row);
+                }
+            }
+            for par in [false, true] {
+                let mut h: Vec<_> = b.iter().map(|d| d.hi).collect();
+                let mut l: Vec<_> = b.iter().map(|d| d.lo).collect();
+                lu.solve_many(&mut h, &mut l, nrhs, transpose, par);
+                let matches = |h: &[f64]| {
+                    reference
+                        .iter()
+                        .enumerate()
+                        .all(|(i, d)| (h[i].to_bits(), l[i].to_bits()) == (d.hi.to_bits(), d.lo.to_bits()))
+                };
+                assert!(matches(&h));
+                h[n * nrhs] = f64::from_bits(h[n * nrhs].to_bits() ^ 1);
+                assert!(!matches(&h));
+            }
+        }
+    }
+}
