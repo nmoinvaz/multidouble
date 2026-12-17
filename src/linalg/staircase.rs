@@ -447,6 +447,8 @@ impl StaircaseLu {
                 assert_eq!(b.len(), self.n);
                 let ns = self.steps.len();
                 let mut rows = Vec::with_capacity(self.work_len());
+                let ld = self.steps.iter().map(|st| st.ld).max().unwrap_or_default();
+                let (mut h, mut l) = (vec![0.0; ld], vec![0.0; ld]);
                 for (s, st) in self.steps.iter().enumerate() {
                     // The previous step left its unpivoted rows at the end of the buffer.
                     let start = rows.len() - st.nc;
@@ -466,16 +468,17 @@ impl StaircaseLu {
                             v.swap(k, p);
                         }
                     }
-                    let (mut vh, mut vl) = split(v, st.ld);
+                    let (vh, vl) = (&mut h[..st.ld], &mut l[..st.ld]);
+                    split(v, vh, vl);
                     for k in 0..st.np {
                         let nt = -DD { hi: vh[k], lo: vl[k] };
                         if nt.hi == 0.0 {
                             continue;
                         }
                         let col = &st.l[k * st.ld..(k + 1) * st.ld];
-                        axpy_rows::<S>(&mut vh, &mut vl, col, Self::l_lo(st, k), k + 1, st.nr, nt);
+                        axpy_rows::<S>(vh, vl, col, Self::l_lo(st, k), k + 1, st.nr, nt);
                     }
-                    join(v, &vh, &vl);
+                    join(v, vh, vl);
                 }
                 let mut end = rows.len();
                 for s in (0..ns).rev() {
@@ -483,22 +486,23 @@ impl StaircaseLu {
                     end -= st.np;
                     // The solved group on the right starts just past this group's pivots.
                     let (y, xr) = rows[end..].split_at_mut(st.np);
-                    let (mut yh, mut yl) = split(y, st.ldu);
+                    let (yh, yl) = (&mut h[..st.ldu], &mut l[..st.ldu]);
+                    split(y, yh, yl);
                     for j in (0..st.nrc).rev() {
                         let nt = -xr[j];
                         if nt.hi == 0.0 {
                             continue;
                         }
                         let col = &st.u12[j * st.ldu..(j + 1) * st.ldu];
-                        axpy_rows::<S>(&mut yh, &mut yl, col, Self::u_lo(st, j), 0, st.np, nt);
+                        axpy_rows::<S>(yh, yl, col, Self::u_lo(st, j), 0, st.np, nt);
                     }
                     for k in (0..st.np).rev() {
                         let q = DD { hi: yh[k], lo: yl[k] } / Self::lu_dd(st, k, k);
                         (yh[k], yl[k]) = (q.hi, q.lo);
                         let col = &st.l[k * st.ld..(k + 1) * st.ld];
-                        axpy_rows::<S>(&mut yh, &mut yl, col, Self::l_lo(st, k), 0, k, -q);
+                        axpy_rows::<S>(yh, yl, col, Self::l_lo(st, k), 0, k, -q);
                     }
-                    join(y, &yh, &yl);
+                    join(y, yh, yl);
                     // The forward pass consumed b. Write this group now.
                     let g = &self.groups[s];
                     let o = g.len_for(self.iparams.len()) - g.zlen;
@@ -780,15 +784,15 @@ impl StaircaseLu {
     }
 }
 
-/// x's parts as two arrays of len (at least x.len(), zero after)
+/// Split the parts of x and clear any padding left by a longer step.
 #[inline(always)]
-fn split(x: &[DD], len: usize) -> (Vec<f64>, Vec<f64>) {
-    let (mut h, mut l) = (vec![0.0f64; len], vec![0.0f64; len]);
+fn split(x: &[DD], h: &mut [f64], l: &mut [f64]) {
     for (i, v) in x.iter().enumerate() {
         h[i] = v.hi;
         l[i] = v.lo;
     }
-    (h, l)
+    h[x.len()..].fill(0.0);
+    l[x.len()..].fill(0.0);
 }
 
 /// x from the arrays h and l
