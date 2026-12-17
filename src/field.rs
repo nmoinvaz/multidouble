@@ -1404,8 +1404,11 @@ fn cs_il_into<T: Lane, const B: usize>(
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn horner<T: Lane, const B: usize>(s: &[Fl<T, B>], h: DD) -> Fl<T, B> {
     let mut out = Fl::<T, B>::zero();
-    for k in (0..s.len()).rev() {
-        out = out.muls(h) + s[k];
+    let scale = DV::splat(h);
+    for f in s.iter().rev() {
+        for (a, x) in out.0.iter_mut().zip(&f.0) {
+            *a = a.mulc(scale) + *x;
+        }
     }
     out
 }

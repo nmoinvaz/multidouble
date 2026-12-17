@@ -444,7 +444,7 @@ fn dmat_f64(c: &mut Criterion) {
 
 /// Write each new order once and use its history in a product. Include the writes in both timings.
 fn history<const B: usize>(c: &mut Criterion) {
-    use multidouble::field::{cs_lane_into, LaneSeries};
+    use multidouble::field::{cs_lane_into, horner, LaneSeries};
     const N: usize = 36;
     let mut rng = Rng(35);
     let mut series = || {
@@ -491,6 +491,11 @@ fn history<const B: usize>(c: &mut Criterion) {
         .measurement_time(Duration::from_secs(1));
     g.bench_function("strided", |b| b.iter(|| run(false)));
     g.bench_function("packed", |b| b.iter(|| run(true)));
+    let h = DD::from_f64(0.25);
+    g.bench_function("horner original", |b| {
+        b.iter(|| black_box(&x).iter().rev().fold(Fl::zero(), |acc, f| acc.muls(h) + *f))
+    });
+    g.bench_function("horner", |b| b.iter(|| horner(black_box(&x), h)));
     g.finish();
 }
 
