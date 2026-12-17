@@ -202,6 +202,7 @@ from side 512 in double-double, 64 in quad-double and 16 in octo-double, and at 
 | `precision::Precision`, `precision::Double`, `precision::Quad`, `precision::Octo` | one trait over double-double, quad-double and octo-double; octo-double's LU is `ODMixedLu`, with NaN for x where a solve fails |
 | `real::Real` | one number trait over `f64`, double-double, quad-double and octo-double |
 | `exact` | exact dyadic and decimal arithmetic, the reference the tests compare against |
+| `ball` | ball arithmetic on double-double numbers: a midpoint and a radius whose `+`, `-`, `*`, `/` and `sqrt` contain the exact results, from the proved error bounds of the double-double algorithms, rounded up, and the whole line outside the bounds' ranges |
 
 `Precision` gathers one precision's scalar, lane, dual, jet and LU types, and the operations whose names or arity
 differ between them (`new`, `load_field`, `coef`, `field_dual`, `lu_factor`, `dot`, ...), each delegating to the
