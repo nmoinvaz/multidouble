@@ -103,6 +103,7 @@ differences at their best step lose about a third of the digits:
 |---|---|
 | `field::Fl<T, B>` | 8 B values of a lane type as B lane vectors: the arithmetic of power-series methods, for every lane type |
 | `field::cs`, `field::cs_range`, `field::cs_w`, `field::cs_sq`, `field::horner` | Cauchy products, squares from half their terms, and Horner evaluation, also in place, one lane vector or one coefficient at a time, and on threads, all with the same bits |
+| `field::LaneSeries` | a view of scratch space with each lane vector’s orders together for Cauchy products |
 | `field::DMat` | a constant double-double matrix applied to a field, on the quad- and octo-double lanes exactly from residues by Ozaki scheme II |
 | `field::FieldSolve` | solves with a `DDLu`, refined in the lane type, and a jet's system order by order |
 | `field::TangentTail` | ends a series once its tangent terms have stayed small for a run of orders |
@@ -113,6 +114,11 @@ differences at their best step lose about a third of the digits:
 | `linalg::lu_rect_f64`, `linalg::lu_rect_dd`, `linalg::StaircaseLu` | the `f64` or double-double LU of a block of columns, and of a staircase system with one or more global parameters, as multiple shooting gives (`factor_params_dd`: double-double blocks and factors, solved by `solve`) |
 | `dot::dd_dot`, `dot::dd_matvec`, `dot::dd_matmul` | double-double dot, matrix-vector and matrix products of (hi, lo) slices, the same bits on every backend: by default every product's parts kept and each sum, within about 2⁻¹⁴² Σ\|xᵢyᵢ\|, rounded once to double-double (hi the nearest float, lo the nearest to the rest); `dd_matmul` from n, m and k of 128 up by Ozaki scheme II, each sum within about 2⁻¹⁷⁴ Σ\|aᵢₗbₗⱼ\| before that rounding; with `fast`, in about 40% of the time, within about (min(n, 64)/8 + 13 + n³ 2⁻⁷¹/3) u² of Σ\|xᵢyᵢ\| |
 | `dense::inv`, `dense::solve`, `dense::lstsq`, `dense::eigh` | the inverse, the solution of A x = b, least squares with (AᵀA)⁻¹ by Householder QR, and the eigensystem of a symmetric matrix by cyclic Jacobi, in double-double corrected by quad-double residuals, serial in one order, so the same bits on every machine |
+
+When a recurrence takes several sums for one lane vector at a time, `LaneSeries::scratch` lets it write each
+vector's coefficients next to one another in an existing field buffer. This follows the packing principle of
+[Goto and van de Geijn](#ref-gvg02) to reduce the number of pages each sum touches. It leaves the summation order
+unchanged. Keep fields used in matrix products together by order so that each product can read a full grid.
 
 On Hilbert matrices, whose condition number grows like e^(3.5 n), the solves keep a correct digit up to n = 12 in
 `f64`, 22 in double-double, 44 in quad-double and 87 in octo-double:
@@ -522,6 +528,9 @@ Jacobian at the speed of SIMD f64 code, and at large D, where rounding is amplif
     [doi:10.1007/BF02165223](https://doi.org/10.1007/BF02165223).
 17. <a id="ref-dv92"></a>J. Demmel, K. Veselić, "Jacobi's method is more accurate than QR", SIAM J. Matrix Anal. Appl.
     13(4), 1204–1245, 1992, [doi:10.1137/0613074](https://doi.org/10.1137/0613074).
+18. <a id="ref-gvg02"></a>K. Goto, R. van de Geijn, [“On Reducing TLB Misses in Matrix
+    Multiplication”](https://www.cs.utexas.edu/ftp/techreports/tr02-55.pdf), FLAME Working Note 9,
+    University of Texas at Austin, 2002.
 
 ## Related crates
 
