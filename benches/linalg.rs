@@ -29,8 +29,20 @@ fn matrix(n: usize) -> (usize, Vec<f64>, Vec<f64>) {
 fn gram_dd(c: &mut Criterion) {
     let mut group = c.benchmark_group("gram");
     for n in [127, 255, 511, 1024] {
-        let (ld, hi, lo) = matrix(n);
-        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+        let (ld, mut hi, mut lo) = matrix(n);
+        group.bench_function(BenchmarkId::new("dense", n), |b| {
+            b.iter(|| gram(n, ld, &hi, &lo, &hi[..n], &lo[..n]))
+        });
+        // Multiple shooting with two block diagonals and a dense last row and column.
+        for j in 0..n - 1 {
+            for i in 0..n - 1 {
+                if i / 32 != j / 32 && i / 32 + 1 != j / 32 {
+                    hi[j * ld + i] = 0.0;
+                    lo[j * ld + i] = 0.0;
+                }
+            }
+        }
+        group.bench_function(BenchmarkId::new("sparse", n), |b| {
             b.iter(|| gram(n, ld, &hi, &lo, &hi[..n], &lo[..n]))
         });
     }
