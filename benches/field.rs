@@ -442,5 +442,62 @@ fn dmat_f64(c: &mut Criterion) {
     dmat_f64_at::<40>(c);
 }
 
-criterion_group!(benches, centre, sums, order_k, dmat_f64);
+/// Write each new order once and use its history in a product. Include the writes in both timings.
+fn history<const B: usize>(c: &mut Criterion) {
+    use multidouble::field::{cs_lane_into, LaneSeries};
+    const N: usize = 36;
+    let mut rng = Rng(35);
+    let mut series = || {
+        (0..N)
+            .map(|_| {
+                Fl::<Fun<4>, B>(std::array::from_fn(|_| {
+                    let mut v = || V8::from_array(std::array::from_fn(|_| rng.next()));
+                    Fun {
+                        v: v(),
+                        d: std::array::from_fn(|_| v()),
+                    }
+                }))
+            })
+            .collect::<Vec<_>>()
+    };
+    let (x, y) = (series(), series());
+    let mut a = vec![Fl::<Fun<4>, B>::zero(); N];
+    let mut b = a.clone();
+    let mut out = a.clone();
+    let mut run = |packed: bool| {
+        if packed {
+            let (mut p, mut q) = (LaneSeries::scratch(&mut a), LaneSeries::scratch(&mut b));
+            for k in 0..N {
+                for i in 0..B {
+                    p[i][k] = Fl([x[k].0[i]]);
+                    q[i][k] = Fl([y[k].0[i]]);
+                    cs_lane_into(&mut out[k].0[i], 0, &p[i], &q[i], k, 0, k);
+                }
+            }
+        } else {
+            for k in 0..N {
+                for i in 0..B {
+                    a[k].0[i] = x[k].0[i];
+                    b[k].0[i] = y[k].0[i];
+                    cs_lane_into(&mut out[k].0[i], i, &a, &b, k, 0, k);
+                }
+            }
+        }
+        black_box(&out);
+    };
+    let mut g = c.benchmark_group(format!("history Fun<4> M={}", 8 * B));
+    g.sample_size(20)
+        .warm_up_time(Duration::from_millis(300))
+        .measurement_time(Duration::from_secs(1));
+    g.bench_function("strided", |b| b.iter(|| run(false)));
+    g.bench_function("packed", |b| b.iter(|| run(true)));
+    g.finish();
+}
+
+fn histories(c: &mut Criterion) {
+    history::<10>(c);
+    history::<48>(c);
+}
+
+criterion_group!(benches, centre, sums, order_k, dmat_f64, histories);
 criterion_main!(benches);

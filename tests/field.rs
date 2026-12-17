@@ -1950,3 +1950,46 @@ fn horner_at_across_large_double_double_fields() {
         assert_eq!(got.get(i).lo.to_bits(), expected.get(i).lo.to_bits());
     }
 }
+
+/// Fill each order once, then read both directions of its history through the ordinary sums.
+/// A swapped pair of vectors must change the results.
+#[test]
+fn lane_series_matches_field_products() {
+    use multidouble::field::{cs_sq, LaneSeries};
+    const N: usize = 13;
+    let mut rng = Rng(813);
+    let mut series = || {
+        (0..N)
+            .map(|_| {
+                let mut f = Fl::<Fun<4>, B>::from_vt(&field(&mut rng, 1.0).0, &Fl::zero());
+                for i in 0..4 {
+                    f.set_tan64(i, &f8_field(&mut rng));
+                }
+                f
+            })
+            .collect::<Vec<_>>()
+    };
+    let (x, y) = (series(), series());
+    let mut store = vec![Fl::<Fun<4>, B>::zero(); N];
+    let mut other = store.clone();
+    let mut a = LaneSeries::scratch(&mut store);
+    let mut b = LaneSeries::scratch(&mut other);
+    for k in 0..N {
+        for i in 0..B {
+            a[i][k] = Fl([x[k].0[i]]);
+            b[i][k] = Fl([y[k].0[i]]);
+        }
+        let product = |swap: usize| Fl(std::array::from_fn(|i| cs_range(&a[i], &b[i ^ swap], k, k / 3, k).0[0]));
+        let want = lane_bits(&cs_range(&x, &y, k, k / 3, k));
+        assert_eq!(lane_bits(&product(0)), want);
+        assert_ne!(lane_bits(&product(1)), want);
+        let square = Fl(std::array::from_fn(|i| cs_sq(&a[i], k).0[0]));
+        assert_eq!(lane_bits(&square), lane_bits(&cs_sq(&x, k)));
+    }
+    // Reopening the scratch space must preserve the histories, including the last vector.
+    let a = LaneSeries::scratch(&mut store);
+    for k in 0..N {
+        let f = Fl(std::array::from_fn(|i| a[i][k].0[0]));
+        assert_eq!(lane_bits(&f), lane_bits(&x[k]));
+    }
+}

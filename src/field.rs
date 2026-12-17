@@ -40,7 +40,50 @@ mod fft;
 
 /// 8 B values of the lane type T as B lane vectors: value j is lane j % 8 of vector j / 8.
 #[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
 pub struct Fl<T: Lane, const B: usize>(pub [T; B]);
+
+/// Scratch space for a series computed one lane vector at a time. `s[b][k]` holds order k
+/// of vector b as a one-vector field. Each vector's orders are contiguous, so the ordinary
+/// Cauchy sums can read them without striding across the other vectors.
+///
+/// This view reuses the allocation. It does **not** transpose existing coefficients.
+/// Write the series through the view and keep the same order count when reusing it.
+pub struct LaneSeries<'a, T: Lane, const B: usize> {
+    data: &'a mut [Fl<T, 1>],
+    orders: usize,
+}
+
+impl<'a, T: Lane, const B: usize> LaneSeries<'a, T, B> {
+    /// Use the space of B vectors at each order for B contiguous series of the same length.
+    #[inline]
+    pub fn scratch(fields: &'a mut [Fl<T, B>]) -> Self {
+        let orders = fields.len();
+        let len = orders.checked_mul(B).expect("too many lane vectors");
+        // SAFETY: Fl is transparent over [T; B]. Each field holds B consecutive Fl<T, 1>
+        // with the same alignment as T. The exclusive borrow covers the same bytes and lifetime.
+        let data = unsafe { std::slice::from_raw_parts_mut(fields.as_mut_ptr().cast(), len) };
+        Self { data, orders }
+    }
+}
+
+impl<T: Lane, const B: usize> std::ops::Index<usize> for LaneSeries<'_, T, B> {
+    type Output = [Fl<T, 1>];
+
+    #[inline]
+    fn index(&self, b: usize) -> &Self::Output {
+        assert!(b < B, "lane vector out of range");
+        &self.data[b * self.orders..(b + 1) * self.orders]
+    }
+}
+
+impl<T: Lane, const B: usize> std::ops::IndexMut<usize> for LaneSeries<'_, T, B> {
+    #[inline]
+    fn index_mut(&mut self, b: usize) -> &mut Self::Output {
+        assert!(b < B, "lane vector out of range");
+        &mut self.data[b * self.orders..(b + 1) * self.orders]
+    }
+}
 
 /// The lane type's double-double vector (constants and values of `Fl<T, B>` come as these)
 type Dv<T> = DV<<T as Lane>::S>;
