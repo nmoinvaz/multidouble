@@ -607,7 +607,7 @@ impl StaircaseLu {
         transpose: bool,
         par: bool,
     ) {
-        super::solve_groups::<S>(self.n, bh, bl, nrhs, par, |v| {
+        super::solve_groups::<S>(self.n, bh, bl, nrhs, par, transpose, |v| {
             if transpose {
                 self.solve_t_dv(v);
             } else {
@@ -698,7 +698,7 @@ impl StaircaseLu {
         )
     }
 
-    /// `solve_t` lane by lane.
+    /// Negated `solve_t` lane by lane. `solve_groups` restores the signs during unpacking.
     fn solve_t_dv<S: Simd>(&self, b: &mut [DV<S>]) {
         S::vectorize(
             #[inline(always)]
@@ -723,7 +723,7 @@ impl StaircaseLu {
                     v.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
                     if s > 0 {
                         let sp = &self.steps[s - 1];
-                        let nw: Vec<DV<S>> = ws[s - 1].iter().map(|&w| -w).collect();
+                        let nw = &ws[s - 1];
                         for c in 0..st.np {
                             let mut acc = v[c];
                             let col = &sp.u12[c * sp.ldu..c * sp.ldu + sp.np];
@@ -737,9 +737,9 @@ impl StaircaseLu {
                         let mut acc = v[k];
                         let col = &st.l[k * st.ld..k * st.ld + k];
                         for i in 0..k {
-                            acc = axpy8(acc, l8(col[i]), -v[i]);
+                            acc = axpy8(acc, l8(col[i]), v[i]);
                         }
-                        v[k] = acc / l8(Self::lu(st, k, k));
+                        v[k] = -(acc / l8(Self::lu(st, k, k)));
                     }
                     ws.push(v);
                 }
@@ -750,12 +750,12 @@ impl StaircaseLu {
                     let mut v = std::mem::take(&mut ws[s]);
                     v.extend_from_slice(&adj);
                     for k in (0..st.np).rev() {
-                        let mut acc = v[k];
+                        let mut acc = -v[k];
                         let col = &st.l[k * st.ld..k * st.ld + st.nr];
                         for i in k + 1..st.nr {
-                            acc = axpy8(acc, l8(col[i]), -v[i]);
+                            acc = axpy8(acc, l8(col[i]), v[i]);
                         }
-                        v[k] = acc;
+                        v[k] = -acc;
                     }
                     for k in (0..st.np).rev() {
                         let p = st.perm[k];
