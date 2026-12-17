@@ -18,6 +18,43 @@ pub struct DDLu {
     pub perm: Vec<usize>,
 }
 
+/// Skip whole groups of zeros before finding the exact ends of a factor column.
+fn column_range(h: &[f64], l: &[f64], k: usize) -> (usize, usize) {
+    let n = h.len();
+    if h[0] != 0.0 && h[n - 1] != 0.0 {
+        return (0, n);
+    }
+    let empty = |(hi, lo): &(&[f64; 8], &[f64; 8])| {
+        let mut bits = 0;
+        for i in 0..8 {
+            bits |= hi[i].to_bits() | lo[i].to_bits();
+        }
+        // Ignore only the sign bit so both signs of zero count as empty.
+        bits << 1 == 0
+    };
+    let start = h
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .zip(l.as_chunks::<8>().0)
+        .take_while(empty)
+        .count()
+        * 8;
+    let end = n - h
+        .as_rchunks::<8>()
+        .1
+        .iter()
+        .zip(l.as_rchunks::<8>().1)
+        .rev()
+        .take_while(empty)
+        .count()
+        * 8;
+    let nz = |i: &usize| h[*i] != 0.0 || l[*i] != 0.0;
+    let first = (start..end).find(nz).unwrap_or(k);
+    let last = (start..end).rev().find(nz).map_or(k + 1, |i| i + 1);
+    (first, last)
+}
+
 /// Blocked LU: matrices at least this large take `factor_blocked`; NB: panel width; CW: columns per parallel task;
 /// NC: columns per register tile.
 pub const BLOCKED_MIN: usize = 96;
@@ -604,10 +641,7 @@ impl DDLu {
                     &self.hi[k * self.ld..k * self.ld + self.n],
                     &self.lo[k * self.ld..k * self.ld + self.n],
                 );
-                let nz = |i: &usize| h[*i] != 0.0 || l[*i] != 0.0;
-                let a = (0..self.n).find(nz).unwrap_or(k);
-                let b = (0..self.n).rev().find(nz).map_or(k + 1, |i| i + 1);
-                (a, b)
+                column_range(h, l, k)
             })
             .collect()
     }
@@ -1262,4 +1296,37 @@ impl Kernel for Gram<'_> {
     fn run<S: Simd>(self) -> Self::Output {
         gram_on::<S>(self.n, self.ld, self.jh, self.jl, self.bh, self.bl)
     }
+}
+
+#[test]
+fn column_range_matches_scalar_scan() {
+    for n in 1..=33 {
+        let k = n / 2;
+        for r in 0..n {
+            for x in [0.0, -0.0, f64::from_bits(1), -1.0, f64::INFINITY, f64::NAN] {
+                let mut h = vec![-0.0; n];
+                let mut l = vec![0.0; n];
+                l[r] = x;
+                for i in 0..=n {
+                    if i < n {
+                        h[i] = 1.0;
+                    }
+                    let nz = |j: &usize| h[*j] != 0.0 || l[*j] != 0.0;
+                    let a = (0..n).find(nz).unwrap_or(k);
+                    let b = (0..n).rev().find(nz).map_or(k + 1, |j| j + 1);
+                    assert_eq!(column_range(&h, &l, k), (a, b));
+                    if i < n {
+                        h[i] = -0.0;
+                    }
+                }
+            }
+        }
+    }
+    // Dropping the low part must change the bounds.
+    let mut lo = [0.0; 17];
+    lo[0] = f64::from_bits(1);
+    assert_ne!(
+        column_range(&[0.0; 17], &lo, 8),
+        column_range(&[0.0; 17], &[0.0; 17], 8)
+    );
 }
