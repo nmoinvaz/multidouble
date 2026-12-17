@@ -1106,23 +1106,23 @@ pub(super) fn gram_on<S: Simd>(
             },
         )
     };
-    let cols: Vec<Vec<DD>> = (0..n)
-        .into_par_iter()
-        .map(|c| {
-            (0..=c)
-                .map(|r| dot(r, &jh[c * ld..c * ld + ld], &jl[c * ld..c * ld + ld]))
-                .collect()
-        })
-        .collect();
     let mut gh = vec![0.0; ld * n];
     let mut gl = vec![0.0; ld * n];
+    // Give each task one output column, then mirror its upper triangle after the tasks finish.
+    gh.par_chunks_mut(ld.max(1))
+        .zip(gl.par_chunks_mut(ld.max(1)))
+        .enumerate()
+        .for_each(|(c, (h, l))| {
+            for r in 0..=c {
+                let v = dot(r, &jh[c * ld..c * ld + ld], &jl[c * ld..c * ld + ld]);
+                h[r] = v.hi;
+                l[r] = v.lo;
+            }
+        });
     for c in 0..n {
-        for r in 0..=c {
-            let v = cols[c][r];
-            gh[c * ld + r] = v.hi;
-            gl[c * ld + r] = v.lo;
-            gh[r * ld + c] = v.hi;
-            gl[r * ld + c] = v.lo;
+        for r in 0..c {
+            gh[r * ld + c] = gh[c * ld + r];
+            gl[r * ld + c] = gl[c * ld + r];
         }
     }
     let mut bpad_h = vec![0.0; ld];
