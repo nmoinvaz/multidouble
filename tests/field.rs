@@ -1993,3 +1993,36 @@ fn lane_series_matches_field_products() {
         assert_eq!(lane_bits(&f), lane_bits(&x[k]));
     }
 }
+
+/// Compare every value and tangent with the whole-field recurrence, including an empty series.
+/// Dropping a nonzero coefficient must change the answer.
+#[test]
+fn horner_wide_f64_lanes() {
+    const WIDTH: usize = 10;
+    let mut rng = Rng(225);
+    let s: Vec<Fl<Fun<4>, WIDTH>> = (0..36)
+        .map(|_| {
+            Fl(std::array::from_fn(|_| {
+                let mut v = || V8::from_array(std::array::from_fn(|_| rng.sym()));
+                Fun {
+                    v: v(),
+                    d: std::array::from_fn(|_| v()),
+                }
+            }))
+        })
+        .collect();
+    let h = DD::new(0.7, 1e-18);
+    let bits = |f: Fl<Fun<4>, WIDTH>| {
+        f.0.into_iter()
+            .flat_map(|v| std::iter::once(v.v).chain(v.d))
+            .flat_map(|v| v.to_array().map(f64::to_bits))
+            .collect::<Vec<_>>()
+    };
+    for n in [0, 1, 35, 36] {
+        let want = s[..n].iter().rev().fold(Fl::zero(), |a, f| a.muls(h) + *f);
+        assert_eq!(bits(horner(&s[..n], h)), bits(want));
+        if n > 0 {
+            assert_ne!(bits(horner(&s[1..n], h)), bits(want));
+        }
+    }
+}
