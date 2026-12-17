@@ -766,6 +766,38 @@ fn bits_differ(a: &[f64], b: &[f64]) -> usize {
     a.iter().zip(b).filter(|(x, y)| x.to_bits() != y.to_bits()).count()
 }
 
+/// Scalar lane sums check both halves of the Gram matrix, including the last partial block.
+#[test]
+fn gram_matches_scalar_lanes() {
+    use crate::dd::DdAcc;
+
+    let n = 35;
+    let (ld, h, l) = mat(n, 341);
+    let at = |c: usize, i: usize| DD {
+        hi: h[c * ld + i],
+        lo: l[c * ld + i],
+    };
+    let (gh, mut gl, _) = gram(n, ld, &h, &l, &h[..n], &l[..n]);
+    let (mut wh, mut wl) = (vec![0.0; ld * n], vec![0.0; ld * n]);
+    for c in 0..n {
+        for r in 0..=c {
+            let mut lanes = [DdAcc::zero(); 8];
+            for i in 0..ld {
+                lanes[i % 8] = lanes[i % 8].add_prod(at(r, i), at(c, i));
+            }
+            let s = lanes.into_iter().fold(DD::ZERO, |s, lane| s + lane.finish());
+            for k in [c * ld + r, r * ld + c] {
+                wh[k] = s.hi;
+                wl[k] = s.lo;
+            }
+        }
+    }
+    assert_eq!(bits_differ(&gh, &wh) + bits_differ(&gl, &wl), 0);
+    // Drop a mirrored low part in the last block.
+    gl[(n - 2) * ld + n - 1] = 0.0;
+    assert_eq!(bits_differ(&gl, &wl), 1);
+}
+
 /// The factors, the solutions (dense and staircase, one and many right-hand sides) and the Gram matrix are bitwise
 /// the same on every backend this CPU runs.
 #[test]

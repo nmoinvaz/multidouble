@@ -3,7 +3,7 @@
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use multidouble::dd::DD;
-use multidouble::linalg::{ld_for, DDLu, ODLu, OdLuControl, QDLu};
+use multidouble::linalg::{gram, ld_for, DDLu, ODLu, OdLuControl, QDLu};
 use multidouble::od::OD;
 use multidouble::qd::QD;
 
@@ -24,6 +24,16 @@ fn matrix(n: usize) -> (usize, Vec<f64>, Vec<f64>) {
         }
     }
     (ld, hi, lo)
+}
+
+fn gram_dd(c: &mut Criterion) {
+    let mut group = c.benchmark_group("gram");
+    for n in [127, 255, 511, 1024] {
+        let (ld, hi, lo) = matrix(n);
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter(|| gram(n, ld, &hi, &lo, &hi[..n], &lo[..n]))
+        });
+    }
 }
 
 fn lu(c: &mut Criterion) {
@@ -110,5 +120,5 @@ fn lu_od(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, lu, lu_od);
+criterion_group!(benches, lu, lu_od, gram_dd);
 criterion_main!(benches);
