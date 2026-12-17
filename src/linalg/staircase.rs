@@ -435,24 +435,30 @@ impl StaircaseLu {
         simd::dispatch(StairSolve { lu: self, b })
     }
 
+    // Each pivot has one slot, including the extra parameter copies in the link rows.
+    fn work_len(&self) -> usize {
+        self.steps.iter().map(|st| st.np).sum()
+    }
+
     pub(super) fn solve_on<S: Simd>(&self, b: &mut [DD]) {
         S::vectorize(
             #[inline(always)]
             move || {
                 assert_eq!(b.len(), self.n);
                 let ns = self.steps.len();
-                let mut carry: Vec<DD> = Vec::new();
-                let mut ys: Vec<Vec<DD>> = Vec::with_capacity(ns);
+                let mut rows = Vec::with_capacity(self.work_len());
                 for (s, st) in self.steps.iter().enumerate() {
-                    let mut v = carry;
+                    // The previous step left its unpivoted rows at the end of the buffer.
+                    let start = rows.len() - st.nc;
                     if s + 1 < ns {
                         if s == 0 {
-                            v.extend(self.irows0.iter().map(|&i| b[i]));
+                            rows.extend(self.irows0.iter().map(|&i| b[i]));
                         } else {
-                            v.resize(v.len() + self.irows0.len(), DD::ZERO);
+                            rows.resize(rows.len() + self.irows0.len(), DD::ZERO);
                         }
-                        v.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
+                        rows.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
                     }
+                    let v = &mut rows[start..];
                     debug_assert_eq!(v.len(), st.nr);
                     for k in 0..st.np {
                         let p = st.perm[k];
@@ -460,7 +466,7 @@ impl StaircaseLu {
                             v.swap(k, p);
                         }
                     }
-                    let (mut vh, mut vl) = split(&v, st.ld);
+                    let (mut vh, mut vl) = split(v, st.ld);
                     for k in 0..st.np {
                         let nt = -DD { hi: vh[k], lo: vl[k] };
                         if nt.hi == 0.0 {
@@ -469,15 +475,15 @@ impl StaircaseLu {
                         let col = &st.l[k * st.ld..(k + 1) * st.ld];
                         axpy_rows::<S>(&mut vh, &mut vl, col, Self::l_lo(st, k), k + 1, st.nr, nt);
                     }
-                    join(&mut v, &vh, &vl);
-                    carry = v.split_off(st.np);
-                    ys.push(v);
+                    join(v, &vh, &vl);
                 }
-                let mut xr: Vec<DD> = Vec::new();
+                let mut end = rows.len();
                 for s in (0..ns).rev() {
                     let st = &self.steps[s];
-                    let mut y = std::mem::take(&mut ys[s]);
-                    let (mut yh, mut yl) = split(&y, st.ldu);
+                    end -= st.np;
+                    // The solved group on the right starts just past this group's pivots.
+                    let (y, xr) = rows[end..].split_at_mut(st.np);
+                    let (mut yh, mut yl) = split(y, st.ldu);
                     for j in (0..st.nrc).rev() {
                         let nt = -xr[j];
                         if nt.hi == 0.0 {
@@ -492,8 +498,8 @@ impl StaircaseLu {
                         let col = &st.l[k * st.ld..(k + 1) * st.ld];
                         axpy_rows::<S>(&mut yh, &mut yl, col, Self::l_lo(st, k), 0, k, -q);
                     }
-                    join(&mut y, &yh, &yl);
-                    // The forward pass consumed b. Write this group now and carry it to the next step.
+                    join(y, &yh, &yl);
+                    // The forward pass consumed b. Write this group now.
                     let g = &self.groups[s];
                     let o = g.len_for(self.iparams.len()) - g.zlen;
                     b[g.zoff..g.zoff + g.zlen].copy_from_slice(&y[o..o + g.zlen]);
@@ -502,7 +508,6 @@ impl StaircaseLu {
                             b[i] = y[j];
                         }
                     }
-                    xr = y;
                 }
             },
         )
@@ -514,21 +519,22 @@ impl StaircaseLu {
         assert!(!self.is_dd(), "solve_t: double-double factors are for `solve` only");
         let ns = self.steps.len();
         // U^T w = P^T-placed b, forward over the groups
-        let mut ws: Vec<Vec<DD>> = Vec::with_capacity(ns);
+        let mut rows = Vec::with_capacity(self.work_len());
         for (s, g) in self.groups.iter().enumerate() {
             let st = &self.steps[s];
-            let mut v: Vec<DD> = Vec::with_capacity(st.np);
+            let start = rows.len();
             if g.param {
-                v.extend(
+                rows.extend(
                     self.iparams
                         .iter()
                         .map(|&i| if s == self.gparam { b[i] } else { DD::ZERO }),
                 );
             }
-            v.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
+            rows.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
+            let (prev, v) = rows.split_at_mut(start);
             if s > 0 {
                 let sp = &self.steps[s - 1];
-                let wp = &ws[s - 1];
+                let wp = &prev[start - sp.np..];
                 for c in 0..st.np {
                     let mut acc = v[c];
                     let col = &sp.u12[c * sp.ldu..c * sp.ldu + sp.np];
@@ -546,16 +552,12 @@ impl StaircaseLu {
                 }
                 v[k] = acc / f64dd(Self::lu(st, k, k));
             }
-            ws.push(v);
         }
-        // L^T and P^T, backward over the steps; each step's leading entries are the adjoint of the rows it carried in
-        let mut adj: Vec<DD> = Vec::new();
-        // All inputs are in ws, and the row blocks and initial rows partition b.
+        // The next step leaves its carried rows just after this step's pivots.
         for s in (0..ns).rev() {
             let st = &self.steps[s];
-            let mut v = std::mem::take(&mut ws[s]);
-            v.extend_from_slice(&adj);
-            debug_assert_eq!(v.len(), st.nr);
+            let start = rows.len() - st.nr;
+            let v = &mut rows[start..];
             for k in (0..st.np).rev() {
                 let mut acc = v[k];
                 let col = &st.l[k * st.ld..k * st.ld + st.nr];
@@ -579,8 +581,7 @@ impl StaircaseLu {
                 let e = st.nc + self.irows0.len();
                 b[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
             }
-            v.truncate(st.nc);
-            adj = v;
+            rows.truncate(start + st.nc);
         }
     }
 
@@ -628,18 +629,20 @@ impl StaircaseLu {
                     hi: V8::splat(x),
                     lo: z,
                 };
-                let mut carry: Vec<DV<S>> = Vec::new();
-                let mut ys: Vec<Vec<DV<S>>> = Vec::with_capacity(ns);
+                let mut rows = Vec::with_capacity(self.work_len());
                 for (s, st) in self.steps.iter().enumerate() {
-                    let mut v = carry;
+                    // The previous step left its unpivoted rows at the end of the buffer.
+                    let start = rows.len() - st.nc;
                     if s + 1 < ns {
                         if s == 0 {
-                            v.extend(self.irows0.iter().map(|&i| b[i]));
+                            rows.extend(self.irows0.iter().map(|&i| b[i]));
                         } else {
-                            v.resize(v.len() + self.irows0.len(), DV::zero());
+                            rows.resize(rows.len() + self.irows0.len(), DV::zero());
                         }
-                        v.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
+                        rows.extend_from_slice(&b[st.roff..st.roff + st.rlen]);
                     }
+                    let v = &mut rows[start..];
+                    debug_assert_eq!(v.len(), st.nr);
                     for k in 0..st.np {
                         let p = st.perm[k];
                         if p != k {
@@ -657,13 +660,13 @@ impl StaircaseLu {
                             v[i] = sel_dv(m, axpy8(v[i], l8(col[i]), nt), v[i]);
                         }
                     }
-                    carry = v.split_off(st.np);
-                    ys.push(v);
                 }
-                let mut xr: Vec<DV<S>> = Vec::new();
+                let mut end = rows.len();
                 for s in (0..ns).rev() {
                     let st = &self.steps[s];
-                    let mut y = std::mem::take(&mut ys[s]);
+                    end -= st.np;
+                    // The solved group on the right starts just past this group's pivots.
+                    let (y, xr) = rows[end..].split_at_mut(st.np);
                     for j in (0..st.nrc).rev() {
                         let nt = -xr[j];
                         let m = nt.hi.eq(z).not();
@@ -683,7 +686,7 @@ impl StaircaseLu {
                             y[i] = axpy8(y[i], l8(col[i]), nt);
                         }
                     }
-                    // The forward pass consumed b. Write this group now and carry it to the next step.
+                    // The forward pass consumed b. Write this group now.
                     let g = &self.groups[s];
                     let o = g.len_for(self.iparams.len()) - g.zlen;
                     b[g.zoff..g.zoff + g.zlen].copy_from_slice(&y[o..o + g.zlen]);
@@ -692,7 +695,6 @@ impl StaircaseLu {
                             b[i] = y[j];
                         }
                     }
-                    xr = y;
                 }
             },
         )
@@ -709,21 +711,22 @@ impl StaircaseLu {
                     hi: V8::splat(x),
                     lo: z,
                 };
-                let mut ws: Vec<Vec<DV<S>>> = Vec::with_capacity(ns);
+                let mut rows = Vec::with_capacity(self.work_len());
                 for (s, g) in self.groups.iter().enumerate() {
                     let st = &self.steps[s];
-                    let mut v: Vec<DV<S>> = Vec::with_capacity(st.np);
+                    let start = rows.len();
                     if g.param {
-                        v.extend(
+                        rows.extend(
                             self.iparams
                                 .iter()
                                 .map(|&i| if s == self.gparam { b[i] } else { DV::zero() }),
                         );
                     }
-                    v.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
+                    rows.extend_from_slice(&b[g.zoff..g.zoff + g.zlen]);
+                    let (prev, v) = rows.split_at_mut(start);
                     if s > 0 {
                         let sp = &self.steps[s - 1];
-                        let nw = &ws[s - 1];
+                        let nw = &prev[start - sp.np..];
                         for c in 0..st.np {
                             let mut acc = v[c];
                             let col = &sp.u12[c * sp.ldu..c * sp.ldu + sp.np];
@@ -741,14 +744,12 @@ impl StaircaseLu {
                         }
                         v[k] = -(acc / l8(Self::lu(st, k, k)));
                     }
-                    ws.push(v);
                 }
-                let mut adj: Vec<DV<S>> = Vec::new();
-                // All inputs are in ws, and the row blocks and initial rows partition b.
+                // The next step leaves its carried rows just after this step's pivots.
                 for s in (0..ns).rev() {
                     let st = &self.steps[s];
-                    let mut v = std::mem::take(&mut ws[s]);
-                    v.extend_from_slice(&adj);
+                    let start = rows.len() - st.nr;
+                    let v = &mut rows[start..];
                     for k in (0..st.np).rev() {
                         let mut acc = -v[k];
                         let col = &st.l[k * st.ld..k * st.ld + st.nr];
@@ -772,8 +773,7 @@ impl StaircaseLu {
                         let e = st.nc + self.irows0.len();
                         b[st.roff..st.roff + st.rlen].copy_from_slice(&v[e..st.nr]);
                     }
-                    v.truncate(st.nc);
-                    adj = v;
+                    rows.truncate(start + st.nc);
                 }
             },
         )
