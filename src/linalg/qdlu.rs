@@ -272,6 +272,8 @@ impl QDLu {
                 assert!(ld.is_multiple_of(8) && ld >= n && c.iter().all(|p| p.len() >= ld * n));
                 let mut perm = vec![0usize; n];
                 let mut m: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0f64; ld]);
+                // the residues of L21, kept across the panels: every live block's data is written before it is read
+                let mut ar_buf: Vec<f64> = Vec::new();
                 let mut j0 = 0;
                 while j0 < n {
                     let jb = qnb.min(n - j0);
@@ -345,7 +347,10 @@ impl QDLu {
                     //    multiplier
                     let nrb = (n - je).div_ceil(8);
                     let kq = Qd::l_len(jb);
-                    let mut ar = vec![0.0f64; nrb * kq];
+                    if ar_buf.len() < nrb * kq {
+                        ar_buf.resize(nrb * kq, 0.0);
+                    }
+                    let ar = &mut ar_buf[..nrb * kq];
                     let mut live: Vec<usize> = Vec::with_capacity(nrb);
                     for rb in 0..nrb {
                         let i0 = je + 8 * rb;
@@ -367,7 +372,7 @@ impl QDLu {
                     let (l2, r2s) = c2.split_at_mut(je * ld);
                     let (l3, r3s) = c3.split_at_mut(je * ld);
                     let pan: [&[f64]; 4] = [&l0[j0 * ld..], &l1[j0 * ld..], &l2[j0 * ld..], &l3[j0 * ld..]];
-                    let (ar, live) = (&ar[..], &live[..]);
+                    let (ar, live) = (&*ar, &live[..]);
                     let drop = ctl == QdLuControl::DropModulus;
                     let task = |(((a0, a1), a2), a3): Cols4| {
                         S::vectorize(
