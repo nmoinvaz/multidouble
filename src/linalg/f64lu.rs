@@ -1,9 +1,31 @@
 //! The same blocked LU in plain f64, for the mixed-precision Newton step (an f64 Jacobian).
-use super::ddlu::{CW, NB, NC};
+use super::ddlu::{nonzero_rows, CW, NB, NC};
 use super::{fma_rows, pivot_search, rows_in, DDLu};
 use crate::simd::{self, Kernel, Simd};
 use crate::v8::V8;
 use rayon::prelude::*;
+
+/// the row interchanges of one panel on a column whose bits are zero outside the rows [e.0, e.1), except that rows e.1
+/// on hold one pattern where e.2: those that can change a bit, e grown to cover the rows they write
+#[inline(always)]
+fn swap_rows_f64(a: &mut [f64], e: &mut (usize, usize, bool), j0: usize, pv: &[usize]) {
+    for (c, &p) in pv.iter().enumerate() {
+        let k = j0 + c;
+        // k < p: a swap of two rows above the hull, or of two below it, changes nothing; with zero bits below
+        // the hull, neither row in it is enough
+        let inside = |r: usize| e.0 <= r && r < e.1;
+        let keep = if e.2 {
+            p < e.0 || k >= e.1
+        } else {
+            !inside(k) && !inside(p)
+        };
+        if p != k && !keep {
+            a.swap(k, p);
+            e.0 = e.0.min(k);
+            e.1 = e.1.max(p + 1);
+        }
+    }
+}
 
 /// `panel_getf2` in f64 (one array; multipliers by the pivot's reciprocal, as LAPACK's dgetf2).
 fn panel_getf2_f64<S: Simd>(
@@ -13,16 +35,22 @@ fn panel_getf2_f64<S: Simd>(
     jb: usize,
     pa: &mut [f64],
     perm: &mut [usize],
-) -> Result<(), String> {
+    end: usize,
+) -> Result<usize, String> {
     S::vectorize(
         #[inline(always)]
         move || {
+            // rows from end on are zero bits in every panel column: the search and updates stop there, and the
+            // scaling writes those rows' 0 x 1 / pivot without reading them, all of them from a pivot whose
+            // reciprocal is not finite on (the rows of the end returned)
+            let mut end = end;
             let mut m = vec![0.0f64; ld];
             let mut blocks: Vec<usize> = Vec::with_capacity(ld / 8);
             for c in 0..jb {
                 let k = j0 + c;
                 let ck = c * ld;
-                let (p, best) = pivot_search::<S>(&pa[ck..ck + ld], k, n);
+                let ne = n.min(end);
+                let (p, best) = pivot_search::<S>(&pa[ck..ck + ld], k, ne);
                 if best == 0.0 || !best.is_finite() {
                     return Err(format!("singular or non-finite pivot at column {k} ({best})"));
                 }
@@ -32,14 +60,28 @@ fn panel_getf2_f64<S: Simd>(
                         pa.swap(j * ld + k, j * ld + p);
                     }
                 }
-                let inv = V8::<S>::splat(1.0 / pa[ck + k]);
+                let r = 1.0 / pa[ck + k];
+                if !r.is_finite() {
+                    end = ld;
+                }
+                let ne = n.min(end);
+                let inv = V8::<S>::splat(r);
                 let mut i = 8 * ((k + 1) / 8);
-                while i < n {
+                while i < ne {
                     let x = V8::load(&pa[ck + i..ck + i + 8]);
                     rows_in::<S>(i, k + 1, n)
                         .sel(x.mul(inv), x)
                         .store(&mut pa[ck + i..ck + i + 8]);
                     i += 8;
+                }
+                let z = V8::<S>::zero().mul(inv);
+                if (0.0 * r).to_bits() != 0 {
+                    while i < n {
+                        rows_in::<S>(i, k + 1, n)
+                            .sel(z, V8::zero())
+                            .store(&mut pa[ck + i..ck + i + 8]);
+                        i += 8;
+                    }
                 }
                 if k + 1 == n || c + 1 == jb {
                     continue;
@@ -47,7 +89,7 @@ fn panel_getf2_f64<S: Simd>(
                 let r0 = 8 * ((k + 1) / 8);
                 blocks.clear();
                 let mut i = r0;
-                while i < ld {
+                while i < end {
                     let mut nz = false;
                     for r in i..i + 8 {
                         m[r] = if r > k && r < n { pa[ck + r] } else { 0.0 };
@@ -75,7 +117,7 @@ fn panel_getf2_f64<S: Simd>(
                     }
                 }
             }
-            Ok(())
+            Ok(end)
         },
     )
 }
@@ -187,6 +229,16 @@ impl DDLu {
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && a.len() >= ld * n);
                 let mut perm = vec![0usize; n];
+                // per column, the rows [top, bot) outside which its bits are zero, except that rows bot..n hold one
+                // pattern, a zero of either sign, where the flag is set (the scaling's 0 x 1 / pivot): kept as a hull
+                // through the interchanges and updates, which skip what cannot change a bit
+                let mut ext: Vec<(usize, usize, bool)> = (0..n)
+                    .map(|j| {
+                        let c = &a[j * ld..(j + 1) * ld];
+                        let (t, b) = nonzero_rows(c, c);
+                        (t, b, false)
+                    })
+                    .collect();
                 // the packed multipliers, kept across the panels: every block is written in full before it is read
                 let mut pk_buf: Vec<f64> = Vec::new();
                 let mut j0 = 0;
@@ -195,14 +247,18 @@ impl DDLu {
                     let je = j0 + jb;
                     let (left, rest) = a.split_at_mut(j0 * ld);
                     let (pan, right) = rest.split_at_mut(jb * ld);
-                    panel_getf2_f64::<S>(n, ld, j0, jb, pan, &mut perm)?;
+                    let pe = ext[j0..je]
+                        .iter()
+                        .fold(je.next_multiple_of(8), |m, e| m.max(e.1))
+                        .min(ld);
+                    let pe = panel_getf2_f64::<S>(n, ld, j0, jb, pan, &mut perm, pe)?;
+                    for (c, e) in ext[j0..je].iter_mut().enumerate() {
+                        let z = (0.0 * (1.0 / pan[c * ld + j0 + c])).to_bits() != 0;
+                        *e = (e.0.min(j0), e.1.max(pe), z && pe < n);
+                    }
                     let pv = &perm[j0..je];
-                    for ch in left.chunks_mut(ld) {
-                        for (c, &p) in pv.iter().enumerate() {
-                            if p != j0 + c {
-                                ch.swap(j0 + c, p);
-                            }
-                        }
+                    for (ch, e) in left.chunks_mut(ld).zip(&mut ext[..j0]) {
+                        swap_rows_f64(ch, e, j0, pv);
                     }
                     if je == n {
                         break;
@@ -214,7 +270,7 @@ impl DDLu {
                             tri[c * jb + i - j0] = pan[c * ld + i];
                         }
                     }
-                    let nrb = (ld - je) / 8;
+                    let nrb = pe.saturating_sub(je).div_ceil(8);
                     if pk_buf.len() < nrb * jb * 8 {
                         pk_buf.resize(nrb * jb * 8, 0.0);
                     }
@@ -234,8 +290,15 @@ impl DDLu {
                             rows.push((je + rb * 8, rb * jb * 8));
                         }
                     }
-                    let ncols = n - je;
-                    let task = |ch: &mut [f64]| {
+                    // the rows the updates may write
+                    let live = rows.first().map_or((ld, 0), |f| (f.0, rows[rows.len() - 1].0 + 8));
+                    // the trailing columns up to the last one with bits on the panel's rows or its interchanges
+                    let rmax = pv.iter().fold(je, |m, &p| m.max(p + 1));
+                    let ncols = ext[je..n]
+                        .iter()
+                        .rposition(|e| e.0 < rmax && j0 < e.1)
+                        .map_or(0, |j| j + 1);
+                    let task = |(ch, ex): (&mut [f64], &mut [(usize, usize, bool)])| {
                         S::vectorize(
                             #[inline(always)]
                             || {
@@ -245,14 +308,12 @@ impl DDLu {
                                 let mut nto: Vec<usize> = Vec::with_capacity(w);
                                 for j in 0..w {
                                     let h = &mut ch[j * ld..(j + 1) * ld];
-                                    for (c, &p) in pv.iter().enumerate() {
-                                        if p != j0 + c {
-                                            h.swap(j0 + c, p);
-                                        }
-                                    }
-                                    if h[j0..je].iter().all(|&x| x == 0.0) {
+                                    let e = &mut ex[j];
+                                    swap_rows_f64(h, e, j0, pv);
+                                    if !(e.0 < je && j0 < e.1) || h[j0..je].iter().all(|&x| x == 0.0) {
                                         continue;
                                     }
+                                    (e.0, e.1) = (e.0.min(j0), e.1.max(je));
                                     for c in 0..jb {
                                         let k = j0 + c;
                                         let t = -h[k];
@@ -271,6 +332,7 @@ impl DDLu {
                                     if nt[j * jb..(j + 1) * jb].iter().any(|&x| x != 0.0) {
                                         cols.push(j * ld);
                                         nto.push(j * jb);
+                                        (e.0, e.1) = (e.0.min(live.0), e.1.max(live.1));
                                     }
                                 }
                                 if !rows.is_empty() {
@@ -280,10 +342,11 @@ impl DDLu {
                         )
                     };
                     let r = &mut right[..ncols * ld];
-                    if par && ncols * (ld - j0) > 16384 {
-                        r.par_chunks_mut(CW * ld).for_each(task);
+                    let ex = &mut ext[je..je + ncols];
+                    if par && ncols * (pe - j0) > 16384 {
+                        r.par_chunks_mut(CW * ld).zip(ex.par_chunks_mut(CW)).for_each(task);
                     } else {
-                        r.chunks_mut(CW * ld).for_each(task);
+                        r.chunks_mut(CW * ld).zip(ex.chunks_mut(CW)).for_each(task);
                     }
                     j0 = je;
                 }
@@ -348,7 +411,7 @@ pub(super) fn lu_rect_f64_on<S: Simd>(
                 let je = j0 + jb;
                 let (left, rest) = a.split_at_mut(j0 * ld);
                 let (pan, right) = rest.split_at_mut(jb * ld);
-                panel_getf2_f64::<S>(nr, ld, j0, jb, pan, perm)?;
+                panel_getf2_f64::<S>(nr, ld, j0, jb, pan, perm, ld)?;
                 let pv = &perm[j0..je];
                 for ch in left.chunks_mut(ld) {
                     for (c, &p) in pv.iter().enumerate() {

@@ -68,7 +68,7 @@ type DdCols<'a> = ((&'a mut [f64], &'a mut [f64]), &'a mut [(usize, usize)]);
 
 /// The rows [top, bot) of a column (hi / lo, a multiple of 8 long) outside which both parts' bits are zero, in 8-row
 /// blocks; (len, 0) when every bit is zero.
-fn nonzero_rows(h: &[f64], l: &[f64]) -> (usize, usize) {
+pub(super) fn nonzero_rows(h: &[f64], l: &[f64]) -> (usize, usize) {
     let nz = |b: usize| {
         h[8 * b..8 * b + 8]
             .iter()
