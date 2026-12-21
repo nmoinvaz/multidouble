@@ -31,7 +31,7 @@ mod staircase;
 mod tests;
 
 pub use clu::{clu_logdet, clu_logdet_control, clu_pivots, clu_pivots_control, CluControl, CluPivots};
-pub use ddlu::{gram, lu_rect_dd, DDLu, DdLuControl, BLOCKED_MIN};
+pub use ddlu::{gram, hull_control, lu_rect_dd, DDLu, DdLuControl, BLOCKED_MIN};
 pub use f64lu::lu_rect_f64;
 pub use odlu::{ODLu, ODMixedLu, OdLuControl, OdMixed, OdMixedControl, OD_BLOCKED_MIN, OD_REFINE_STEPS};
 pub(crate) use qdlu::SME_MIN_N;

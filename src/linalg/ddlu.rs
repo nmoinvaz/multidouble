@@ -66,6 +66,34 @@ pub(super) const TR: usize = 2;
 /// a chunk of trailing columns (hi, lo) and their row hulls
 type DdCols<'a> = ((&'a mut [f64], &'a mut [f64]), &'a mut [(usize, usize)]);
 
+/// Deliberate breakage of the row hulls of the blocked LUs (`DDLu::factor`, `DDLu::factor_f64`), for the controls of
+/// their tests: the trailing updates leave the hulls as they were, so that later interchanges and updates of the rows
+/// they wrote are skipped. Selected for the current thread, which runs the whole factorization only when par is false.
+pub mod hull_control {
+    #[cfg(feature = "mutate")]
+    thread_local!(static ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+    /// break the hulls in the current thread (or mend them)
+    #[cfg(feature = "mutate")]
+    pub fn set(on: bool) {
+        ON.with(|m| m.set(on));
+    }
+
+    /// whether the hulls are broken in the current thread
+    #[cfg(feature = "mutate")]
+    #[inline]
+    pub(crate) fn on() -> bool {
+        ON.with(|m| m.get())
+    }
+
+    /// whether the hulls are broken: never, without the feature `mutate`
+    #[cfg(not(feature = "mutate"))]
+    #[inline(always)]
+    pub(crate) fn on() -> bool {
+        false
+    }
+}
+
 /// The rows [top, bot) of a column (hi / lo, a multiple of 8 long) outside which both parts' bits are zero, in 8-row
 /// blocks; (len, 0) when every bit is zero.
 pub(super) fn nonzero_rows(h: &[f64], l: &[f64]) -> (usize, usize) {
@@ -636,7 +664,9 @@ impl DDLu {
                                     {
                                         cols.push(j * ld);
                                         nto.push(j * jb);
-                                        *e = (e.0.min(live.0), e.1.max(live.1));
+                                        if !hull_control::on() {
+                                            *e = (e.0.min(live.0), e.1.max(live.1));
+                                        }
                                     }
                                 }
                                 if !rows.is_empty() {
