@@ -188,6 +188,27 @@ macro_rules! dd_param {
 }
 pub(crate) use dd_param;
 
+/// `d.map(f)` over a lane's tangents as a loop: the same operations, without `array::map`, which the compiler leaves
+/// out of line for arrays of several vectors and copies through memory
+#[inline(always)]
+pub(crate) fn map_t<T: Copy, const N: usize>(d: &[T; N], f: impl Fn(T) -> T) -> [T; N] {
+    let mut o = *d;
+    for (oi, &di) in o.iter_mut().zip(d) {
+        *oi = f(di);
+    }
+    o
+}
+
+/// `a.map(f)` from accumulators to values as a loop, as `map_t`
+#[inline(always)]
+pub(crate) fn map_fin<A: Copy, T: Copy, const N: usize>(a: &[A; N], zero: T, f: impl Fn(A) -> T) -> [T; N] {
+    let mut o = [zero; N];
+    for (oi, &ai) in o.iter_mut().zip(a) {
+        *oi = f(ai);
+    }
+    o
+}
+
 pub trait Lane:
     Copy
     + Send
