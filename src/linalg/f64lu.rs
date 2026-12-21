@@ -332,7 +332,9 @@ impl DDLu {
                                     if nt[j * jb..(j + 1) * jb].iter().any(|&x| x != 0.0) {
                                         cols.push(j * ld);
                                         nto.push(j * jb);
-                                        (e.0, e.1) = (e.0.min(live.0), e.1.max(live.1));
+                                        if !super::ddlu::hull_control::on() {
+                                            (e.0, e.1) = (e.0.min(live.0), e.1.max(live.1));
+                                        }
                                     }
                                 }
                                 if !rows.is_empty() {
