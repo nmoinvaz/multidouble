@@ -853,13 +853,7 @@ impl DDLu {
     /// Solve A^T y = b in place. With P A = L U (P the recorded row swaps): U^T w = b, L^T v = w, y = P^T v.
     pub fn solve_t(&self, b: &mut [DD]) {
         let n = self.n;
-        for k in 0..n {
-            let mut acc = b[k];
-            for i in 0..k {
-                acc = dd_axpy(acc, self.at(i, k), -b[i]);
-            }
-            b[k] = acc / self.at(k, k);
-        }
+        super::solve_upper_t(&mut b[..n], |i, j| self.at(i, j));
         for k in (0..n).rev() {
             let mut acc = b[k];
             for i in k + 1..n {

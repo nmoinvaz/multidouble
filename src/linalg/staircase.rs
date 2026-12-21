@@ -22,7 +22,9 @@
 //! the parameter into every p_s and S the selection of the non-link rows, J = S J_aug E, so J^-1 = P J_aug^-1 S^T and
 //! J^-T = S J_aug^-T P^T for any P with P E = I; P reads the parameter from its first copy.
 
-use super::{axpy8, axpy_rows, dd_axpy, ld_for, lu_rect_dd, lu_rect_f64, sel_dv};
+use super::{
+    axpy8, axpy_rows, dd_axpy, ld_for, lu_rect_dd, lu_rect_f64, sel_dv, solve_upper_t, subtract_cols, TRANSPOSE_COLS,
+};
 use crate::dd::DD;
 use crate::dv::DV;
 use crate::simd::{self, Kernel, Simd};
@@ -539,23 +541,16 @@ impl StaircaseLu {
             if s > 0 {
                 let sp = &self.steps[s - 1];
                 let wp = &prev[start - sp.np..];
-                for c in 0..st.np {
-                    let mut acc = v[c];
-                    let col = &sp.u12[c * sp.ldu..c * sp.ldu + sp.np];
-                    for i in 0..sp.np {
-                        acc = dd_axpy(acc, f64dd(col[i]), -wp[i]);
-                    }
-                    v[c] = acc;
+                let (blocks, tail) = v.as_chunks_mut::<TRANSPOSE_COLS>();
+                for (k, out) in blocks.iter_mut().enumerate() {
+                    subtract_cols(out, wp, |i, j| f64dd(sp.u12[(k * TRANSPOSE_COLS + j) * sp.ldu + i]));
+                }
+                for (j, out) in tail.iter_mut().enumerate() {
+                    let c = blocks.len() * TRANSPOSE_COLS + j;
+                    subtract_cols(std::array::from_mut(out), wp, |i, _| f64dd(sp.u12[c * sp.ldu + i]));
                 }
             }
-            for k in 0..st.np {
-                let mut acc = v[k];
-                let col = &st.l[k * st.ld..k * st.ld + k];
-                for i in 0..k {
-                    acc = dd_axpy(acc, f64dd(col[i]), -v[i]);
-                }
-                v[k] = acc / f64dd(Self::lu(st, k, k));
-            }
+            solve_upper_t(v, |i, j| f64dd(Self::lu(st, i, j)));
         }
         // The next step leaves its carried rows just after this step's pivots.
         for s in (0..ns).rev() {
