@@ -650,44 +650,27 @@ pub fn cs_w_lane_at<T: Lane, const B: usize>(
     T::fin_at(&a, k, out);
 }
 
-/// Cauchy product coefficient `sum_{j=0..k} x[j] y[k-j]`
+/// Cauchy product coefficient `sum_{j=0..k} x[j] y[k-j]`, formed in place (`cs_into`): the accumulator and the
+/// terms borrowed, so that a lane whose accumulation step runs out of line copies nothing per term
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize) -> Fl<T, B> {
-    if T::VAL_F64 || T::TAN_F64 {
-        return cs_il(x, y, k, 0, k, |_| 1.0, false);
-    }
-    let mut out = [T::zero(); B];
-    for b in 0..B {
-        let mut a = T::acc0();
-        for j in 0..=k {
-            a = T::acc(a, x[j].0[b], y[k - j].0[b]);
-        }
-        out[b] = T::fin(a);
-    }
-    Fl(out)
+    let mut out = Fl::zero();
+    cs_range_into(&mut out, x, y, k, 0, k);
+    out
 }
 
-/// `sum_{j=lo..=hi} x[j] y[k-j]`
+/// `sum_{j=lo..=hi} x[j] y[k-j]`, in place as `cs`
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_range<T: Lane, const B: usize>(x: &[Fl<T, B>], y: &[Fl<T, B>], k: usize, lo: usize, hi: usize) -> Fl<T, B> {
-    if T::VAL_F64 || T::TAN_F64 {
-        return cs_il(x, y, k, lo, hi, |_| 1.0, false);
-    }
-    let mut out = [T::zero(); B];
-    for b in 0..B {
-        let mut a = T::acc0();
-        for j in lo..=hi {
-            a = T::acc(a, x[j].0[b], y[k - j].0[b]);
-        }
-        out[b] = T::fin(a);
-    }
-    Fl(out)
+    let mut out = Fl::zero();
+    cs_range_into(&mut out, x, y, k, lo, hi);
+    out
 }
 
 /// `sum_{j=lo..=hi} (w(j) x[j]) y[k-j]` with exact f64 weights w(j) (small integers, as in the coefficients of a
-/// derivative)
+/// derivative), in place as `cs`
 #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
 #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
 pub fn cs_w<T: Lane, const B: usize>(
@@ -698,18 +681,9 @@ pub fn cs_w<T: Lane, const B: usize>(
     hi: usize,
     w: impl Fn(usize) -> f64,
 ) -> Fl<T, B> {
-    if T::VAL_F64 || T::TAN_F64 {
-        return cs_il(x, y, k, lo, hi, w, true);
-    }
-    let mut out = [T::zero(); B];
-    for b in 0..B {
-        let mut a = T::acc0();
-        for j in lo..=hi {
-            a = T::acc(a, x[j].0[b].mulf(w(j)), y[k - j].0[b]);
-        }
-        out[b] = T::fin(a);
-    }
-    Fl(out)
+    let mut out = Fl::zero();
+    cs_w_into(&mut out, x, y, k, lo, hi, w);
+    out
 }
 
 /// Coefficient k of the series g = f^(p/q), q >= 1, from g's coefficients 0..k - 1: `f[0].powr(p, q)` at k = 0, and
@@ -828,37 +802,6 @@ pub fn cs_sq_par<T: Lane, const B: usize>(x: &[Fl<T, B>], k: usize) -> Fl<T, B> 
         return cs_w_par(x, x, k, 0, k / 2, sq_w(k));
     }
     cs_sq(x, k)
-}
-
-/// sum_{j=lo..=hi} (w(j) x[j]) y[k-j] (weights only if weighted) with the B lane vectors' accumulations interleaved,
-/// for the f64 lanes, whose single accumulation chains are latency-bound; each lane vector still sums its terms in the
-/// order j = lo..=hi.
-#[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-#[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
-fn cs_il<T: Lane, const B: usize>(
-    x: &[Fl<T, B>],
-    y: &[Fl<T, B>],
-    k: usize,
-    lo: usize,
-    hi: usize,
-    w: impl Fn(usize) -> f64,
-    weighted: bool,
-) -> Fl<T, B> {
-    let mut a = [T::acc0(); B];
-    for j in lo..=hi {
-        let (xj, yj) = (&x[j].0, &y[k - j].0);
-        if weighted {
-            let wj = w(j);
-            for b in 0..B {
-                a[b] = T::acc(a[b], xj[b].mulf(wj), yj[b]);
-            }
-        } else {
-            for b in 0..B {
-                a[b] = T::acc(a[b], xj[b], yj[b]);
-            }
-        }
-    }
-    Fl(a.map(T::fin))
 }
 
 /// `cs` into out: bitwise `cs(x, y, k)`, with the accumulator and the terms borrowed (`Lane::acc_mut`) and the sum
