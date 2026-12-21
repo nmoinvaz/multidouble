@@ -52,8 +52,13 @@ impl<S: Simd> Mul for Qu<S> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Qu<S>) -> Qu<S> {
-        let d = QDotAcc::zero().add_prod(self.v, o.d).add_prod(self.d, o.v).finish();
-        Qu { v: self.v * o.v, d }
+        let mut a = QDotAcc::zero();
+        a.add_prod_mut(&self.v, &o.d);
+        a.add_prod_mut(&self.d, &o.v);
+        Qu {
+            v: self.v * o.v,
+            d: a.finish(),
+        }
     }
 }
 impl<S: Simd> Div for Qu<S> {
@@ -302,7 +307,7 @@ impl<S: Simd, const N: usize> Neg for Qun<S, N> {
     fn neg(self) -> Self {
         Qun {
             v: -self.v,
-            d: self.d.map(|x| -x),
+            d: crate::dual::map_t(&self.d, |x| -x),
         }
     }
 }
@@ -312,12 +317,13 @@ impl<S: Simd, const N: usize> Mul for Qun<S, N> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn mul(self, o: Self) -> Self {
-        let d = std::array::from_fn(|k| {
-            QDotAcc::zero()
-                .add_prod(self.v, o.d[k])
-                .add_prod(self.d[k], o.v)
-                .finish()
-        });
+        let mut d = [QV::zero(); N];
+        for (dk, (sk, ok)) in d.iter_mut().zip(self.d.iter().zip(&o.d)) {
+            let mut a = QDotAcc::zero();
+            a.add_prod_mut(&self.v, ok);
+            a.add_prod_mut(sk, &o.v);
+            *dk = a.finish();
+        }
         Qun { v: self.v * o.v, d }
     }
 }
@@ -345,7 +351,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         let s2 = s.mul_pwr2(2.0);
         Qun {
             v: s,
-            d: self.d.map(|d| d / s2),
+            d: crate::dual::map_t(&self.d, |d| d / s2),
         }
     }
     /// the exponential y of the value, each tangent d y, as `Qu`'s
@@ -355,7 +361,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         let y = self.v.exp();
         Qun {
             v: y,
-            d: self.d.map(|d| d * y),
+            d: crate::dual::map_t(&self.d, |d| d * y),
         }
     }
     /// the logarithm of the value, each tangent d / v, as `Qu`'s
@@ -364,7 +370,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     fn ln(self) -> Self {
         Qun {
             v: self.v.ln(),
-            d: self.d.map(|d| d / self.v),
+            d: crate::dual::map_t(&self.d, |d| d / self.v),
         }
     }
     /// the power y of the value, each tangent d p y / (q v), as `Qu`'s
@@ -376,7 +382,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         let c = (y / self.v) * QV::splat(crate::qd::QD::from_ratio(p as i64, q as u64));
         Qun {
             v: y,
-            d: self.d.map(|d| d * c),
+            d: crate::dual::map_t(&self.d, |d| d * c),
         }
     }
     const BLOCK_MIN: usize = 64;
@@ -424,7 +430,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
         let c = QV::from_dv(c);
         Qun {
             v: self.v * c,
-            d: self.d.map(|x| x * c),
+            d: crate::dual::map_t(&self.d, |x| x * c),
         }
     }
     /// value and tangents times an exact f64
@@ -433,7 +439,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     fn mulf(self, s: f64) -> Self {
         Qun {
             v: self.v.mul_f(s),
-            d: self.d.map(|x| x.mul_f(s)),
+            d: crate::dual::map_t(&self.d, |x| x.mul_f(s)),
         }
     }
     /// value and tangents times a power of two, exactly
@@ -442,7 +448,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     fn mul_pwr2(self, s: f64) -> Self {
         Qun {
             v: self.v.mul_pwr2(s),
-            d: self.d.map(|x| x.mul_pwr2(s)),
+            d: crate::dual::map_t(&self.d, |x| x.mul_pwr2(s)),
         }
     }
     /// the value plus the constant c
@@ -460,7 +466,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     fn bcast(self, j: usize) -> Self {
         Qun {
             v: self.v.bcast(j),
-            d: self.d.map(|x| x.bcast(j)),
+            d: crate::dual::map_t(&self.d, |x| x.bcast(j)),
         }
     }
     /// the value rounded to double-double
@@ -561,7 +567,7 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
     fn fin(a: Self::Acc) -> Self {
         Qun {
             v: a.0.finish(),
-            d: a.1.map(|x| x.finish()),
+            d: crate::dual::map_fin(&a.1, QV::zero(), |x| x.finish()),
         }
     }
     /// the value (k = 0) and tangent k - 1 (k = 1..=N) rounded to double-double, zero past them

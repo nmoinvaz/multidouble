@@ -371,7 +371,7 @@ impl<S: Simd, const N: usize> Neg for Dun<S, N> {
     fn neg(self) -> Self {
         Dun {
             v: -self.v,
-            d: self.d.map(|x| -x),
+            d: crate::dual::map_t(&self.d, |x| -x),
         }
     }
 }
@@ -414,7 +414,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         let s2 = s.mul_pwr2(2.0);
         Dun {
             v: s,
-            d: self.d.map(|d| d / s2),
+            d: crate::dual::map_t(&self.d, |d| d / s2),
         }
     }
     /// the exponential y of the value, each tangent d y, as `Du`'s
@@ -424,7 +424,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         let y = self.v.exp();
         Dun {
             v: y,
-            d: self.d.map(|d| d * y),
+            d: crate::dual::map_t(&self.d, |d| d * y),
         }
     }
     /// the logarithm of the value, each tangent d / v, as `Du`'s
@@ -433,7 +433,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     fn ln(self) -> Self {
         Dun {
             v: self.v.ln(),
-            d: self.d.map(|d| d / self.v),
+            d: crate::dual::map_t(&self.d, |d| d / self.v),
         }
     }
     /// the power y of the value, each tangent d p y / (q v), as `Du`'s
@@ -445,7 +445,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
         let c = (y / self.v) * DV::splat(DD::from_ratio(p as i64, q as u64));
         Dun {
             v: y,
-            d: self.d.map(|d| d * c),
+            d: crate::dual::map_t(&self.d, |d| d * c),
         }
     }
     const BLOCK_MIN: usize = 512;
@@ -491,7 +491,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     fn mulc(self, c: DV<S>) -> Self {
         Dun {
             v: self.v * c,
-            d: self.d.map(|x| x * c),
+            d: crate::dual::map_t(&self.d, |x| x * c),
         }
     }
     /// value and tangents times an exact f64
@@ -500,7 +500,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     fn mulf(self, s: f64) -> Self {
         Dun {
             v: self.v.mul_f(s),
-            d: self.d.map(|x| x.mul_f(s)),
+            d: crate::dual::map_t(&self.d, |x| x.mul_f(s)),
         }
     }
     /// value and tangents times a power of two, exactly
@@ -509,7 +509,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     fn mul_pwr2(self, s: f64) -> Self {
         Dun {
             v: self.v.mul_pwr2(s),
-            d: self.d.map(|x| x.mul_pwr2(s)),
+            d: crate::dual::map_t(&self.d, |x| x.mul_pwr2(s)),
         }
     }
     /// the value plus the constant c
@@ -527,7 +527,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     fn bcast(self, j: usize) -> Self {
         Dun {
             v: self.v.bcast(j),
-            d: self.d.map(|x| x.bcast(j)),
+            d: crate::dual::map_t(&self.d, |x| x.bcast(j)),
         }
     }
     /// the value rounded to double-double
@@ -607,7 +607,7 @@ impl<S: Simd, const N: usize> Lane for Dun<S, N> {
     fn fin(a: Self::Acc) -> Self {
         Dun {
             v: a.0.finish(),
-            d: a.1.map(|x| x.finish()),
+            d: crate::dual::map_fin(&a.1, DV::zero(), |x| x.finish()),
         }
     }
     /// the value (k = 0) and tangent k - 1 (k = 1..=N), zero past them
