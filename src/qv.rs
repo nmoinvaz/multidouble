@@ -1174,6 +1174,11 @@ impl<S: Simd> crate::dual::Lane for QV<S> {
     fn accc(a: QDotAcc<S>, x: Self, c: DV<S>) -> QDotAcc<S> {
         a.add_prod(x, QV::from_dv(c))
     }
+    /// `accc` in place (`QDotAcc::add_prod_mut`)
+    #[inline(always)]
+    fn accc_mut(a: &mut QDotAcc<S>, x: &Self, c: &DV<S>) {
+        a.add_prod_mut(x, &QV::from_dv(*c));
+    }
     #[inline(always)]
     fn acc1(a: QDotAcc<S>, x: Self) -> QDotAcc<S> {
         a.add(x)

@@ -338,6 +338,14 @@ pub trait Lane:
     }
     /// a + x c, c constant
     fn accc(a: Self::Acc, x: Self, c: DV<Self::S>) -> Self::Acc;
+    /// a + x c into a, with the accumulator, x and c borrowed: bitwise `accc`, without the copies of the accumulator
+    /// and x around an accumulation step that runs out of line (`QV`, `Qu` and `Qun` through
+    /// `QDotAcc::add_prod_mut`). The default is `accc`.
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn accc_mut(a: &mut Self::Acc, x: &Self, c: &DV<Self::S>) {
+        *a = Self::accc(*a, *x, *c);
+    }
     /// a + x
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc;
     fn fin(a: Self::Acc) -> Self;

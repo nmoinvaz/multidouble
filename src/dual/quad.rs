@@ -222,6 +222,14 @@ impl<S: Simd> Lane for Qu<S> {
         let c = QV::from_dv(c);
         (a.0.add_prod(x.v, c), a.1.add_prod(x.d, c))
     }
+    /// `accc` in place (`QDotAcc::add_prod_mut`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn accc_mut(a: &mut Self::Acc, x: &Self, c: &DV<S>) {
+        let c = QV::from_dv(*c);
+        a.0.add_prod_mut(&x.v, &c);
+        a.1.add_prod_mut(&x.d, &c);
+    }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {
@@ -530,6 +538,16 @@ impl<S: Simd, const N: usize> Lane for Qun<S, N> {
             a.0.add_prod(x.v, c),
             std::array::from_fn(|k| a.1[k].add_prod(x.d[k], c)),
         )
+    }
+    /// `accc` in place (`QDotAcc::add_prod_mut`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn accc_mut(a: &mut Self::Acc, x: &Self, c: &DV<S>) {
+        let c = QV::from_dv(*c);
+        a.0.add_prod_mut(&x.v, &c);
+        for k in 0..N {
+            a.1[k].add_prod_mut(&x.d[k], &c);
+        }
     }
     /// a + x
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
