@@ -130,6 +130,41 @@ pub fn dd_axpy(a: DD, l: DD, nt: DD) -> DD {
     DD { hi: h, lo }
 }
 
+// Share each solved value across independent columns without changing the row order of any sum.
+const TRANSPOSE_COLS: usize = 8;
+
+#[inline(always)]
+fn subtract_cols<const W: usize>(out: &mut [DD; W], x: &[DD], at: impl Fn(usize, usize) -> DD) {
+    let mut acc = *out;
+    for (i, &xi) in x.iter().enumerate() {
+        let nt = -xi;
+        for (j, a) in acc.iter_mut().enumerate() {
+            *a = dd_axpy(*a, at(i, j), nt);
+        }
+    }
+    *out = acc;
+}
+
+// Solve U^T x = b. Only the terms inside each diagonal block need the new values from that block.
+fn solve_upper_t(b: &mut [DD], at: impl Fn(usize, usize) -> DD) {
+    for k in (0..b.len()).step_by(TRANSPOSE_COLS) {
+        let (prefix, block) = b.split_at_mut(k);
+        let start = if let Some(out) = block.first_chunk_mut::<TRANSPOSE_COLS>() {
+            subtract_cols(out, prefix, |i, j| at(i, k + j));
+            k
+        } else {
+            0
+        };
+        for j in k..(k + TRANSPOSE_COLS).min(b.len()) {
+            let mut acc = b[j];
+            for i in start..j {
+                acc = dd_axpy(acc, at(i, j), -b[i]);
+            }
+            b[j] = acc / at(j, j);
+        }
+    }
+}
+
 /// the lanes of rows i0..i0 + 8 that lie in lo..hi
 #[inline(always)]
 fn rows_in<S: Simd>(i0: usize, lo: usize, hi: usize) -> M8<S> {
