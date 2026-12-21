@@ -10,6 +10,17 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 #[derive(Clone, Copy, Debug)]
 pub struct F8<S: Simd>(pub V8<S>);
 
+/// `d.map(f)` as a loop over the tangents: the same operations, without `array::map`, which the compiler leaves out
+/// of line for arrays of several vectors and copies through memory
+#[inline(always)]
+fn map_d<S: Simd, const N: usize>(d: &[V8<S>; N], f: impl Fn(V8<S>) -> V8<S>) -> [V8<S>; N] {
+    let mut o = *d;
+    for (oi, &di) in o.iter_mut().zip(d) {
+        *oi = f(di);
+    }
+    o
+}
+
 impl<S: Simd> Add for F8<S> {
     type Output = Self;
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -486,7 +497,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let r = s.hi.add(s.hi).divisor();
         Dtn {
             v: s,
-            d: self.d.map(|d| d.div_by(r)),
+            d: map_d(&self.d, |d| d.div_by(r)),
         }
     }
     /// the exponential y of the value, each f64 tangent d_i y.hi, as `Dtn`'s product forms its tangents
@@ -496,7 +507,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let y = self.v.exp();
         Dtn {
             v: y,
-            d: self.d.map(|d| d.mul(y.hi)),
+            d: map_d(&self.d, |d| d.mul(y.hi)),
         }
     }
     /// the logarithm of the value, each f64 tangent d_i / v.hi, as `Dtn`'s quotient forms its tangents
@@ -506,7 +517,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let r = self.v.hi.divisor();
         Dtn {
             v: self.v.ln(),
-            d: self.d.map(|d| d.div_by(r)),
+            d: map_d(&self.d, |d| d.div_by(r)),
         }
     }
     /// the power y of the value, each f64 tangent d_i times the f64 factor p y / (q v)
@@ -517,7 +528,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let c = ((y / self.v) * DV::splat(DD::from_ratio(p as i64, q as u64))).hi;
         Dtn {
             v: y,
-            d: self.d.map(|d| d.mul(c)),
+            d: map_d(&self.d, |d| d.mul(c)),
         }
     }
     type S = S;
@@ -547,7 +558,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
     fn mulc(self, c: DV<S>) -> Self {
         Dtn {
             v: self.v * c,
-            d: self.d.map(|x| x.mul(c.hi)),
+            d: map_d(&self.d, |x| x.mul(c.hi)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -556,7 +567,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let c = V8::splat(s);
         Dtn {
             v: self.v.mul_f(s),
-            d: self.d.map(|x| x.mul(c)),
+            d: map_d(&self.d, |x| x.mul(c)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -565,7 +576,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
         let c = V8::splat(s);
         Dtn {
             v: self.v.mul_pwr2(s),
-            d: self.d.map(|x| x.mul(c)),
+            d: map_d(&self.d, |x| x.mul(c)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -581,7 +592,7 @@ impl<S: Simd, const N: usize> Lane for Dtn<S, N> {
     fn bcast(self, j: usize) -> Self {
         Dtn {
             v: self.v.bcast(j),
-            d: self.d.map(|x| x.bcast(j)),
+            d: map_d(&self.d, |x| x.bcast(j)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -705,7 +716,7 @@ impl<S: Simd, const N: usize> Neg for Fun<S, N> {
     fn neg(self) -> Self {
         Fun {
             v: self.v.neg(),
-            d: self.d.map(|x| x.neg()),
+            d: map_d(&self.d, |x| x.neg()),
         }
     }
 }
@@ -746,7 +757,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let r = s.add(s).divisor();
         Fun {
             v: s,
-            d: self.d.map(|d| d.div_by(r)),
+            d: map_d(&self.d, |d| d.div_by(r)),
         }
     }
     /// the exponential y of the value, each tangent d_i y, in f64
@@ -756,7 +767,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let y = self.v.exp();
         Fun {
             v: y,
-            d: self.d.map(|d| d.mul(y)),
+            d: map_d(&self.d, |d| d.mul(y)),
         }
     }
     /// the logarithm of the value, each tangent d_i / v, in f64
@@ -766,7 +777,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let r = self.v.divisor();
         Fun {
             v: self.v.ln(),
-            d: self.d.map(|d| d.div_by(r)),
+            d: map_d(&self.d, |d| d.div_by(r)),
         }
     }
     /// the power y of the value, each tangent d_i p y / (q v), in f64
@@ -777,7 +788,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let c = y.div(self.v).mul(V8::splat(p as f64 / q as f64));
         Fun {
             v: y,
-            d: self.d.map(|d| d.mul(c)),
+            d: map_d(&self.d, |d| d.mul(c)),
         }
     }
     type S = S;
@@ -816,7 +827,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
     fn mulc(self, c: DV<S>) -> Self {
         Fun {
             v: self.v.mul(c.hi),
-            d: self.d.map(|x| x.mul(c.hi)),
+            d: map_d(&self.d, |x| x.mul(c.hi)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -825,7 +836,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let c = V8::splat(s.hi);
         Fun {
             v: self.v.mul(c),
-            d: self.d.map(|x| x.mul(c)),
+            d: map_d(&self.d, |x| x.mul(c)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -834,7 +845,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let c = V8::splat(s);
         Fun {
             v: self.v.mul(c),
-            d: self.d.map(|x| x.mul(c)),
+            d: map_d(&self.d, |x| x.mul(c)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -844,7 +855,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
         let c = V8::splat(s);
         Fun {
             v: self.v.mul(c),
-            d: self.d.map(|x| x.mul(c)),
+            d: map_d(&self.d, |x| x.mul(c)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
@@ -860,7 +871,7 @@ impl<S: Simd, const N: usize> Lane for Fun<S, N> {
     fn bcast(self, j: usize) -> Self {
         Fun {
             v: self.v.bcast(j),
-            d: self.d.map(|x| x.bcast(j)),
+            d: map_d(&self.d, |x| x.bcast(j)),
         }
     }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
