@@ -61,6 +61,37 @@ pub struct QDLu {
 /// one column's four parts, as the parallel update zips them
 type Cols4<'a> = (((&'a mut [f64], &'a mut [f64]), &'a mut [f64]), &'a mut [f64]);
 
+/// the rows [top, bot) of a column of four parts outside which every part's bits are zero, in 8-row blocks; (len, 0)
+/// when every bit is zero
+fn nonzero_rows4(c: [&[f64]; 4]) -> (usize, usize) {
+    let nz = |b: usize| {
+        c.iter()
+            .any(|p| p[8 * b..8 * b + 8].iter().fold(0u64, |a, x| a | x.to_bits()) != 0)
+    };
+    let nb = c[0].len() / 8;
+    match (0..nb).find(|&b| nz(b)) {
+        Some(t) => (8 * t, 8 * (t..nb).rev().find(|&b| nz(b)).unwrap() + 8),
+        None => (c[0].len(), 0),
+    }
+}
+
+/// whether the interchange of rows k < p can change a bit of a column whose bits are zero outside the rows
+/// [e.0, e.1), except that rows e.1 on hold one pattern where e.2; if so, e grown to cover both rows
+#[inline(always)]
+fn swap_needed(e: &mut (usize, usize, bool), k: usize, p: usize) -> bool {
+    let inside = |r: usize| e.0 <= r && r < e.1;
+    let keep = if e.2 {
+        p < e.0 || k >= e.1
+    } else {
+        !inside(k) && !inside(p)
+    };
+    if !keep {
+        e.0 = e.0.min(k);
+        e.1 = e.1.max(p + 1);
+    }
+    !keep
+}
+
 #[inline(always)]
 fn load_qv<S: Simd>(c: [&[f64]; 4], i: usize) -> QV<S> {
     QV::load([&c[0][i..i + 8], &c[1][i..i + 8], &c[2][i..i + 8], &c[3][i..i + 8]])
@@ -274,22 +305,44 @@ impl QDLu {
                 let mut m: [Vec<f64>; 4] = std::array::from_fn(|_| vec![0.0f64; ld]);
                 // the residues of L21, kept across the panels: every live block's data is written before it is read
                 let mut ar_buf: Vec<f64> = Vec::new();
+                // per column, the rows [top, bot) outside which its bits are zero, except that rows bot..n hold one
+                // pattern where the flag is set (the scaling's 0 / pivot): kept as a hull through the interchanges
+                // and updates, which skip what cannot change a bit
+                let mut ext: Vec<(usize, usize, bool)> = (0..n)
+                    .map(|j| {
+                        let (t, b) = nonzero_rows4(std::array::from_fn(|q| &c[q][j * ld..(j + 1) * ld]));
+                        (t, b, false)
+                    })
+                    .collect();
+                let mut zf = vec![false; qnb];
                 let mut j0 = 0;
                 while j0 < n {
                     let jb = qnb.min(n - j0);
                     let je = j0 + jb;
+                    // rows from pe on are zero bits in every panel column: the search, scaling and updates stop there
+                    let pe = ext[j0..je]
+                        .iter()
+                        .fold(je.next_multiple_of(8), |m, e| m.max(e.1))
+                        .min(ld);
+                    let ne = n.min(pe);
+                    // the panel writes its columns' rows j0..pe only, its own interchanges among them
+                    for e in &mut ext[j0..je] {
+                        *e = (e.0.min(j0), e.1.max(pe), false);
+                    }
                     // 1. the panel, as getf2 on its columns
                     for k in j0..je {
                         let ck = k * ld;
-                        let (p, best) = choose_pivot::<S>(&c[0][ck..ck + ld], k, n, ctl == QdLuControl::NoPivot);
+                        let (p, best) = choose_pivot::<S>(&c[0][ck..ck + ld], k, ne, ctl == QdLuControl::NoPivot);
                         if best == 0.0 || !best.is_finite() {
                             return Err(format!("singular or non-finite pivot at column {k} ({best})"));
                         }
                         perm[k] = p;
                         if p != k {
-                            for j in 0..n {
-                                for part in c.iter_mut() {
-                                    part.swap(j * ld + k, j * ld + p);
+                            for (j, e) in ext.iter_mut().enumerate() {
+                                if swap_needed(e, k, p) {
+                                    for part in c.iter_mut() {
+                                        part.swap(j * ld + k, j * ld + p);
+                                    }
                                 }
                             }
                         }
@@ -297,7 +350,7 @@ impl QDLu {
                             x: std::array::from_fn(|q| c[q][ck + k]),
                         });
                         let mut i = 8 * ((k + 1) / 8);
-                        while i < n {
+                        while i < ne {
                             let x = load_qv::<S>([&c[0], &c[1], &c[2], &c[3]], ck + i);
                             let y = sel_qv(rows_in::<S>(i, k + 1, n), x / piv, x);
                             let [c0, c1, c2, c3] = &mut c;
@@ -310,12 +363,29 @@ impl QDLu {
                             ]);
                             i += 8;
                         }
+                        // rows ne..n were zero bits: 0 / pivot, unless that is zero bits too
+                        let z = QV::<S>::splat(QD { x: [0.0; 4] }) / piv;
+                        zf[k - j0] = z.c.iter().any(|v| v.to_array()[0].to_bits() != 0);
+                        if zf[k - j0] {
+                            while i < n {
+                                let y = sel_qv(rows_in::<S>(i, k + 1, n), z, QV::splat(QD { x: [0.0; 4] }));
+                                let [c0, c1, c2, c3] = &mut c;
+                                let o = ck + i;
+                                y.store([
+                                    &mut c0[o..o + 8],
+                                    &mut c1[o..o + 8],
+                                    &mut c2[o..o + 8],
+                                    &mut c3[o..o + 8],
+                                ]);
+                                i += 8;
+                            }
+                        }
                         if k + 1 == n {
                             break;
                         }
                         let r0 = 8 * ((k + 1) / 8);
                         for q in 0..4 {
-                            for i in r0..ld {
+                            for i in r0..pe {
                                 m[q][i] = if i > k && i < n { c[q][ck + i] } else { 0.0 };
                             }
                         }
@@ -334,18 +404,21 @@ impl QDLu {
                                 [&mut c0[r.clone()], &mut c1[r.clone()], &mut c2[r.clone()], &mut c3[r]],
                                 ml,
                                 k + 1,
-                                n,
+                                ne,
                                 nt,
                                 ctl,
                             );
                         }
+                    }
+                    for (h, e) in ext[j0..je].iter_mut().enumerate() {
+                        e.2 = zf[h] && pe < n;
                     }
                     if je == n {
                         break;
                     }
                     // 2. the residues of L21 (rows je..n of the panel's columns) by 8-row blocks, those with a nonzero
                     //    multiplier
-                    let nrb = (n - je).div_ceil(8);
+                    let nrb = (ne.max(je) - je).div_ceil(8);
                     let kq = Qd::l_len(jb);
                     if ar_buf.len() < nrb * kq {
                         ar_buf.resize(nrb * kq, 0.0);
@@ -373,8 +446,12 @@ impl QDLu {
                     let (l3, r3s) = c3.split_at_mut(je * ld);
                     let pan: [&[f64]; 4] = [&l0[j0 * ld..], &l1[j0 * ld..], &l2[j0 * ld..], &l3[j0 * ld..]];
                     let (ar, live) = (&*ar, &live[..]);
+                    // the rows the trailing products may write
+                    let lr = live
+                        .first()
+                        .map_or((ld, 0), |&f| (je + 8 * f, je + 8 * live[live.len() - 1] + 8));
                     let drop = ctl == QdLuControl::DropModulus;
-                    let task = |(((a0, a1), a2), a3): Cols4| {
+                    let task = |((((a0, a1), a2), a3), ex): (Cols4, &mut [(usize, usize, bool)])| {
                         S::vectorize(
                             #[inline(always)]
                             || {
@@ -383,6 +460,12 @@ impl QDLu {
                                 let mut br = vec![0.0f64; w * qk];
                                 let mut cols: Vec<usize> = Vec::with_capacity(w);
                                 for j in 0..w {
+                                    let e = &mut ex[j];
+                                    // zero bits on the panel's rows: no update
+                                    if !(e.0 < je && j0 < e.1) {
+                                        continue;
+                                    }
+                                    (e.0, e.1) = (e.0.min(j0), e.1.max(je));
                                     let r = j * ld..(j + 1) * ld;
                                     let (b0, b1, b2, b3) =
                                         (&mut a0[r.clone()], &mut a1[r.clone()], &mut a2[r.clone()], &mut a3[r]);
@@ -413,6 +496,9 @@ impl QDLu {
                                     };
                                     Qd::residues_u::<S>(jb, x, &mut br[j * qk..(j + 1) * qk]);
                                     cols.push(j);
+                                    if !super::ddlu::hull_control::on() {
+                                        (e.0, e.1) = (e.0.min(lr.0), e.1.max(lr.1));
+                                    }
                                 }
                                 // a - p, or on the flagged lanes the panel's updates in quad-double in order, as getf2
                                 let mut apply = |j: usize, i0: usize, p: QV<S>, flag: M8<S>, mask: M8<S>| {
@@ -461,24 +547,31 @@ impl QDLu {
                             },
                         )
                     };
-                    let ncols = n - je;
+                    // the trailing columns up to the last one with bits on the panel's rows
+                    let ncols = ext[je..n]
+                        .iter()
+                        .rposition(|e| e.0 < je && j0 < e.1)
+                        .map_or(0, |j| j + 1);
                     let (r0s, r1s, r2s, r3s) = (
                         &mut r0s[..ncols * ld],
                         &mut r1s[..ncols * ld],
                         &mut r2s[..ncols * ld],
                         &mut r3s[..ncols * ld],
                     );
-                    if par && ncols * (ld - j0) > 4096 {
+                    let ex = &mut ext[je..je + ncols];
+                    if par && ncols * (pe - j0) > 4096 {
                         r0s.par_chunks_mut(QCW * ld)
                             .zip(r1s.par_chunks_mut(QCW * ld))
                             .zip(r2s.par_chunks_mut(QCW * ld))
                             .zip(r3s.par_chunks_mut(QCW * ld))
+                            .zip(ex.par_chunks_mut(QCW))
                             .for_each(task);
                     } else {
                         r0s.chunks_mut(QCW * ld)
                             .zip(r1s.chunks_mut(QCW * ld))
                             .zip(r2s.chunks_mut(QCW * ld))
                             .zip(r3s.chunks_mut(QCW * ld))
+                            .zip(ex.chunks_mut(QCW))
                             .for_each(task);
                     }
                     j0 = je;
