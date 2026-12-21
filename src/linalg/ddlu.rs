@@ -472,6 +472,8 @@ impl DDLu {
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && hi.len() >= ld * n && lo.len() >= ld * n);
                 let mut perm = vec![0usize; n];
+                // the packed multipliers, kept across the panels: every block is written in full before it is read
+                let (mut ph_buf, mut pl_buf) = (Vec::new(), Vec::new());
                 let mut j0 = 0;
                 while j0 < n {
                     let jb = NB.min(n - j0);
@@ -507,8 +509,11 @@ impl DDLu {
                         }
                     }
                     let nrb = (ld - je) / 8;
-                    let mut ph = vec![0.0f64; nrb * jb * 8];
-                    let mut pl = vec![0.0f64; nrb * jb * 8];
+                    if ph_buf.len() < nrb * jb * 8 {
+                        ph_buf.resize(nrb * jb * 8, 0.0);
+                        pl_buf.resize(nrb * jb * 8, 0.0);
+                    }
+                    let (ph, pl) = (&mut ph_buf[..nrb * jb * 8], &mut pl_buf[..nrb * jb * 8]);
                     // row blocks with a nonzero multiplier: (row offset, packed offset)
                     let mut rows: Vec<(usize, usize)> = Vec::with_capacity(nrb);
                     for rb in 0..nrb {
@@ -516,12 +521,14 @@ impl DDLu {
                         for c in 0..jb {
                             for r in 0..8 {
                                 let i = je + rb * 8 + r;
-                                if i < n {
-                                    let (x, y) = (pan_h[c * ld + i], pan_l[c * ld + i]);
-                                    ph[(rb * jb + c) * 8 + r] = x;
-                                    pl[(rb * jb + c) * 8 + r] = y;
-                                    nz |= x != 0.0 || y != 0.0;
-                                }
+                                let (x, y) = if i < n {
+                                    (pan_h[c * ld + i], pan_l[c * ld + i])
+                                } else {
+                                    (0.0, 0.0)
+                                };
+                                ph[(rb * jb + c) * 8 + r] = x;
+                                pl[(rb * jb + c) * 8 + r] = y;
+                                nz |= x != 0.0 || y != 0.0;
                             }
                         }
                         if nz {
@@ -579,7 +586,7 @@ impl DDLu {
                                     }
                                 }
                                 if !rows.is_empty() {
-                                    gemm::<S>(ld, jb, ch, cl, &cols, &nto, &nth, &ntl, &rows, &ph, &pl);
+                                    gemm::<S>(ld, jb, ch, cl, &cols, &nto, &nth, &ntl, &rows, ph, pl);
                                 }
                             },
                         )

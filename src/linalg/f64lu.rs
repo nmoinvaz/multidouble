@@ -187,6 +187,8 @@ impl DDLu {
             move || {
                 assert!(ld.is_multiple_of(8) && ld >= n && a.len() >= ld * n);
                 let mut perm = vec![0usize; n];
+                // the packed multipliers, kept across the panels: every block is written in full before it is read
+                let mut pk_buf: Vec<f64> = Vec::new();
                 let mut j0 = 0;
                 while j0 < n {
                     let jb = NB.min(n - j0);
@@ -213,18 +215,19 @@ impl DDLu {
                         }
                     }
                     let nrb = (ld - je) / 8;
-                    let mut pk = vec![0.0f64; nrb * jb * 8];
+                    if pk_buf.len() < nrb * jb * 8 {
+                        pk_buf.resize(nrb * jb * 8, 0.0);
+                    }
+                    let pk = &mut pk_buf[..nrb * jb * 8];
                     let mut rows: Vec<(usize, usize)> = Vec::with_capacity(nrb);
                     for rb in 0..nrb {
                         let mut nz = false;
                         for c in 0..jb {
                             for r in 0..8 {
                                 let i = je + rb * 8 + r;
-                                if i < n {
-                                    let x = pan[c * ld + i];
-                                    pk[(rb * jb + c) * 8 + r] = x;
-                                    nz |= x != 0.0;
-                                }
+                                let x = if i < n { pan[c * ld + i] } else { 0.0 };
+                                pk[(rb * jb + c) * 8 + r] = x;
+                                nz |= x != 0.0;
                             }
                         }
                         if nz {
@@ -271,7 +274,7 @@ impl DDLu {
                                     }
                                 }
                                 if !rows.is_empty() {
-                                    gemm_f64::<S>(jb, ch, &cols, &nto, &nt, &rows, &pk);
+                                    gemm_f64::<S>(jb, ch, &cols, &nto, &nt, &rows, pk);
                                 }
                             },
                         )
