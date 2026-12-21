@@ -1788,7 +1788,7 @@ impl<S: Simd, const B: usize> DMat<S, B> {
         for jb in 0..B {
             for jl in 0..8 {
                 let s = f.0[jb].bcast(jl);
-                acc = T::accc(acc, s, self.cols[8 * jb + jl].0[b]);
+                T::accc_mut(&mut acc, &s, &self.cols[8 * jb + jl].0[b]);
             }
         }
         T::fin(acc)
@@ -1804,7 +1804,7 @@ impl<S: Simd, const B: usize> DMat<S, B> {
                 let s = f.0[jb].bcast(jl);
                 let col = &self.cols[8 * jb + jl];
                 for b in 0..B {
-                    acc[b] = T::accc(acc[b], s, col.0[b]);
+                    T::accc_mut(&mut acc[b], &s, &col.0[b]);
                 }
             }
         }

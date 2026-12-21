@@ -1,18 +1,19 @@
 //! The in-place accumulation and Cauchy sums against the value-returning ones, bit for bit, on every backend this CPU
 //! runs (`simd::for_each_available`), with random inputs in every part of every lane type: `Lane::acc_mut` against
-//! `Lane::acc` for the double-double, quad-double and octo-double values, the dual lanes (`Ou` among them) and the
-//! f64-tangent lanes, the jets (`QJet<24>` among them, and `OJet<24>` in optimized builds) and the counting lane,
-//! `QDotAcc::add_prod_mut` and `ODotAcc::add_prod_mut` against `add_prod`, and `field::cs_into`, `cs_range_into`,
-//! `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, the split sums `cs_par`, `cs_range_par` and `cs_w_par`, and `cs`,
-//! `cs_range` and `cs_w`, which form theirs in place, against the by-value accumulation (`by_value`); the order-k sums one lane vector at a time, `cs_lane_at` and `cs_w_lane_at`,
-//! and split, `cs_at_par`, `cs_range_at_par` and `cs_w_at_par`, against `cs_at`, `cs_range_at` and `cs_w_at`, several
-//! of them at once (`sums_at_par`) against each one's own, and
-//! `cs_w_at` against its terms' whole jets weighted, on random inputs and on jets holding signed zeros, zero parts,
-//! extreme magnitudes, infinities and NaNs. Each check has a control that must fail, the same comparison of a sum with
-//! two of its terms swapped, for the field sums also of a sum without its last term, for the split order-k sums of a
-//! sum with one term moved by an ulp, and for the weighted ones of coefficient k left unweighted. The squares of a
-//! series (`cs_sq` and its kin) are checked against the half sum weighted 2 on the pairs and 1 on the middle term, in
-//! every form and by order, for their count of accumulations, and on series of integers against `cs(x, x, k)`.
+//! `Lane::acc` and `Lane::accc_mut` against `Lane::accc` for the double-double, quad-double and octo-double values, the
+//! dual lanes (`Ou` among them) and the f64-tangent lanes, the jets (`QJet<24>` among them, and `OJet<24>` in optimized
+//! builds) and the counting lane, `QDotAcc::add_prod_mut` and `ODotAcc::add_prod_mut` against `add_prod`, and
+//! `field::cs_into`, `cs_range_into`, `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, the split sums `cs_par`,
+//! `cs_range_par` and `cs_w_par`, and `cs`, `cs_range` and `cs_w`, which form theirs in place, against the by-value
+//! accumulation (`by_value`); the order-k sums one lane vector at a time, `cs_lane_at` and `cs_w_lane_at`, and split,
+//! `cs_at_par`, `cs_range_at_par` and `cs_w_at_par`, against `cs_at`, `cs_range_at` and `cs_w_at`, several of them at
+//! once (`sums_at_par`) against each one's own, and `cs_w_at` against its terms' whole jets weighted, on random inputs
+//! and on jets holding signed zeros, zero parts, extreme magnitudes, infinities and NaNs. Each check has a control that
+//! must fail, the same comparison of a sum with two of its terms swapped, for the field sums also of a sum without its
+//! last term, for the split order-k sums of a sum with one term moved by an ulp, and for the weighted ones of
+//! coefficient k left unweighted. The squares of a series (`cs_sq` and its kin) are checked against the half sum
+//! weighted 2 on the pairs and 1 on the middle term, in every form and by order, for their count of accumulations, and
+//! on series of integers against `cs(x, x, k)`.
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
@@ -375,8 +376,9 @@ fn on_every_backend<K: Kernel<Output = ()> + Clone + Send + 'static>(k: K) {
 /// terms of each accumulation
 const TERMS: usize = 40;
 
-/// `acc_mut` against `acc` for one lane type, every part of the accumulator and of its `Lane::fin` after every term;
-/// the control is the same chain with its first two terms swapped, which must differ from `acc`'s after some term
+/// `acc_mut` against `acc`, and `accc_mut` against `accc` with random constants, for one lane type, every part of the
+/// accumulator and of its `Lane::fin` after every term; the controls, the first chain with its first two terms swapped
+/// and the second with a wrong constant on its first term, must differ from `acc`'s and `accc`'s after some term
 struct AccChain {
     backend: &'static str,
     seed: u64,
@@ -415,8 +417,36 @@ impl Check for AccChain {
             "{} {name}: control: the sum with two terms swapped has acc's bits",
             self.backend
         );
+        let cs: Vec<DV<T::S>> = (0..TERMS).map(|_| DV::gen(&mut r)).collect();
+        let (mut a, mut m) = (T::acc0(), T::acc0());
+        for (t, ((x, _), c)) in terms.iter().zip(&cs).enumerate() {
+            take_counts();
+            a = T::accc(a, *x, *c);
+            let ca = take_counts();
+            T::accc_mut(&mut m, x, c);
+            let cm = take_counts();
+            assert_eq!(ca, cm, "{} {name}: accc_mut counted otherwise than accc", self.backend);
+            assert!(
+                same_acc::<T>(&a, &m),
+                "{} {name}: accc_mut differs from accc after term {t}",
+                self.backend
+            );
+        }
+        // the control: the chain with term 0 taking term 1's constant (two terms swapped are symmetric for some lanes)
+        let (mut a, mut wrong, mut caught_c) = (T::acc0(), T::acc0(), 0);
+        for (t, (x, c)) in terms.iter().map(|p| &p.0).zip(&cs).enumerate() {
+            a = T::accc(a, *x, *c);
+            T::accc_mut(&mut wrong, x, if t == 0 { &cs[1] } else { c });
+            caught_c += !same_acc::<T>(&a, &wrong) as usize;
+        }
+        assert!(
+            caught_c > 0,
+            "{} {name}: control: the constant sum with a wrong constant has accc's bits",
+            self.backend
+        );
         println!(
-            "{} {name}: acc_mut matched acc at {TERMS} terms, the control caught {caught} of {}",
+            "{} {name}: acc_mut and accc_mut matched acc and accc at {TERMS} terms, the controls caught {caught} of \
+             {} and {caught_c} of {TERMS}",
             self.backend,
             TERMS - 1
         );
@@ -439,8 +469,9 @@ impl Kernel for AccMutIsAcc {
     }
 }
 
-/// `Lane::acc_mut` is `Lane::acc` bit for bit, and counted as it on `Counted`, for every lane type on every backend.
-/// Control: the chain with two terms swapped differs after some term.
+/// `Lane::acc_mut` is `Lane::acc` and `Lane::accc_mut` is `Lane::accc` bit for bit, and counted as them on `Counted`,
+/// for every lane type on every backend. Controls: the first chain with two terms swapped, and the second with a wrong
+/// constant, differ after some term.
 #[test]
 fn acc_mut_is_acc() {
     on_every_backend(AccMutIsAcc);
