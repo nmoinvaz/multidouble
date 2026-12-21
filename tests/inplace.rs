@@ -3,8 +3,8 @@
 //! `Lane::acc` for the double-double, quad-double and octo-double values, the dual lanes (`Ou` among them) and the
 //! f64-tangent lanes, the jets (`QJet<24>` among them, and `OJet<24>` in optimized builds) and the counting lane,
 //! `QDotAcc::add_prod_mut` and `ODotAcc::add_prod_mut` against `add_prod`, and `field::cs_into`, `cs_range_into`,
-//! `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, and the split sums `cs_par`, `cs_range_par` and `cs_w_par`,
-//! against `cs`, `cs_range` and `cs_w`; the order-k sums one lane vector at a time, `cs_lane_at` and `cs_w_lane_at`,
+//! `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, the split sums `cs_par`, `cs_range_par` and `cs_w_par`, and `cs`,
+//! `cs_range` and `cs_w`, which form theirs in place, against the by-value accumulation (`by_value`); the order-k sums one lane vector at a time, `cs_lane_at` and `cs_w_lane_at`,
 //! and split, `cs_at_par`, `cs_range_at_par` and `cs_w_at_par`, against `cs_at`, `cs_range_at` and `cs_w_at`, several
 //! of them at once (`sums_at_par`) against each one's own, and
 //! `cs_w_at` against its terms' whole jets weighted, on random inputs and on jets holding signed zeros, zero parts,
@@ -576,6 +576,29 @@ const B: usize = 3;
 /// orders of the series x and y, so the sums of order k < ORDERS have up to ORDERS terms
 const ORDERS: usize = 12;
 
+/// `sum_{j=lo..=hi} (w(j) x[j]) y[k-j]` by the by-value accumulation, `T::acc` over the terms in order one lane vector
+/// at a time (weighted only with `w`): the reference of the field's Cauchy sums
+fn by_value<T: Gen>(
+    x: &[Fl<T, B>],
+    y: &[Fl<T, B>],
+    k: usize,
+    lo: usize,
+    hi: usize,
+    w: Option<&dyn Fn(usize) -> f64>,
+) -> Fl<T, B> {
+    Fl(std::array::from_fn(|b| {
+        let mut a = T::acc0();
+        for j in lo..=hi {
+            let xj = match w {
+                Some(w) => x[j].0[b].mulf(w(j)),
+                None => x[j].0[b],
+            };
+            a = T::acc(a, xj, y[k - j].0[b]);
+        }
+        T::fin(a)
+    }))
+}
+
 /// the bits of every part of every lane vector of f
 fn fl_bits<T: Gen>(f: &Fl<T, B>) -> Vec<u64> {
     let mut w = Vec::new();
@@ -583,8 +606,8 @@ fn fl_bits<T: Gen>(f: &Fl<T, B>) -> Vec<u64> {
     w
 }
 
-/// `cs_into`, `cs_range_into`, `cs_w_into`, `cs_lane_into` and `cs_w_lane_into` for one lane type against `cs`,
-/// `cs_range` and `cs_w` (lane vector b of them for the lane versions), at every order k < ORDERS with the ranges
+/// `cs_into`, `cs_range_into`, `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, and `cs`, `cs_range` and `cs_w`, for
+/// one lane type against the by-value accumulation (lane vector b of it for the lane versions), at every order k < ORDERS with the ranges
 /// 0..=k, k/3..=k - k/4 and an empty one, each written over a random destination, and `cs_par`, `cs_range_par` and
 /// `cs_w_par` against the same, which must split some sums of every jet lane and none of the other lanes. A split
 /// `cs_w_par` must take its weights on rayon's workers, and an unsplit one on the calling thread, outside the pool. The
@@ -612,25 +635,36 @@ impl Check for Sums {
         for k in 0..ORDERS {
             let mut out = field(&mut r);
             take_counts();
-            let want = cs(&x, &y, k);
+            let want = by_value(&x, &y, k, 0, k, None);
             let cv = take_counts();
             cs_into(&mut out, &x, &y, k);
             assert_eq!(
                 take_counts(),
                 cv,
-                "{be} {name}: cs_into counted otherwise than cs, k {k}"
+                "{be} {name}: cs_into counted otherwise than the by-value sum, k {k}"
             );
             assert_eq!(fl_bits(&out), fl_bits(&want), "{be} {name}: cs_into, k {k}");
+            assert_eq!(fl_bits(&cs(&x, &y, k)), fl_bits(&want), "{be} {name}: cs, k {k}");
             assert_eq!(
                 fl_bits(&cs_par(&x, &y, k)),
                 fl_bits(&want),
                 "{be} {name}: cs_par, k {k}"
             );
             split += cs_splits::<T>(k + 1) as usize;
-            checks += 2;
+            checks += 3;
             for (lo, hi) in [(0, k), (k / 3, k - k / 4), (k + 1, k)] {
-                let want = cs_range(&x, &y, k, lo, hi);
-                let want_w = cs_w(&x, &y, k, lo, hi, w);
+                let want = by_value(&x, &y, k, lo, hi, None);
+                let want_w = by_value(&x, &y, k, lo, hi, Some(&w));
+                assert_eq!(
+                    fl_bits(&cs_range(&x, &y, k, lo, hi)),
+                    fl_bits(&want),
+                    "{be} {name}: cs_range, k {k}, {lo}..={hi}"
+                );
+                assert_eq!(
+                    fl_bits(&cs_w(&x, &y, k, lo, hi, w)),
+                    fl_bits(&want_w),
+                    "{be} {name}: cs_w, k {k}, {lo}..={hi}"
+                );
                 let mut out = field(&mut r);
                 cs_range_into(&mut out, &x, &y, k, lo, hi);
                 assert_eq!(
@@ -680,7 +714,7 @@ impl Check for Sums {
                     "{be} {name}: cs_w_par, k {k}, {lo}..={hi}: weights on rayon's workers, the sum splits: {splits}"
                 );
                 split += 2 * splits as usize;
-                checks += 6;
+                checks += 8;
                 if lo < hi {
                     let (mut xs, mut ys) = (x.clone(), y.clone());
                     xs.swap(lo, lo + 1);
