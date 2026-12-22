@@ -61,6 +61,7 @@ pub struct QDLu {
 
 /// one column's four parts, as the parallel update zips them
 type Cols4<'a> = (((&'a mut [f64], &'a mut [f64]), &'a mut [f64]), &'a mut [f64]);
+type QdCols<'a> = (Cols4<'a>, &'a mut [(usize, usize, bool)]);
 
 /// the rows [top, bot) of a column of four parts outside which every part's bits are zero, in 8-row blocks; (len, 0)
 /// when every bit is zero
@@ -441,7 +442,7 @@ impl QDLu {
                         .first()
                         .map_or((ld, 0), |&f| (je + 8 * f, je + 8 * live[live.len() - 1] + 8));
                     let drop = ctl == QdLuControl::DropModulus;
-                    let task = |((((a0, a1), a2), a3), ex): (Cols4, &mut [(usize, usize, bool)])| {
+                    let task = |((((a0, a1), a2), a3), ex): QdCols| {
                         S::vectorize(
                             #[inline(always)]
                             || {
@@ -542,27 +543,19 @@ impl QDLu {
                         .iter()
                         .rposition(|e| e.0 < je && j0 < e.1)
                         .map_or(0, |j| j + 1);
-                    let (r0s, r1s, r2s, r3s) = (
-                        &mut r0s[..ncols * ld],
-                        &mut r1s[..ncols * ld],
-                        &mut r2s[..ncols * ld],
-                        &mut r3s[..ncols * ld],
-                    );
-                    let ex = &mut ext[je..je + ncols];
+                    // only the chunks with a column with bits on the panel's rows: the task leaves the others as they are
+                    let busy: Vec<QdCols> = r0s[..ncols * ld]
+                        .chunks_mut(QCW * ld)
+                        .zip(r1s[..ncols * ld].chunks_mut(QCW * ld))
+                        .zip(r2s[..ncols * ld].chunks_mut(QCW * ld))
+                        .zip(r3s[..ncols * ld].chunks_mut(QCW * ld))
+                        .zip(ext[je..je + ncols].chunks_mut(QCW))
+                        .filter(|(_, ex)| ex.iter().any(|e| e.0 < je && j0 < e.1))
+                        .collect();
                     if par && ncols * (pe - j0) > 4096 {
-                        r0s.par_chunks_mut(QCW * ld)
-                            .zip(r1s.par_chunks_mut(QCW * ld))
-                            .zip(r2s.par_chunks_mut(QCW * ld))
-                            .zip(r3s.par_chunks_mut(QCW * ld))
-                            .zip(ex.par_chunks_mut(QCW))
-                            .for_each(task);
+                        busy.into_par_iter().for_each(task);
                     } else {
-                        r0s.chunks_mut(QCW * ld)
-                            .zip(r1s.chunks_mut(QCW * ld))
-                            .zip(r2s.chunks_mut(QCW * ld))
-                            .zip(r3s.chunks_mut(QCW * ld))
-                            .zip(ex.chunks_mut(QCW))
-                            .for_each(task);
+                        busy.into_iter().for_each(task);
                     }
                     j0 = je;
                 }
