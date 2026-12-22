@@ -559,18 +559,21 @@ impl<S: Simd> QV<S> {
     pub fn add_v(self, b: V8<S>) -> Self {
         S::hot(
             #[inline(always)]
-            || {
-                let a = self.c;
-                let (c0, e) = two_sum(a[0], b);
-                let e = if mutate::on(mutate::ADD_F_E) { V8::zero() } else { e };
-                let (c1, e) = two_sum(a[1], e);
-                let (c2, e) = two_sum(a[2], e);
-                let (c3, e) = two_sum(a[3], e);
-                QV {
-                    c: renorm5(c0, c1, c2, c3, e),
-                }
-            },
+            || self.plus_v(b),
         )
+    }
+    /// self + b, the step of `add_v`, inlined where it is used (`QDotAcc::finish` runs its four as one step)
+    #[inline(always)]
+    fn plus_v(&self, b: V8<S>) -> Self {
+        let a = self.c;
+        let (c0, e) = two_sum(a[0], b);
+        let e = if mutate::on(mutate::ADD_F_E) { V8::zero() } else { e };
+        let (c1, e) = two_sum(a[1], e);
+        let (c2, e) = two_sum(a[2], e);
+        let (c3, e) = two_sum(a[3], e);
+        QV {
+            c: renorm5(c0, c1, c2, c3, e),
+        }
     }
     #[inline(always)]
     pub fn add_f(self, b: f64) -> Self {
@@ -1065,13 +1068,14 @@ impl<S: Simd> QDotAcc<S> {
             #[inline(always)]
             || {
                 let z = V8::zero();
+                // the four additions inlined in this one step: out of line, each call moves the four parts both ways
                 QV {
                     c: [self.s[0], z, z, z],
                 }
-                .add_v(self.s[1])
-                .add_v(self.s[2])
-                .add_v(self.s[3])
-                .add_v(self.s[4])
+                .plus_v(self.s[1])
+                .plus_v(self.s[2])
+                .plus_v(self.s[3])
+                .plus_v(self.s[4])
             },
         )
     }
