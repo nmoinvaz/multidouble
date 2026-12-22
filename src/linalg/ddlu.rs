@@ -712,7 +712,7 @@ impl DDLu {
                         .zip(ext[je..je + ncols].chunks_mut(CW))
                         .filter(|(_, ex)| ex.iter().any(|e| e.0 < rmax && j0 < e.1))
                         .collect();
-                    if par && ncols * (pe - j0) > 16384 {
+                    if par && busy.len() * CW * (pe - j0) > 16384 {
                         busy.into_par_iter().for_each(task);
                     } else {
                         busy.into_iter().for_each(task);
