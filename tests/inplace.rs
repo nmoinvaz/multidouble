@@ -1,19 +1,19 @@
 //! The in-place accumulation and Cauchy sums against the value-returning ones, bit for bit, on every backend this CPU
 //! runs (`simd::for_each_available`), with random inputs in every part of every lane type: `Lane::acc_mut` against
-//! `Lane::acc` and `Lane::accc_mut` against `Lane::accc` for the double-double, quad-double and octo-double values, the
-//! dual lanes (`Ou` among them) and the f64-tangent lanes, the jets (`QJet<24>` among them, and `OJet<24>` in optimized
-//! builds) and the counting lane, `QDotAcc::add_prod_mut` and `ODotAcc::add_prod_mut` against `add_prod`, and
-//! `field::cs_into`, `cs_range_into`, `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, the split sums `cs_par`,
-//! `cs_range_par` and `cs_w_par`, and `cs`, `cs_range` and `cs_w`, which form theirs in place, against the by-value
-//! accumulation (`by_value`); the order-k sums one lane vector at a time, `cs_lane_at` and `cs_w_lane_at`, and split,
-//! `cs_at_par`, `cs_range_at_par` and `cs_w_at_par`, against `cs_at`, `cs_range_at` and `cs_w_at`, several of them at
-//! once (`sums_at_par`) against each one's own, and `cs_w_at` against its terms' whole jets weighted, on random inputs
-//! and on jets holding signed zeros, zero parts, extreme magnitudes, infinities and NaNs. Each check has a control that
-//! must fail, the same comparison of a sum with two of its terms swapped, for the field sums also of a sum without its
-//! last term, for the split order-k sums of a sum with one term moved by an ulp, and for the weighted ones of
-//! coefficient k left unweighted. The squares of a series (`cs_sq` and its kin) are checked against the half sum
-//! weighted 2 on the pairs and 1 on the middle term, in every form and by order, for their count of accumulations, and
-//! on series of integers against `cs(x, x, k)`.
+//! `Lane::acc` and `Lane::accc_mut` against `Lane::accc`, and `DMat::apply_dd` and `apply_dd_lane` against the by-value
+//! product, for the double-double, quad-double and octo-double values, the dual lanes (`Ou` among them) and the
+//! f64-tangent lanes, the jets (`QJet<24>` among them, and `OJet<24>` in optimized builds) and the counting lane,
+//! `QDotAcc::add_prod_mut` and `ODotAcc::add_prod_mut` against `add_prod`, and `field::cs_into`, `cs_range_into`,
+//! `cs_w_into`, `cs_lane_into` and `cs_w_lane_into`, the split sums `cs_par`, `cs_range_par` and `cs_w_par`, and `cs`,
+//! `cs_range` and `cs_w`, which form theirs in place, against the by-value accumulation (`by_value`); the order-k sums
+//! one lane vector at a time, `cs_lane_at` and `cs_w_lane_at`, and split, `cs_at_par`, `cs_range_at_par` and
+//! `cs_w_at_par`, against `cs_at`, `cs_range_at` and `cs_w_at`, several of them at once (`sums_at_par`) against each
+//! one's own, and `cs_w_at` against its terms' whole jets weighted, on random inputs and on jets holding signed zeros,
+//! zero parts, extreme magnitudes, infinities and NaNs. Each check has a control that must fail, the same comparison of
+//! a sum with two of its terms swapped, for the field sums also of a sum without its last term, for the split order-k
+//! sums of a sum with one term moved by an ulp, and for the weighted ones of coefficient k left unweighted. The squares
+//! of a series (`cs_sq` and its kin) are checked against the half sum weighted 2 on the pairs and 1 on the middle term,
+//! in every form and by order, for their count of accumulations, and on series of integers against `cs(x, x, k)`.
 mod common;
 use common::Rng;
 use multidouble::dd::DD;
@@ -23,7 +23,7 @@ use multidouble::field::{
     cs, cs_at, cs_at_cost, cs_at_par, cs_at_splits, cs_into, cs_lane_at, cs_lane_into, cs_par, cs_range, cs_range_at,
     cs_range_at_par, cs_range_into, cs_range_par, cs_splits, cs_sq, cs_sq_at, cs_sq_at_par, cs_sq_into, cs_sq_lane_at,
     cs_sq_lane_into, cs_sq_par, cs_w, cs_w_at, cs_w_at_par, cs_w_into, cs_w_lane_at, cs_w_lane_into, cs_w_par,
-    sums_at_par, Fl, SumAt, CS_AT_PAR_MIN,
+    sums_at_par, DMat, Fl, SumAt, CS_AT_PAR_MIN,
 };
 use multidouble::jet::{Jet, OJet, QJet};
 use multidouble::od::OD;
@@ -475,6 +475,86 @@ impl Kernel for AccMutIsAcc {
 #[test]
 fn acc_mut_is_acc() {
     on_every_backend(AccMutIsAcc);
+}
+
+/// `DMat::apply_dd` and `apply_dd_lane` for one lane type against the by-value product, `Lane::accc` over the columns
+/// in their order one lane vector at a time, on a random double-double matrix and field; the control, the product with
+/// column 0's constants taken from column 1, must differ from the reference in some lane vector
+struct Products {
+    backend: &'static str,
+    seed: u64,
+}
+
+impl Check for Products {
+    /// the products and their control for T, from the next seed
+    #[inline(always)]
+    fn check<T: Gen>(&mut self, name: &str) {
+        self.seed += 1;
+        let mut r = Rng(self.seed);
+        let m = 8 * B;
+        let (hi, lo): (Vec<f64>, Vec<f64>) = (0..m * m)
+            .map(|_| {
+                let d = r.dd(2);
+                (d.hi, d.lo)
+            })
+            .unzip();
+        let d = DMat::<T::S, B>::from_rows(&hi, &lo);
+        let f = Fl::<T, B>(std::array::from_fn(|_| T::gen(&mut r)));
+        let by_value = |wrong: bool| -> Fl<T, B> {
+            Fl(std::array::from_fn(|b| {
+                let mut a = T::acc0();
+                for j in 0..m {
+                    let c = if wrong && j == 0 { 1 } else { j };
+                    a = T::accc(a, f.0[j / 8].bcast(j % 8), d.cols[c].0[b]);
+                }
+                T::fin(a)
+            }))
+        };
+        let want = by_value(false);
+        assert_eq!(
+            fl_bits(&d.apply_dd(&f)),
+            fl_bits(&want),
+            "{} {name}: apply_dd differs from the by-value product",
+            self.backend
+        );
+        for (b, w) in want.0.iter().enumerate() {
+            assert!(
+                same(&d.apply_dd_lane(b, &f), w),
+                "{} {name}: apply_dd_lane differs from the by-value product, b {b}",
+                self.backend
+            );
+        }
+        let wrong = by_value(true);
+        let caught = (0..B).filter(|&b| !same(&wrong.0[b], &want.0[b])).count();
+        assert!(
+            caught > 0,
+            "{} {name}: control: the product with a wrong column has the reference's bits",
+            self.backend
+        );
+    }
+}
+
+/// `products_are_by_value` on one backend
+#[derive(Clone)]
+struct ProductsAreByValue;
+
+impl Kernel for ProductsAreByValue {
+    type Output = ();
+    /// the check on the backend S
+    #[inline(always)]
+    fn run<S: Simd>(self) {
+        every_lane::<S>(&mut Products {
+            backend: S::NAME,
+            seed: 170,
+        });
+    }
+}
+
+/// `DMat::apply_dd` and `apply_dd_lane` are the by-value column-by-column product bit for bit, for every lane type on
+/// every backend. Control: the product with a wrong column differs.
+#[test]
+fn products_are_by_value() {
+    on_every_backend(ProductsAreByValue);
 }
 
 /// `add_prod_mut_is_add_prod` on one backend
