@@ -367,6 +367,35 @@ pub trait Lane:
     fn accc_mut(a: &mut Self::Acc, x: &Self, c: &DV<Self::S>) {
         *a = Self::accc(*a, *x, *c);
     }
+    /// whether `acc_terms` and `accc_terms` run a sum as one step (`QV`, `Qu`): `crate::field::DMat::apply_dd` then
+    /// forms each lane vector's sum on its own, and otherwise advances the B sums together, column by column
+    const SUM_STEP: bool = false;
+    /// `acc_mut` on the terms `xy(j)`, j = lo..=hi in that order: bitwise that loop, the default. `QV` and `Qu` run
+    /// the loop as one `Simd::hot` step with each product's step inlined in it, so that where the compiler keeps
+    /// the step out of line (NEON, SSE2, portable) one call per sum remains, not one per term.
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn acc_terms<'a>(a: &mut Self::Acc, lo: usize, hi: usize, xy: impl Fn(usize) -> (&'a Self, &'a Self))
+    where
+        Self: 'a,
+    {
+        for j in lo..=hi {
+            let (x, y) = xy(j);
+            Self::acc_mut(a, x, y);
+        }
+    }
+    /// `accc_mut` on the terms `xc(j)`, j = 0..n in that order, as `acc_terms`
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn accc_terms<'a>(a: &mut Self::Acc, n: usize, xc: impl Fn(usize) -> (Self, &'a DV<Self::S>))
+    where
+        Self::S: 'a,
+    {
+        for j in 0..n {
+            let (x, c) = xc(j);
+            Self::accc_mut(a, &x, c);
+        }
+    }
     /// a + x
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc;
     fn fin(a: Self::Acc) -> Self;

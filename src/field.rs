@@ -879,9 +879,7 @@ pub fn cs_lane_into<T: Lane, const B: usize>(
     hi: usize,
 ) {
     let mut a = T::acc0();
-    for j in lo..=hi {
-        T::acc_mut(&mut a, &x[j].0[b], &y[k - j].0[b]);
-    }
+    T::acc_terms(&mut a, lo, hi, |j| (&x[j].0[b], &y[k - j].0[b]));
     *out = T::fin(a);
 }
 
@@ -1785,12 +1783,7 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn apply_dd_lane<T: Lane<S = S>>(&self, b: usize, f: &Fl<T, B>) -> T {
         let mut acc = T::acc0();
-        for jb in 0..B {
-            for jl in 0..8 {
-                let s = f.0[jb].bcast(jl);
-                T::accc_mut(&mut acc, &s, &self.cols[8 * jb + jl].0[b]);
-            }
-        }
+        T::accc_terms(&mut acc, 8 * B, |j| (f.0[j / 8].bcast(j % 8), &self.cols[j].0[b]));
         T::fin(acc)
     }
 
@@ -1798,6 +1791,15 @@ impl<S: Simd, const B: usize> DMat<S, B> {
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     pub fn apply_dd<T: Lane<S = S>>(&self, f: &Fl<T, B>) -> Fl<T, B> {
+        let mut out = [T::zero(); B];
+        if T::SUM_STEP {
+            // each lane vector's accumulator takes the columns in the order j, as when the B accumulators advance
+            // together
+            for (b, o) in out.iter_mut().enumerate() {
+                *o = self.apply_dd_lane(b, f);
+            }
+            return Fl(out);
+        }
         let mut acc = [T::acc0(); B];
         for jb in 0..B {
             for jl in 0..8 {
@@ -1808,7 +1810,6 @@ impl<S: Simd, const B: usize> DMat<S, B> {
                 }
             }
         }
-        let mut out = [T::zero(); B];
         for b in 0..B {
             out[b] = T::fin(acc[b]);
         }
