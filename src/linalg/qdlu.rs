@@ -1,5 +1,6 @@
 //! Dense quad-double LU.
 
+use super::ddlu::swap_moves;
 use super::{choose_pivot, rows_in, sign_ln_det};
 use crate::od::OD;
 use crate::ov::{ODotAcc, OV};
@@ -73,23 +74,6 @@ fn nonzero_rows4(c: [&[f64]; 4]) -> (usize, usize) {
         Some(t) => (8 * t, 8 * (t..nb).rev().find(|&b| nz(b)).unwrap() + 8),
         None => (c[0].len(), 0),
     }
-}
-
-/// whether the interchange of rows k < p can change a bit of a column whose bits are zero outside the rows
-/// [e.0, e.1), except that rows e.1 on hold one pattern where e.2; if so, e grown to cover both rows
-#[inline(always)]
-fn swap_needed(e: &mut (usize, usize, bool), k: usize, p: usize) -> bool {
-    let inside = |r: usize| e.0 <= r && r < e.1;
-    let keep = if e.2 {
-        p < e.0 || k >= e.1
-    } else {
-        !inside(k) && !inside(p)
-    };
-    if !keep {
-        e.0 = e.0.min(k);
-        e.1 = e.1.max(p + 1);
-    }
-    !keep
 }
 
 #[inline(always)]
@@ -339,10 +323,16 @@ impl QDLu {
                         perm[k] = p;
                         if p != k {
                             for (j, e) in ext.iter_mut().enumerate() {
-                                if swap_needed(e, k, p) {
+                                // rows below a flagged hull hold the scaling's 0 / pivot, not read as a pattern
+                                let (o, f) = (j * ld, e.2);
+                                let bg = |r: usize, below: bool| {
+                                    !(below && f) && c.iter().all(|part| part[o + r].to_bits() == 0)
+                                };
+                                if swap_moves((e.0, e.1), !f, k, p, bg) {
                                     for part in c.iter_mut() {
-                                        part.swap(j * ld + k, j * ld + p);
+                                        part.swap(o + k, o + p);
                                     }
+                                    (e.0, e.1) = (e.0.min(k), e.1.max(p + 1));
                                 }
                             }
                         }
