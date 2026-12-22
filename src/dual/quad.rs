@@ -235,6 +235,29 @@ impl<S: Simd> Lane for Qu<S> {
         a.0.add_prod_mut(&x.v, &c);
         a.1.add_prod_mut(&x.d, &c);
     }
+    const SUM_STEP: bool = true;
+    /// `accc_terms` as one `Simd::hot` step (`Lane::acc_terms`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn accc_terms<'a>(a: &mut Self::Acc, n: usize, xc: impl Fn(usize) -> (Self, &'a DV<S>))
+    where
+        S: 'a,
+    {
+        S::hot(
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+            || {
+                let (mut s0, mut s1) = *a;
+                for j in 0..n {
+                    let (x, c) = xc(j);
+                    let c = QV::from_dv(*c);
+                    s0 = s0.plus_prod(&x.v, &c);
+                    s1 = s1.plus_prod(&x.d, &c);
+                }
+                *a = (s0, s1);
+            },
+        )
+    }
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn acc1(a: Self::Acc, x: Self) -> Self::Acc {

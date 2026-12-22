@@ -1179,6 +1179,47 @@ impl<S: Simd> crate::dual::Lane for QV<S> {
     fn accc_mut(a: &mut QDotAcc<S>, x: &Self, c: &DV<S>) {
         a.add_prod_mut(x, &QV::from_dv(*c));
     }
+    const SUM_STEP: bool = true;
+    /// `acc_terms` as one `Simd::hot` step (`Lane::acc_terms`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn acc_terms<'a>(a: &mut QDotAcc<S>, lo: usize, hi: usize, xy: impl Fn(usize) -> (&'a Self, &'a Self))
+    where
+        Self: 'a,
+    {
+        S::hot(
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+            || {
+                let mut s = *a;
+                for j in lo..=hi {
+                    let (x, y) = xy(j);
+                    s = s.plus_prod(x, y);
+                }
+                *a = s;
+            },
+        )
+    }
+    /// `accc_terms` as one `Simd::hot` step (`Lane::acc_terms`)
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn accc_terms<'a>(a: &mut QDotAcc<S>, n: usize, xc: impl Fn(usize) -> (Self, &'a DV<S>))
+    where
+        S: 'a,
+    {
+        S::hot(
+            #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+            #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+            || {
+                let mut s = *a;
+                for j in 0..n {
+                    let (x, c) = xc(j);
+                    s = s.plus_prod(&x, &QV::from_dv(*c));
+                }
+                *a = s;
+            },
+        )
+    }
     #[inline(always)]
     fn acc1(a: QDotAcc<S>, x: Self) -> QDotAcc<S> {
         a.add(x)
