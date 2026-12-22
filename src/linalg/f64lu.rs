@@ -5,6 +5,8 @@ use crate::simd::{self, Kernel, Simd};
 use crate::v8::V8;
 use rayon::prelude::*;
 
+type F64Cols<'a> = (&'a mut [f64], &'a mut [(usize, usize, bool)]);
+
 /// the row interchanges of one panel on a column whose bits are zero outside the rows [e.0, e.1), except that rows e.1
 /// on hold a negative zero where e.2: those that move bits, e grown to cover the rows they write
 #[inline(always)]
@@ -295,7 +297,7 @@ impl DDLu {
                         .iter()
                         .rposition(|e| e.0 < rmax && j0 < e.1)
                         .map_or(0, |j| j + 1);
-                    let task = |(ch, ex): (&mut [f64], &mut [(usize, usize, bool)])| {
+                    let task = |(ch, ex): F64Cols| {
                         S::vectorize(
                             #[inline(always)]
                             || {
@@ -340,12 +342,17 @@ impl DDLu {
                             },
                         )
                     };
-                    let r = &mut right[..ncols * ld];
-                    let ex = &mut ext[je..je + ncols];
+                    // only the chunks with a column whose bits reach the panel's rows or its interchanges: the task
+                    // leaves the others as they are
+                    let busy: Vec<F64Cols> = right[..ncols * ld]
+                        .chunks_mut(CW * ld)
+                        .zip(ext[je..je + ncols].chunks_mut(CW))
+                        .filter(|(_, ex)| ex.iter().any(|e| e.0 < rmax && j0 < e.1))
+                        .collect();
                     if par && ncols * (pe - j0) > 16384 {
-                        r.par_chunks_mut(CW * ld).zip(ex.par_chunks_mut(CW)).for_each(task);
+                        busy.into_par_iter().for_each(task);
                     } else {
-                        r.chunks_mut(CW * ld).zip(ex.chunks_mut(CW)).for_each(task);
+                        busy.into_iter().for_each(task);
                     }
                     j0 = je;
                 }

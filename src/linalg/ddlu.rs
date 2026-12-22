@@ -704,18 +704,18 @@ impl DDLu {
                             },
                         )
                     };
-                    let (rh, rl) = (&mut right_h[..ncols * ld], &mut right_l[..ncols * ld]);
-                    let ex = &mut ext[je..je + ncols];
+                    // only the chunks with a column whose bits reach the panel's rows or its interchanges: the task
+                    // leaves the others as they are
+                    let busy: Vec<DdCols> = right_h[..ncols * ld]
+                        .chunks_mut(CW * ld)
+                        .zip(right_l[..ncols * ld].chunks_mut(CW * ld))
+                        .zip(ext[je..je + ncols].chunks_mut(CW))
+                        .filter(|(_, ex)| ex.iter().any(|e| e.0 < rmax && j0 < e.1))
+                        .collect();
                     if par && ncols * (pe - j0) > 16384 {
-                        rh.par_chunks_mut(CW * ld)
-                            .zip(rl.par_chunks_mut(CW * ld))
-                            .zip(ex.par_chunks_mut(CW))
-                            .for_each(task);
+                        busy.into_par_iter().for_each(task);
                     } else {
-                        rh.chunks_mut(CW * ld)
-                            .zip(rl.chunks_mut(CW * ld))
-                            .zip(ex.chunks_mut(CW))
-                            .for_each(task);
+                        busy.into_iter().for_each(task);
                     }
                     j0 = je;
                 }
