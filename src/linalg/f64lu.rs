@@ -1,25 +1,22 @@
 //! The same blocked LU in plain f64, for the mixed-precision Newton step (an f64 Jacobian).
-use super::ddlu::{nonzero_rows, CW, NB, NC};
+use super::ddlu::{nonzero_rows, swap_moves, CW, NB, NC};
 use super::{fma_rows, pivot_search, rows_in, DDLu};
 use crate::simd::{self, Kernel, Simd};
 use crate::v8::V8;
 use rayon::prelude::*;
 
 /// the row interchanges of one panel on a column whose bits are zero outside the rows [e.0, e.1), except that rows e.1
-/// on hold one pattern where e.2: those that can change a bit, e grown to cover the rows they write
+/// on hold a negative zero where e.2: those that move bits, e grown to cover the rows they write
 #[inline(always)]
 fn swap_rows_f64(a: &mut [f64], e: &mut (usize, usize, bool), j0: usize, pv: &[usize]) {
     for (c, &p) in pv.iter().enumerate() {
         let k = j0 + c;
-        // k < p: a swap of two rows above the hull, or of two below it, changes nothing; with zero bits below
-        // the hull, neither row in it is enough
-        let inside = |r: usize| e.0 <= r && r < e.1;
-        let keep = if e.2 {
-            p < e.0 || k >= e.1
-        } else {
-            !inside(k) && !inside(p)
-        };
-        if p != k && !keep {
+        let z = if e.2 { (-0.0f64).to_bits() } else { 0 };
+        if p != k
+            && swap_moves((e.0, e.1), !e.2, k, p, |r, below| {
+                a[r].to_bits() == if below { z } else { 0 }
+            })
+        {
             a.swap(k, p);
             e.0 = e.0.min(k);
             e.1 = e.1.max(p + 1);

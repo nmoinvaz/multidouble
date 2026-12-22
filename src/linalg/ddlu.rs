@@ -111,17 +111,46 @@ pub(super) fn nonzero_rows(h: &[f64], l: &[f64]) -> (usize, usize) {
     }
 }
 
-/// the row interchanges of one panel on a column whose bits are zero outside the rows e: those with a row inside e,
-/// e grown to cover the rows they write (a swap of two zero bit patterns changes nothing)
+/// Whether the interchange of rows k < p moves bits in a column whose bits are zero above row e.0 and, from row e.1 on,
+/// zero too where tail_zero (else one other pattern): is_bg(r, below) tells whether row r of the hull holds the pattern
+/// of the rows above it (below false) or below it, and is read only when exactly one of the rows lies in the hull.
+#[inline(always)]
+pub(super) fn swap_moves(
+    e: (usize, usize),
+    tail_zero: bool,
+    k: usize,
+    p: usize,
+    is_bg: impl Fn(usize, bool) -> bool,
+) -> bool {
+    let (ka, kb, pa, pb) = (k < e.0, k >= e.1, p < e.0, p >= e.1);
+    if (ka && pa) || (kb && pb) {
+        return false;
+    }
+    if ka && pb {
+        return !tail_zero;
+    }
+    if !ka && !kb && !pa && !pb {
+        return true;
+    }
+    // one row in the hull: the other holds its region's pattern
+    if ka {
+        !is_bg(p, false)
+    } else {
+        !is_bg(k, true)
+    }
+}
+
+/// the row interchanges of one panel on a column whose bits are zero outside the rows e: those that move bits, e grown
+/// to cover the rows they write
 #[inline(always)]
 fn swap_rows(h: &mut [f64], l: &mut [f64], e: &mut (usize, usize), j0: usize, pv: &[usize]) {
     for (c, &p) in pv.iter().enumerate() {
         let k = j0 + c;
-        if p != k && ((e.0 <= k && k < e.1) || (e.0 <= p && p < e.1)) {
+        if p != k && swap_moves(*e, true, k, p, |r, _| h[r].to_bits() == 0 && l[r].to_bits() == 0) {
             h.swap(k, p);
             l.swap(k, p);
-            e.0 = e.0.min(k.min(p));
-            e.1 = e.1.max(k.max(p) + 1);
+            e.0 = e.0.min(k);
+            e.1 = e.1.max(p + 1);
         }
     }
 }
