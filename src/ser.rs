@@ -290,7 +290,8 @@ impl<T: Real, const K: usize> Ser<T, K> {
     ///
     /// # Panics
     ///
-    /// When self is the zero series. A negative a_0 gives NaN, as the type's `sqrt` does.
+    /// When self is the zero series. A negative a_0 gives NaN, as the type's `sqrt` does. A zero a_0 with `n` > 1 gives
+    /// infinities or NaN, as in [`Ser::recip`]: such a series has no power series square root.
     pub fn sqrt(&self) -> Self {
         assert!(self.n >= 1, "sqrt of the zero series");
         let mut o = Self::zero();
