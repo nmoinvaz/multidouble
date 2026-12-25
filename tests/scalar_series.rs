@@ -251,6 +251,12 @@ fn check_recip<T: Bits, const K: usize>() -> Fails {
             format!("{} K={K} powi(-3) k={k}", T::NAME)
         });
     }
+    let tiny = Ser::<T, K>::cst(T::from_f64(2f64.powi(512))).powi(-2).get(0);
+    note(
+        &mut f,
+        tiny.is_finite() && same(tiny, T::from_f64(2f64.powi(-1024))),
+        || format!("{} K={K} (2^512)^-2 is {tiny:?}, not 2^-1024", T::NAME),
+    );
     f
 }
 
@@ -590,10 +596,10 @@ fn digests_are_the_same_on_every_build() {
 }
 
 const PINNED_DIGESTS: [u64; 4] = [
-    0xd8bf2911fbbf3f6f,
-    0xfa60da9c597cd4cb,
-    0xd36852f3f34ed527,
-    0xa3d6bf36aa96fb57,
+    0xd387b107e2c2d1af,
+    0x87d088a0ed0b1820,
+    0x5d03bcedd5ad15e2,
+    0xe8fdbc2ff52685af,
 ];
 
 // ---- the accumulator control ----
