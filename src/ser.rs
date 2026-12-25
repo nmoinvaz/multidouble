@@ -249,15 +249,17 @@ impl<T: Real, const K: usize> Ser<T, K> {
         self.mul_of(&d.recip())
     }
 
-    /// self^e by binary powering (`mul`), the reciprocal of the positive power for e < 0, and the constant 1 for e = 0
+    /// self^e by binary powering (`mul`), the power of the reciprocal for e < 0, and the constant 1 for e = 0
     ///
     /// # Panics
     ///
     /// For e < 0 when self is the zero series.
     pub fn powi(&self, e: i32) -> Self {
         if e < 0 {
-            let p = self.powu(e.unsigned_abs());
-            return if mutate::on(mutate::POWI_NEG_ABS) { p } else { p.recip() };
+            if mutate::on(mutate::POWI_NEG_ABS) {
+                return self.powu(e.unsigned_abs());
+            }
+            return self.recip().powu(e.unsigned_abs());
         }
         self.powu(e as u32)
     }
