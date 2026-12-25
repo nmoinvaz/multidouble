@@ -70,6 +70,7 @@ storage, and `from_raw` checks and restores it.
 | `dual::Dun<N>`, `dual::Qun<N>`, `dual::Oun<N>` | a double-, quad- or octo-double value with N tangents of its precision, each bit for bit the tangent of a `Du`, `Qu` or `Ou` evaluation |
 | `dual::Dc` | a double-double value with a complex tangent |
 | `jet::Jet<N>`, `jet::QJet<N>`, `jet::OJet<N>` | a truncated power series in one variable, with N coefficients in double-double, quad-double or octo-double |
+| `ser::Ser<T, K>` | a scalar truncated power series over `real::Real` (`f64`, double-double, quad-double, octo-double): K coefficients and a count `n` of the leading nonzero ones, with `+`, `-`, `*`, `/`, negation, `scale`, `add_scalar`, `recip`, `powi`, `sqrt`, `eval`, `shifted` and `ser::taylor_shift` |
 | `dual::F8` | 8 lanes of plain `f64` values, the cheapest lane type |
 | `dual::Counted<L>` | any lane type with every operation counted by kind |
 
@@ -91,6 +92,13 @@ its recurrence with exact integer weights, one order at a time with `Lane::powr_
 field, and `field::cs_powr` forms one coefficient of the power of a series of fields. The recurrence loses digits with
 the order where the power's coefficients fall faster than its terms, as near a double zero of x or for a series that
 falls like 1 / k!.
+
+`ser::Ser<T, K>` is the series of code that integrates by Taylor expansion with a scalar number type of its own: it is generic over
+`Real`, of any length K, and `n` keeps a constant or a linear function cheap in a product. The coefficients of `*`, `recip` and
+`sqrt` are Cauchy sums through the type's accumulator (`DdAcc`, `QdAcc`, `OdAcc`; plain for `f64`), which keeps a cancelling sum that the
+plain sum of products loses in octo-double (in double- and quad-double both forms sit at the same floor); `ser::taylor_shift` is
+Horner's synthetic division in the type's own operations. `jet::Series`, `QSeries` and `OSeries` are the jets' parameter arithmetic
+and are unchanged.
 
 The dual numbers give a derivative to within the precision's own rounding, with no step to choose, where central
 differences at their best step lose about a third of the digits:
