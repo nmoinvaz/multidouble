@@ -251,10 +251,13 @@ fn check_recip<T: Bits, const K: usize>() -> Fails {
             format!("{} K={K} powi(-3) k={k}", T::NAME)
         });
     }
-    let tiny = Ser::<T, K>::cst(T::from_f64(2f64.powi(512))).powi(-2).get(0);
+    // 2^512 and 2^-1024 from their bits: f64::powi is not exact in every build
+    let tiny = Ser::<T, K>::cst(T::from_f64(f64::from_bits(1535 << 52)))
+        .powi(-2)
+        .get(0);
     note(
         &mut f,
-        tiny.is_finite() && same(tiny, T::from_f64(2f64.powi(-1024))),
+        tiny.is_finite() && same(tiny, T::from_f64(f64::from_bits(1 << 50))),
         || format!("{} K={K} (2^512)^-2 is {tiny:?}, not 2^-1024", T::NAME),
     );
     f
