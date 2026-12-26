@@ -260,7 +260,7 @@ to, its order $i + j$. The five levels $0, \dots, 4$ are renormalized into four 
 \end{algorithmic}
 \end{algorithm}
 
-Addition works the same way: level $i$ starts as $\TwoSum(a_i, b_i)$, and each error is carried down. The product and
+Addition works the same way: $\TwoSum(a_i, b_i)$ starts level $i$, and each error is carried down. The product and
 the sum of an expansion and a single floating-point number use the same scheme with fewer terms. The appendix lists
 all four operations.
 
@@ -598,6 +598,7 @@ cited there, and the build fails on a proof left unfinished.
 % columns of the references.
 \renewcommand{\dblfloatpagefraction}{0.3}
 \IEEEtriggeratref{26}
+\raggedright
 \begin{thebibliography}{99}
 \bibitem{Priest91} D. M. Priest. Algorithms for arbitrary precision floating point arithmetic. \emph{ARITH-10},
 132--143, 1991. doi:10.1109/ARITH.1991.145549.

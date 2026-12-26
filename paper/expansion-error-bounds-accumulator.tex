@@ -121,9 +121,9 @@ times $u^8|Z|$. Doubling $K$ from $1024$ to $2048$ multiplies the error by $2^{1
 \end{proposition}
 
 \begin{proof}
-Exact computation (\texttt{acc\_construct.py}, inputs in \texttt{out/acc\_p53\_n8\_K2048\_terms.txt}); multidouble's
+Exact computation (\texttt{acc\_\allowbreak construct.py}, inputs in \texttt{out/\allowbreak acc\_\allowbreak p53\_\allowbreak n8\_\allowbreak K2048\_\allowbreak terms.txt}); multidouble's
 \texttt{OdAcc} returns the same eight parts through \texttt{add} and through \texttt{add\_prod} with $b = 1$
-(\texttt{acc\_check/}), and \texttt{acc\_crate\_err.py} recomputes the error from those parts without the emulator.
+(\texttt{acc\_check/}), and \texttt{acc\_\allowbreak crate\_\allowbreak err.py} recomputes the error from those parts without the emulator.
 \end{proof}
 
 The inputs are adversarial: $2048$ random positive terms of the same sizes give errors below $0.004\,u^8W$.
