@@ -4,9 +4,9 @@
 \section{Ratios of integers and products of series and matrices}\label{sec:recip}
 
 A precision-generic power series needs constants such as $1/k$ in its own rounding: \texttt{DD::ONE / k} widened to
-eight parts keeps an error of $2^{-106}$. multidouble's \texttt{recip::ratio\_parts(p, q)} forms $p/q$ as its greedy
-expansion by integer arithmetic, and \texttt{mul\_recip(k)} multiplies by it. Its \texttt{series::Relaxed} sums the
-Cauchy products of a recurrence in van der Hoeven's squares~\cite{vdH02}, \texttt{series::mullow} forms products of
+eight parts keeps an error of $2^{-106}$. multidouble's \texttt{recip::\allowbreak ratio\_parts(p, q)} forms $p/q$ as its greedy
+expansion by integer arithmetic, and \texttt{mul\_recip(k)} multiplies by it. Its \texttt{series::\allowbreak Relaxed} sums the
+Cauchy products of a recurrence in van der Hoeven's squares~\cite{vdH02}, \texttt{series::\allowbreak mullow} forms products of
 series by an exact integer convolution, and \texttt{ozaki} forms products of matrices from exact products of
 residues.
 
@@ -95,7 +95,7 @@ side $2^{\lfloor\log_2 i'\rfloor}$, with $m \ge 2$; a square's $j' \in [s, 2s)$ 
 fixes $m$, so no other square holds it. The square of $(s, m)$ belongs to step $(m + 1)s + 1$ alone.
 \end{proof}
 
-\texttt{series::mullow} multiplies two series block by block, as Arb does~\cite{Johansson17} after van der
+\texttt{series::\allowbreak mullow} multiplies two series block by block, as Arb does~\cite{Johansson17} after van der
 Hoeven~\cite{vdH08}. In a block of spread $h$ it scales the coefficient $a_i$ to $\alpha_i = 2^{k_i}a_i$, $W - h \le
 e_i + k_i \le W$, where $2^{e_i - 1} \le |a_{i,0}| < 2^{e_i}$ and $W = 16t - 2$; rounds each part to an integer; and
 writes their sum as $t$ balanced 16-bit digits, $|d_r| \le 2^{15}$. Binary64 FFTs convolve the digit sequences, and

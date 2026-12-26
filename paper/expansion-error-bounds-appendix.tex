@@ -86,9 +86,9 @@ At $n = 8$ and $p = 53$ these are the octo-double algorithms of multidouble~\cit
 instead of $\TwoSum$ in the second pass when $|\acc| \ge |v_j|$, which by Lemma~\ref{lem:facts}(b) gives the same bits.
 
 \begin{lemma}[standard]\label{lem:facts}
-Under Assumption~\ref{as:fp}: (a) $\TwoSum(a, b) = (s, e)$ satisfies $s + e = a + b$ and $|e| \le \min(|a|, |b|, \us|a+b|)$;
+Under Assumption~\ref{as:fp}: (a) $\TwoSum(a, b)$ returns $(s, e)$ with $s + e = a + b$, and $|e|$ is at most $|a|$, $|b|$ and $\us|a+b|$;
 $e = 0$ if and only if $a + b \in \F$. (b) If $|a| \ge |b|$, $\FastTwoSum(a, b)$ returns the $s$ and $e$ of
-$\TwoSum(a,b)$, up to the sign of a zero $e$. (c) $\TwoProd(a, b) = (p, e)$ satisfies $p + e = ab$, $|e| \le \us|ab|$
+$\TwoSum(a,b)$, up to the sign of a zero $e$. (c) $\TwoProd(a, b)$ returns $(p, e)$ with $p + e = ab$, $|e| \le \us|ab|$
 and $|p| \le (1+u)|ab|$.
 \end{lemma}
 
@@ -777,9 +777,9 @@ $a_ib_{n-i} = 0$ for $2 \le i \le n-1$, so $s_n = u^n$. In step (4) the only non
 Theorem~\ref{thm:t1}(c) the result is $(1, u, \dots, u^{n-1})$. Since $ab = \sum_{k=0}^{2n-3}u^k$, the error is
 $\sum_{k=n}^{2n-3}u^k$.
 
-(b) For ADD, $\TwoSum(1, u^n) = (1, u^n)$ and $\TwoSum(u^i, 0) = (u^i, 0)$, so $s = (1, u, \dots, u^{n-1}, 0)$ and $t =
+(b) For ADD, $\TwoSum(1, u^n)$ returns $(1, u^n)$ and each $\TwoSum(u^i, 0)$ returns $(u^i, 0)$, so $s = (1, u, \dots, u^{n-1}, 0)$ and $t =
 (u^n, 0, \dots, 0)$. The dep of $t_0 = u^n$ from level 1 leaves each $u^m$ in place and carries $u^n$ down, and the
-final rounding sets $s_n = u^n$. For ADDF the chain of $\TwoSum(u^i, u^n) = (u^i, u^n)$ gives the same levels. In both
+final rounding sets $s_n = u^n$. For ADDF, each $\TwoSum(u^i, u^n)$ of the chain returns $(u^i, u^n)$, which gives the same levels. In both
 cases $c = (1, u, \dots, u^n)$, the result is $(1, u, \dots, u^{n-1})$ by Theorem~\ref{thm:t1}(c), and the error is
 $u^n$, while $a + b = \sum_{k=0}^n u^k$.
 
