@@ -59,13 +59,13 @@
 
 \begin{abstract}
 \mdseries A floating-point expansion stores a number as an unevaluated sum of several machine numbers, which
-multiplies the hardware precision. Known bounds for generalizations of the quad-double scheme of Hida,
-Li and Bailey grow like $2^n$ in the number of parts $n$. We analyze a scheme of this
-style that uses the error-free TwoSum throughout, which at eight parts is the octo-double arithmetic of the
-multidouble library. Its sum, product and quotient err by at most $u^n$ times the exact result, where $u$ is the unit
-roundoff: the bound of rounding to a format with $n$ times the precision, plus a small second term. Simple inputs
-reach this bound. The analysis extends to dot products, the square root and five elementary functions. The proofs rest on an analysis of renormalization that accepts its input terms in any
-order, and most of them are checked in Lean~4.
+multiplies the hardware precision. Known bounds for generalizations of the quad-double scheme of Hida, Li and Bailey
+grow like $2^n$ in the number of parts $n$. We analyze a variant that uses error-free TwoSum throughout, which at
+eight parts is the octo-double arithmetic of the multidouble library. Its sum, product and quotient err by at most
+$u^n$ times the exact result, where $u$ is the unit roundoff: the bound of rounding to a format with $n$ times the
+precision, plus a second term, measured against the operands for sums, that is small up to ten parts in binary64.
+Simple inputs reach this bound. The analysis extends to dot products, the square root and five elementary functions.
+The proofs rest on an analysis of renormalization that accepts its terms in any order, and most are checked in Lean~4.
 \end{abstract}
 
 \section{Introduction}
@@ -98,7 +98,7 @@ We prove bounds for one scheme of this style, with $\TwoSum$ throughout, for eve
 $n = 4$, and Section~\ref{sec:qd} lists the differences:
 \begin{itemize}
 \item addition and multiplication of two expansions, and of an expansion and a floating-point number, are accurate to
-  $u^n$ relative, plus a small second term (Theorem~\ref{thm:main}), a leading constant of 1 where the bounds known
+  $u^n$ relative, plus a second term that is small up to ten parts in binary64 (Theorem~\ref{thm:main}), a leading constant of 1 where the bounds known
   for other generalizations have $2^n$ and more;
 \item division is accurate to $u^n$, and the square root to $3u^n$ at $n = 8$ (Theorem~\ref{thm:divsqrt});
 \item simple inputs reach the bound $u^n$ for the sum, the product and the quotient, so lowering its leading
