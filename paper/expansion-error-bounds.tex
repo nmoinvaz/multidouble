@@ -593,12 +593,11 @@ cited there, and the build fails on a proof left unfinished.
 \input{expansion-error-bounds-checks}
 \input{expansion-error-bounds-lean}
 
-% The tables of the last two appendices come out first, so that the references are not split around them. The Lean
-% table's two floats fill about half a page each: unless each may take a float page, \clearpage leaves the
-% column after one at the height under it. The trigger balances the two columns of the references.
+% The Lean tables sit before the list of their appendix, so they come out before the references and need no
+% \clearpage. Each fills about half a page and may take a float page of its own. The trigger balances the two
+% columns of the references.
 \renewcommand{\dblfloatpagefraction}{0.3}
-\clearpage
-\IEEEtriggeratref{18}
+\IEEEtriggeratref{26}
 \begin{thebibliography}{99}
 \bibitem{Priest91} D. M. Priest. Algorithms for arbitrary precision floating point arithmetic. \emph{ARITH-10},
 132--143, 1991. doi:10.1109/ARITH.1991.145549.
