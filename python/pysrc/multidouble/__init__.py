@@ -250,6 +250,20 @@ def _parts(names, *v):
     return [_f64(x, n) for x, n in zip(v, names)]
 
 
+def qd_matmul(a0, a1, a2, a3, b0, b1, b2, b3):
+    """A B in quad-double: A as four (n, m) part arrays and B as four (m, k) ones, the parts of an entry normalized as a
+    quad-double keeps them (the output of qd_from_mp, qd_op or qd_solve), the same bits on every backend, barring
+    underflow and overflow. From n, m and k of 16 up, and m up to 512, the sums come by Ozaki scheme II, to within about
+    2^-205.8 sum_l |a_il b_lj|; other products add quad-double products. The GIL is released during the product, so
+    products on several Python threads run at the same time. Returns the four parts of A B, (n, k)."""
+    a = _parts(("a0", "a1", "a2", "a3"), a0, a1, a2, a3)
+    b = _parts(("b0", "b1", "b2", "b3"), b0, b1, b2, b3)
+    return _md.qd_matmul(*a, *b)
+
+
+__all__ += ["qd_matmul"]
+
+
 def qd_solve(a0, a1, a2, a3, b0, b1, b2, b3, max_steps=10, control="none"):
     """x with A x = b in quad-double, by LU with partial pivoting (the Rust crate's QDLu: getf2 order below n = 32,
     blocked from there with the trailing products by Ozaki scheme II, its updates 8 rows at a time on the best SIMD
