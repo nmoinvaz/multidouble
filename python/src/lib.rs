@@ -40,6 +40,7 @@ macro_rules! f64_args {
 }
 
 mod dense;
+mod hessenberg;
 mod octo;
 
 type Pair<'py> = (Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<f64>>);
@@ -1328,5 +1329,6 @@ fn _multidouble(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(isa, m)?)?;
     octo::register(m)?;
     dense::register(m)?;
+    hessenberg::register(m)?;
     Ok(())
 }

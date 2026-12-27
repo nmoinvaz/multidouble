@@ -69,6 +69,14 @@ print(md.isa())                           # the SIMD backend in use, detected at
   `"no_swap_sign"` (the sign without its flip per interchange) and, for `qd_logdet`, `"update_dd"` (every trailing
   update rounded to double-double). Both raise `ValueError` for a singular A (an exactly zero pivot), for entries that
   are not finite and for an unknown control.
+- `HessenbergCLu(rows, nb, nblocks, border=0, keep=True, control="none")`: the LU with partial pivoting of a complex
+  double-double matrix of order nb nblocks + border, zero below its first block subdiagonal (blocks of nb) apart from
+  its last `border` rows and columns. `rows(g)` returns block row g as four 2-D float64 arrays (Re hi, Re lo, Im hi,
+  Im lo): for g < nblocks, nb rows by the columns (max(g, 1) - 1) nb to n; for g = nblocks, asked for when
+  `border > 0`, the border rows by all n columns. Only 2 nb + border rows are held while factoring. `.logdet()` gives
+  `(ln|det|, arg det)`, and with `keep` `.solve(brh, brl, bih, bil, transpose=False)` the four parts of x. `control`
+  breaks the elimination for tests' controls: `"skip_update"` or `"no_pivot"`. Raises `ValueError` for a block row of
+  another shape, a singular or non-finite pivot and an unknown control.
 - `ruiz_pow2(a, iters=40)`: integer row and column scalings r, c by Ruiz's iteration in the max norm, powers of two
   chosen without libm (np.frexp), so that diag(2^r) A diag(2^c) has max norm in [1/2, 2) in every nonzero row and
   column; `scale_pow2(r, c, *parts)` applies them to every part of a matrix exactly (raising `ValueError` where an
