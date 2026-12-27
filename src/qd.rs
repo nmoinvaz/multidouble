@@ -883,9 +883,8 @@ impl QD {
     }
 }
 
-/// The parts of a decimal string by greedy round-to-nearest (x0 = RN(v), x1 = RN(v - x0), ...), N of them, for
-/// `QD::parse` and `crate::od::OD::parse`. trunc: the last part rounded toward zero (the control `PARSE_TRUNC`).
-pub(crate) fn parse_parts<const N: usize>(s: &str, trunc: bool) -> Result<[f64; N], String> {
+/// A decimal string as (negative, the digits without leading zeros, the exponent of their last digit).
+pub(crate) fn lex_decimal(s: &str) -> Result<(bool, String, i64), String> {
     let t = s.trim();
     let (neg, body) = match t.as_bytes().first() {
         Some(b'-') => (true, &t[1..]),
@@ -909,8 +908,15 @@ pub(crate) fn parse_parts<const N: usize>(s: &str, trunc: bool) -> Result<[f64; 
         return Err(format!("{s}: not a decimal number"));
     }
     let digits = format!("{ip}{fp}");
-    let digits = digits.trim_start_matches('0');
-    let e10 = exp.saturating_sub(fp.len() as i64);
+    let digits = digits.trim_start_matches('0').to_string();
+    Ok((neg, digits, exp.saturating_sub(fp.len() as i64)))
+}
+
+/// The parts of a decimal string by greedy round-to-nearest (x0 = RN(v), x1 = RN(v - x0), ...), N of them, for
+/// `QD::parse` and `crate::od::OD::parse`. trunc: the last part rounded toward zero (the control `PARSE_TRUNC`).
+pub(crate) fn parse_parts<const N: usize>(s: &str, trunc: bool) -> Result<[f64; N], String> {
+    let (neg, digits, e10) = lex_decimal(s)?;
+    let digits = digits.as_str();
     // the value n 10^e10 lies in [10^(e10 + D - 1), 10^(e10 + D)) for n's D digits: from 1e309 it rounds to the
     // infinity and below 1e-325 to the zero, given here without forming 10^|e10|
     let d = digits.len() as i64;
@@ -965,16 +971,17 @@ pub(crate) fn parse_parts<const N: usize>(s: &str, trunc: bool) -> Result<[f64; 
 /// The exact sum of the parts x in scientific notation with `digits` significant digits, correctly rounded (half to
 /// even), for `QD::to_sci` and `crate::od::OD::to_sci`.
 pub(crate) fn sci_parts(x: &[f64], digits: usize) -> String {
-    let digits = digits.max(1);
     if !x.iter().all(|v| v.is_finite()) {
         return format!("{}", x.iter().fold(0.0, |s, v| s + v));
     }
-    let v = Dy::sum(x);
-    let sign = if v.neg || (v.is_zero() && x[0].is_sign_negative()) {
-        "-"
-    } else {
-        ""
-    };
+    sci_dy(&Dy::sum(x), x[0].is_sign_negative(), digits)
+}
+
+/// The exact value v in scientific notation with `digits` significant digits, correctly rounded (half to even); a zero
+/// prints with a minus sign when `zero_neg`.
+pub(crate) fn sci_dy(v: &Dy, zero_neg: bool, digits: usize) -> String {
+    let digits = digits.max(1);
+    let sign = if v.neg || (v.is_zero() && zero_neg) { "-" } else { "" };
     if v.is_zero() {
         return format!(
             "{sign}{}e+00",

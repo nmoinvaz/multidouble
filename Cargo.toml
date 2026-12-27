@@ -73,3 +73,7 @@ harness = false
 [[bench]]
 name = "series"
 harness = false
+
+[[bench]]
+name = "big"
+harness = false
