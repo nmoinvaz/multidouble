@@ -19,6 +19,9 @@
 //!   fraction bits with the bits of exact integer arithmetic for |x_0| up to 2^52, and of their lanes [`dv::DV`],
 //!   [`qv::QV`] and [`ov::OV`], each lane bitwise the scalar function of its value.
 //! * [`exact`]: exact dyadic and decimal arithmetic, the reference the tests compare against.
+//! * [`big::Big`]: a binary floating-point number of N 64-bit limbs (128 to 960 bits) with an `i64` exponent, in integer
+//!   arithmetic only, correctly rounded `+ - * /` and `sqrt`, an accumulator ([`big::BigAcc`]) that keeps each product at
+//!   full length and rounds a sum of products once, and [`real::Real`] for [`ser::Ser`].
 //! * [`ball`]: ball arithmetic on double-double numbers ([`ball::Ball`], a midpoint and a radius), whose results
 //!   contain the exact ones, from the proved error bounds of the double-double algorithms: the arithmetic of
 //!   computer-assisted proofs.
@@ -99,6 +102,7 @@
 
 pub mod any_order;
 pub mod ball;
+pub mod big;
 pub mod dd;
 pub mod dense;
 pub mod dot;
