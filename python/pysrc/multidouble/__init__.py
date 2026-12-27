@@ -175,7 +175,8 @@ def dd_matmul(ah, al, bh, bl, fast=False):
     two give the same entries except within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding. With fast=True
     each entry is dd_dot with fast of a row of A and a column of B, column j bitwise dd_matvec(A, B[:, j], fast), to
     within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|, in about 65% of the default's time
-    at n = 256 on an Apple M5. Returns the (hi, lo) arrays of A B, (n, k)."""
+    at n = 256 on an Apple M5. Returns the (hi, lo) arrays of A B, (n, k). The GIL is released during the product, so
+    products on several Python threads run at the same time."""
     return _md.dd_matmul(ah, al, bh, bl, fast)
 
 
