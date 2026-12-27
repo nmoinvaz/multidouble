@@ -572,7 +572,8 @@ type Pair2<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<f64>>);
 /// A B in double-double, as `multidouble::dot::dd_matmul`: A as (n, m) and B as (m, k) row-major hi and lo arrays,
 /// the same bits on every backend, barring underflow and overflow. By default each entry is its sum rounded once to
 /// double-double, from n, m and k of `dot::OZAKI_MIN` up by Ozaki scheme II; with fast, each entry is `dd_dot` with
-/// fast of a row of A and a column of B. Returns the (hi, lo) arrays of A B, (n, k).
+/// fast of a row of A and a column of B. Returns the (hi, lo) arrays of A B, (n, k). The GIL is released during the
+/// product, so products on several Python threads run at the same time.
 #[pyfunction]
 #[pyo3(signature = (ah, al, bh, bl, fast = false))]
 fn dd_matmul<'py>(
@@ -594,10 +595,10 @@ fn dd_matmul<'py>(
     if n.checked_mul(k).is_none() {
         return Err(PyValueError::new_err("A B's n k entries overflow"));
     }
-    let a = (rows(&ah, "ah")?, rows(&al, "al")?);
-    let b = (rows(&bh, "bh")?, rows(&bl, "bl")?);
-    // with the GIL held, as the elementwise functions: the slices borrow the input arrays
-    let (oh, ol) = dot::dd_matmul(n, m, k, a, b, fast);
+    // copies, as another thread may write to the arrays while the GIL is released
+    let own = |x: &PyReadonlyArray2<'_, f64>, name: &str| rows(x, name).map(<[f64]>::to_vec);
+    let (a, b) = ((own(&ah, "ah")?, own(&al, "al")?), (own(&bh, "bh")?, own(&bl, "bl")?));
+    let (oh, ol) = py.detach(|| dot::dd_matmul(n, m, k, (&a.0, &a.1), (&b.0, &b.1), fast));
     let shape = |v: Vec<f64>| {
         numpy::ndarray::Array2::from_shape_vec((n, k), v).map_err(|e| PyValueError::new_err(e.to_string()))
     };
