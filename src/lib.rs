@@ -69,7 +69,8 @@
 //!   ([`linalg::ODLu`], for those too ill-conditioned for quad-double), solves,
 //!   transpose solves, solves refined to quad-double and Gram matrices, the sign and log-determinant of a real matrix
 //!   ([`linalg::DDLu::logdet`], [`linalg::QDLu::logdet`]) and the determinant of a complex one
-//!   ([`linalg::clu_logdet`]); [`linalg::lu_rect_f64`], the f64 LU of the
+//!   ([`linalg::clu_logdet`]); the LU of a complex double-double block upper Hessenberg matrix with dense borders
+//!   ([`linalg::HessenbergCLu`]); [`linalg::lu_rect_f64`], the f64 LU of the
 //!   first columns of a rectangular block (the step of a block LU), and [`linalg::StaircaseLu`], the LU of a staircase
 //!   system with global parameters (the Newton system of multiple shooting) built from those steps.
 //! * [`dot`]: double-double dot products, matrix-vector products and matrix products ([`dot::dd_dot`],

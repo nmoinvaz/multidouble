@@ -6,8 +6,9 @@
 //! octo-double by `QDLu::solve_refined`) and octo-double (`ODLu`) for systems too ill-conditioned for the precision
 //! below, octo-double solves by a quad-double LU refined in octo-double (`ODMixedLu`). Also the f64 LU of a block of
 //! columns (`lu_rect_f64`) and of a staircase system (`StaircaseLu`), the sign and log-determinant of a real matrix in
-//! double-double and quad-double (`DDLu::logdet`, `QDLu::logdet`), and the log-determinant and pivots of a complex
-//! double-double matrix (`clu_logdet`, `clu_pivots`).
+//! double-double and quad-double (`DDLu::logdet`, `QDLu::logdet`), the log-determinant and pivots of a complex
+//! double-double matrix (`clu_logdet`, `clu_pivots`), and the LU of a complex double-double block upper Hessenberg
+//! matrix with dense borders (`HessenbergCLu`).
 use crate::dd::{two_prod, two_sum, DD};
 use crate::dv::{self, DV};
 use crate::qd::QD;
@@ -22,6 +23,7 @@ mod clu;
 mod clu_pivot_tests;
 mod ddlu;
 mod f64lu;
+mod hessclu;
 #[cfg(test)]
 mod od_lu_tests;
 mod odlu;
@@ -33,6 +35,7 @@ mod tests;
 pub use clu::{clu_logdet, clu_logdet_control, clu_pivots, clu_pivots_control, CluControl, CluPivots};
 pub use ddlu::{gram, hull_control, lu_rect_dd, DDLu, DdLuControl, BLOCKED_MIN};
 pub use f64lu::lu_rect_f64;
+pub use hessclu::{HessenbergCLu, HessenbergControl};
 pub use odlu::{ODLu, ODMixedLu, OdLuControl, OdMixed, OdMixedControl, OD_BLOCKED_MIN, OD_REFINE_STEPS};
 pub(crate) use qdlu::SME_MIN_N;
 pub use qdlu::{QDLu, QdLuControl, QdRefineControl, QdRefined, QD_BLOCKED_MIN, QD_REFINE_STEPS};

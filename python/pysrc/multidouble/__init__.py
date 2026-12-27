@@ -13,6 +13,8 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry its sum rounded once to
   double-double, from n, m and k of 128 up by Ozaki scheme II; both take ``fast`` as
   ``dd_dot`` does;
+- ``HessenbergCLu``: the LU of a complex double-double block upper Hessenberg matrix with dense borders, its
+  determinant and solves, the matrix given block row by block row;
 - ``dd_horner``: sum_k c_k a^k by Horner's rule in double-double at a float a, each step ``dd_add(c_k, dd_scale(p,
   a))`` bit for bit;
 - ``dd_solve``: x with A x = b by LU with partial pivoting, A and b in double-double, refined in quad-double to x
@@ -248,6 +250,40 @@ def _parts(names, *v):
     """each of the arrays v converted by _f64 under its name, e.g. the four parts a0, a1, a2, a3 of a quad-double
     array"""
     return [_f64(x, n) for x, n in zip(v, names)]
+
+
+class HessenbergCLu:
+    """The LU with partial pivoting of a complex double-double block upper Hessenberg matrix with dense borders (the
+    Rust crate's HessenbergCLu). T is of order n = nb nblocks + border: its leading nb nblocks square is zero below
+    its first block subdiagonal, its last border rows and columns are dense. rows(g) returns block row g of T as four
+    2-D float64 arrays (Re hi, Re lo, Im hi, Im lo): for g < nblocks, nb rows by the columns (max(g, 1) - 1) nb to n;
+    for g = nblocks, asked for when border > 0, the border rows by all n columns. Only 2 nb + border rows are held
+    while factoring. keep: hold the factors, for solve. control: "none", or "skip_update" or "no_pivot" (breakages for
+    the tests' controls). The same bits on every backend. Raises ValueError for a block row of another shape, or a
+    singular or non-finite pivot."""
+
+    def __init__(self, rows, nb, nblocks, border=0, keep=True, control="none"):
+        def block_row(g):
+            return tuple(_f64(a, "a block row") for a in rows(g))
+
+        self._lu = _md.HessenbergCLu(block_row, int(nb), int(nblocks), int(border), bool(keep), str(control))
+
+    @property
+    def n(self):
+        """the order of T"""
+        return self._lu.n
+
+    def logdet(self):
+        """(ln|det T|, arg det T in (-pi, pi]) from the pivots rounded to f64"""
+        return self._lu.logdet()
+
+    def solve(self, brh, brl, bih, bil, transpose=False):
+        """x with T x = b, or T^T x = b (no conjugation) when transpose: b and the returned x as four arrays of length
+        n (Re hi, Re lo, Im hi, Im lo)"""
+        return self._lu.solve(*_parts(("brh", "brl", "bih", "bil"), brh, brl, bih, bil), bool(transpose))
+
+
+__all__ += ["HessenbergCLu"]
 
 
 def qd_matmul(a0, a1, a2, a3, b0, b1, b2, b3):
