@@ -35,6 +35,10 @@ print(md.isa())                           # the SIMD backend in use, detected at
   `dd_matvec(A, B[:, j])`. The two give the same entries except within about 2^-142 sum_l |a_il b_lj| of a midpoint of
   the rounding. With `fast=True` each entry is a `dd_dot` with `fast=True`, column j bitwise `dd_matvec(A, B[:, j],
   fast=True)`, in about 65% of the default's time at n = 256 on an M5.
+- `qd_matmul(a0, a1, a2, a3, b0, b1, b2, b3)`: A B in quad-double, A as four (n, m) and B as four (m, k) part arrays,
+  the parts of an entry normalized. From n, m and k of 16 up (and m up to 512) the sums come by Ozaki scheme II, within
+  about 2^-205.8 sum_l |a_il b_lj|. It and `dd_matmul` release the GIL, so products on several Python threads run at
+  the same time.
 - `dd_horner(ch, cl, a)`: sum_k c_k a^k by Horner's rule in double-double at a float a, the coefficients c_0, ..., c_N
   as sequences of N + 1 hi and lo arrays of one length n or as (N + 1, n) arrays, each step `dd_add(c_k, dd_scale(p,
   a))` bit for bit, 8 values at a time; returns the (hi, lo) arrays of the n sums. Float64 powers a**k would carry

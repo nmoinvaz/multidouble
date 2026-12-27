@@ -119,6 +119,7 @@ pub mod pack;
 pub mod powr;
 pub mod precision;
 pub mod qd;
+pub mod qdmat;
 pub mod qv;
 pub mod real;
 pub mod recip;

@@ -605,6 +605,54 @@ fn dd_matmul<'py>(
     Ok((shape(oh)?.into_pyarray(py), shape(ol)?.into_pyarray(py)))
 }
 
+type Quad2<'py> = (
+    Bound<'py, PyArray2<f64>>,
+    Bound<'py, PyArray2<f64>>,
+    Bound<'py, PyArray2<f64>>,
+    Bound<'py, PyArray2<f64>>,
+);
+
+/// A B in quad-double, as `multidouble::qdmat::qd_matmul`: A as (n, m) and B as (m, k) row-major arrays of the four
+/// parts, normalized as a quad-double keeps them, the same bits on every backend. Returns the four parts of A B, (n,
+/// k). The GIL is released during the product.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+fn qd_matmul<'py>(
+    py: Python<'py>,
+    a0: PyReadonlyArray2<'py, f64>,
+    a1: PyReadonlyArray2<'py, f64>,
+    a2: PyReadonlyArray2<'py, f64>,
+    a3: PyReadonlyArray2<'py, f64>,
+    b0: PyReadonlyArray2<'py, f64>,
+    b1: PyReadonlyArray2<'py, f64>,
+    b2: PyReadonlyArray2<'py, f64>,
+    b3: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Quad2<'py>> {
+    let (n, m, k) = (a0.shape()[0], a0.shape()[1], b0.shape()[1]);
+    if [&a0, &a1, &a2, &a3].iter().any(|p| p.shape() != [n, m])
+        || [&b0, &b1, &b2, &b3].iter().any(|p| p.shape() != [m, k])
+    {
+        return Err(PyValueError::new_err(
+            "A must be (n, m) and B (m, k), each the same in all four parts",
+        ));
+    }
+    if n.checked_mul(k).is_none() {
+        return Err(PyValueError::new_err("A B's n k entries overflow"));
+    }
+    // copies, as another thread may write to the arrays while the GIL is released
+    let own = |x: &PyReadonlyArray2<'_, f64>, name: &str| rows(x, name).map(<[f64]>::to_vec);
+    let a = [own(&a0, "a0")?, own(&a1, "a1")?, own(&a2, "a2")?, own(&a3, "a3")?];
+    let b = [own(&b0, "b0")?, own(&b1, "b1")?, own(&b2, "b2")?, own(&b3, "b3")?];
+    let c = py
+        .detach(|| multidouble::qdmat::qd_matmul(n, m, k, [&a[0], &a[1], &a[2], &a[3]], [&b[0], &b[1], &b[2], &b[3]]));
+    let [c0, c1, c2, c3] = c.map(|v| {
+        numpy::ndarray::Array2::from_shape_vec((n, k), v)
+            .map(|v| v.into_pyarray(py))
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    });
+    Ok((c0?, c1?, c2?, c3?))
+}
+
 /// y + a x elementwise in quad-double for quad-double arrays x and y (four float64 arrays each, the parts
 /// normalized as a quad-double keeps them, e.g. the output of `qd_add_dd`) and a float a: each element times a and
 /// the sum in quad-double, 8 at a time on the best SIMD backend, bitwise the same on every backend. Returns the four
@@ -1267,6 +1315,7 @@ fn _multidouble(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dd_dot, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matvec, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matmul, m)?)?;
+    m.add_function(wrap_pyfunction!(qd_matmul, m)?)?;
     m.add_function(wrap_pyfunction!(dd_horner, m)?)?;
     m.add_class::<PyDdLu>()?;
     m.add_function(wrap_pyfunction!(qd_solve, m)?)?;
