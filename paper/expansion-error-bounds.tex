@@ -62,8 +62,8 @@
 hardware precision. Known bounds for generalizations of Hida, Li and Bailey's quad-double scheme grow like $2^n$ in
 the number of parts $n$. We analyze a variant with error-free TwoSum throughout, which at eight parts is the
 multidouble library's octo-double arithmetic. Its sum, product and quotient err by at most $u^n$ times the exact
-result, where $u$ is the unit roundoff: the bound of rounding to $n$ times the precision, plus a second term, measured
-against the operands for sums, that is small up to ten parts in binary64. Simple inputs reach this bound. The
+result, the bound of rounding to $n$ times the precision ($u$ the unit roundoff), plus a second term, measured against
+the operands for sums, that is small up to ten parts in binary64. Simple inputs reach this bound. The
 analysis extends to dot products, the square root and five elementary functions. The proofs rest on an analysis of
 renormalization that accepts terms in any order, and most are checked in Lean~4.
 \end{abstract}
