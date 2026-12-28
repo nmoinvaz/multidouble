@@ -2,10 +2,11 @@
 //! shares no code with the algorithms).
 //!
 //! Pass, fixed before the first run, for N = 2, 3, 4, 7, 8, 10, 13, 14 and 15:
-//! * `+`, `-`, `*`: bit for bit the exact result rounded to nearest even (`Big::from_dy`), on random significands with
-//!   random exponents and sign, with runs of all-ones and all-zero limbs (carries over all limbs), exponent gaps of
-//!   0, 1, 2, 63, 64, 65, 64 N - 1, 64 N, 64 N + 1, 64 N + 64, 64 N + 130 and 10^5 bits, massive cancellation
-//!   (operands that differ in the low limbs only), and exact ties;
+//! * `+`, `-`, `*` (also for N = 5, 6, 9, 11 and 12, so that the product of every N runs): bit for bit the exact
+//!   result rounded to nearest even (`Big::from_dy`), on random significands with random exponents and sign, with runs
+//!   of all-ones and all-zero limbs (carries over all limbs), exponent gaps of 0, 1, 2, 63, 64, 65, 64 N - 1, 64 N,
+//!   64 N + 1, 64 N + 64, 64 N + 130 and 10^5 bits, massive cancellation (operands that differ in the low limbs only),
+//!   and exact ties;
 //! * `/`: the quotient is the correctly rounded one: the exact quotient lies within half an ulp of it, checked by
 //!   multiplying back with exact arithmetic; the exact quotients of integers are exact;
 //! * `sqrt`: the root is correctly rounded: the radicand lies between the squares of the midpoints on either side;
@@ -280,7 +281,13 @@ fn all(seed: u64) -> Result<(), String> {
     suite::<10>(seed)?;
     suite::<13>(seed)?;
     suite::<14>(seed)?;
-    suite::<15>(seed)
+    suite::<15>(seed)?;
+    // every N has its own unrolled product
+    arith::<5>(seed, 240)?;
+    arith::<6>(seed, 240)?;
+    arith::<9>(seed, 240)?;
+    arith::<11>(seed, 240)?;
+    arith::<12>(seed, 240)
 }
 
 #[test]
