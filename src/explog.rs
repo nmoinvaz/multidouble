@@ -1169,9 +1169,9 @@ fn ln_of_f64_dd(x: f64) -> f64 {
 }
 
 /// log2 x of a positive f64 as `DD::ln` over the double-double ln 2 (`LN2_DD`), rounded once to f64: before that
-/// rounding within (15.351 + 15 + 0.07) u^2 + O(u^3) < 31 u^2 relative and 2^-1070 (the ln's bound, the quotient's
-/// 15 u^2 + 56 u^3 and `LN2_DD`'s 0.067 u^2), so the same bits on every platform, which the platform's libm `log2`
-/// does not give
+/// rounding within (15.351 + 1 + 0.07) u^2 + O(u^3) < 17 u^2 relative and 2^-1070 (the ln's bound, the quotient's
+/// u^2 + 64 u^3, which the tests check, and `LN2_DD`'s 0.067 u^2), so the same bits on every platform, which the
+/// platform's libm `log2` does not give
 pub(crate) fn log2_f64(x: f64) -> f64 {
     (DD::from_f64(x).ln()
         / DD {
