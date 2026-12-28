@@ -1,8 +1,8 @@
 //! `big::Big<N>`, the binary floating-point number of N 64-bit limbs, against exact arithmetic (`exact::Dy`, which
 //! shares no code with the algorithms).
 //!
-//! Pass, fixed before the first run, for N = 2, 3, 4, 7, 8, 10, 13, 14 and 15:
-//! * `+`, `-`, `*` (also for N = 5, 6, 9, 11 and 12, so that the product of every N runs): bit for bit the exact
+//! Pass, fixed before the first run, for N = 2, 3, 4, 7, 8, 10, 13, 14, 15, 17 and 19:
+//! * `+`, `-`, `*` (also for N = 5, 6, 9, 11, 12, 16 and 18, so that the product of every N runs): bit for bit the exact
 //!   result rounded to nearest even (`Big::from_dy`), on random significands with random exponents and sign, with runs
 //!   of all-ones and all-zero limbs (carries over all limbs), exponent gaps of 0, 1, 2, 63, 64, 65, 64 N - 1, 64 N,
 //!   64 N + 1, 64 N + 64, 64 N + 130 and 10^5 bits, massive cancellation (operands that differ in the low limbs only),
@@ -14,9 +14,10 @@
 //!   exponents spread over 300 bits, and within the stated bound `ulp / 2 + k u` on sums that cancel;
 //! * conversions: f64 (every f64 including subnormals, to and from), double-, quad- and octo-double, other widths, the
 //!   decimal round trip of 100-digit decimals at N = 8, and the known digits of e, pi, ln 2, sqrt 2 and e^(1/2);
-//! * `exp`, `ln`: within 2^8 ulp of the same function at two more limbs, `exp (ln x) = x` within 2^10 ulp;
+//! * `exp`, `ln`: within 2^8 ulp of the same function at two more limbs, `exp (ln x) = x` within 2^10 ulp; `ln 2` at
+//!   N = 19 within 2^4 ulp of 18 atanh(1/26) - 2 atanh(1/4801) + 8 atanh(1/8749);
 //! * the `Real` constants, and `Ser` over `Big<8>`: the series of exp(t) has the coefficients 1 / k!;
-//! * `BigLu`, for N = 2, 4, 8 and 15: planted integer solutions within 2^24 n u, residuals within 8 n u of the size of
+//! * `BigLu`, for N = 2, 4, 8, 15 and 17: planted integer solutions within 2^24 n u, residuals within 8 n u of the size of
 //!   A x and b, entries near 2^2000 and 2^-2000 (beyond f64's range) whose pivot needs a row swap, singular matrices
 //!   reported at their zero pivot, a diagonal shift added exactly, and the same bits as the serial run on one thread
 //!   and on four, for the factors, the solves and `Big::matvec_par`.
@@ -555,6 +556,7 @@ fn all(seed: u64) -> Result<(), String> {
     exps::<2, 4>(seed)?;
     exps::<8, 10>(seed)?;
     exps::<13, 15>(seed)?;
+    exps::<17, 19>(seed)?;
     suite::<2>(seed)?;
     suite::<3>(seed)?;
     suite::<4>(seed)?;
@@ -564,19 +566,47 @@ fn all(seed: u64) -> Result<(), String> {
     suite::<13>(seed)?;
     suite::<14>(seed)?;
     suite::<15>(seed)?;
+    suite::<17>(seed)?;
+    suite::<19>(seed)?;
     // every N has its own unrolled product
     arith::<5>(seed, 240)?;
     arith::<6>(seed, 240)?;
     arith::<9>(seed, 240)?;
     arith::<11>(seed, 240)?;
     arith::<12>(seed, 240)?;
+    arith::<16>(seed, 240)?;
+    arith::<18>(seed, 240)?;
     lu_swaps::<2>(seed)?;
     lu_swaps::<4>(seed)?;
     lu_swaps::<8>(seed)?;
     lu_suite::<2>(seed)?;
     lu_suite::<4>(seed)?;
     lu_suite::<8>(seed)?;
-    lu_suite::<15>(seed)
+    lu_suite::<15>(seed)?;
+    lu_suite::<17>(seed)
+}
+
+/// atanh(1/n) by its series
+fn atanh_inv(n: i64) -> Big<19> {
+    let (n, mut s) = (Big::<19>::from_i64(n), Big::<19>::ZERO);
+    let mut t = Big::<19>::ONE / n;
+    for j in 0..600 {
+        s = s + t / Big::from_i64(2 * j + 1);
+        t = t / (n * n);
+    }
+    s
+}
+
+#[test]
+fn ln2_against_atanh() {
+    let k = Big::<19>::from_i64;
+    let s = k(18) * atanh_inv(26) - k(2) * atanh_inv(4801) + k(8) * atanh_inv(8749);
+    let d = (k(2).ln() - s).abs();
+    assert!(
+        d < Big::pow2(4 - 64 * 19),
+        "off by {:e} ulp",
+        (d * Big::pow2(64 * 19)).to_f64()
+    );
 }
 
 #[test]

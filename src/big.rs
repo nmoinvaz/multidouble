@@ -1,5 +1,5 @@
 //! Binary floating-point numbers of a fixed count of 64-bit limbs, [`Big<N>`]: sign, an `i64` exponent and an `N`-limb
-//! significand (N = 2 to 15, 128 to 960 bits), for the work that outruns octo-double's 424 bits and 1e308 range.
+//! significand (N = 2 to 19, 128 to 1216 bits), for the work that outruns octo-double's 424 bits and 1e308 range.
 //!
 //! The value of a nonzero number is `(-1)^neg · m / 2^(64 N) · 2^exp` with the significand `m` in `[2^(64N-1),
 //! 2^(64N))`: its top bit is always set. Zero has an all-zero significand and has no sign. There are no infinities and
@@ -48,7 +48,7 @@
 //!   limit is the floor), with a root of N + 1 limbs and the remainder as the sticky bit.
 //! * `exp`: x = k ln 2 + r with |r| < 0.7 (k is rounded in f64), e^(r/2^24) - 1 by its Taylor series, then 24 steps y
 //!   -> y (y + 2), each of which adds at most 2 ulp of y to the relative error, and e^x = 2^k (1 + y). ln 2 is c1 + c2,
-//!   c1 its top N - 1 limbs and c2 the rest of its 1024 bits: k c1 has at most 64 N bits and x - k c1 loses nothing, so
+//!   c1 its top N - 1 limbs and c2 the rest of its 1024 bits (1280 above N = 15): k c1 has at most 64 N bits and x - k c1 loses nothing, so
 //!   r's error does not grow with k.
 //! * `ln`: Halley's iteration y -> y + 2 (f - e^y) / (f + e^y) on the significand's fraction f in [0.707, 1.414), whose
 //!   cubic convergence leaves the error of `exp`, then `+ e ln 2`. It starts from the series of 2 atanh((f - 1)/(f + 1))
@@ -71,12 +71,17 @@ mod lu;
 pub use lu::BigLu;
 
 /// the largest N
-pub const MAX_N: usize = 15;
+pub const MAX_N: usize = 19;
 const TMP: usize = 2 * MAX_N + 2;
 const ACC_L: usize = 2 * MAX_N + 2;
+const LN2_N: usize = MAX_N + 1;
 
-/// ln 2 to 1024 bits: a significand in [2^1023, 2^1024) with exponent 0, little-endian
-const LN2: [u64; 16] = [
+/// ln 2 to 1280 bits: a significand in [2^1279, 2^1280) with exponent 0, little-endian
+const LN2: [u64; LN2_N] = [
+    0x7d2e23de1400b396,
+    0xee569d6dfc1efa15,
+    0x610d30f88fe551a2,
+    0x07f4ca11fb5bfb90,
     0xda2d97c50f3fd5c6,
     0x655fa1872f20e3a2,
     0xf5dfa6bd38303248,
@@ -276,6 +281,10 @@ mul_limbs_n! {
     inline(never) mul_limbs_13 13 [0 1 2 3 4 5 6 7 8 9 10 11 12];
     inline(never) mul_limbs_14 14 [0 1 2 3 4 5 6 7 8 9 10 11 12 13];
     inline(never) mul_limbs_15 15 [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14];
+    inline(never) mul_limbs_16 16 [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15];
+    inline(never) mul_limbs_17 17 [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16];
+    inline(never) mul_limbs_18 18 [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17];
+    inline(never) mul_limbs_19 19 [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18];
 }
 
 /// t = a b for N-limb a, b: the 2N limbs of t
@@ -305,6 +314,10 @@ fn mul_limbs<const N: usize>(a: &[u64; N], b: &[u64; N], t: &mut [u64; TMP]) {
         13 => go!(mul_limbs_13),
         14 => go!(mul_limbs_14),
         15 => go!(mul_limbs_15),
+        16 => go!(mul_limbs_16),
+        17 => go!(mul_limbs_17),
+        18 => go!(mul_limbs_18),
+        19 => go!(mul_limbs_19),
         _ => unreachable!(),
     }
 }
@@ -419,7 +432,7 @@ const fn pow2neg(k: usize) -> f64 {
 }
 
 impl<const N: usize> Big<N> {
-    const OK: () = assert!(N >= 2 && N <= MAX_N, "Big<N> needs 2 <= N <= 15");
+    const OK: () = assert!(N >= 2 && N <= MAX_N, "Big<N> needs 2 <= N <= 19");
     /// 0
     pub const ZERO: Self = {
         let () = Self::OK;
@@ -736,13 +749,18 @@ impl<const N: usize> Big<N> {
     /// ln 2 as its top N - 1 limbs and the rest
     fn ln2_parts() -> (Self, Self) {
         let mut top = [0u64; N];
-        top[1..].copy_from_slice(&LN2[17 - N..]);
+        top[1..].copy_from_slice(&LN2[LN2_N + 1 - N..]);
         let c1 = Big {
             neg: false,
             exp: 0,
             m: top,
         };
-        (c1, Self::from_limbs(false, &LN2[..17 - N], -1024))
+        // up to 15 limbs c2 ends at ln 2's 1024th bit, which fixes the bits of `exp`
+        let low = if N <= 15 { LN2_N - 16 } else { 0 };
+        (
+            c1,
+            Self::from_limbs(false, &LN2[low..LN2_N + 1 - N], -64 * (LN2_N - low) as i64),
+        )
     }
 
     /// e^self, within 2^8 ulp for |self| < 2^50 (see the module documentation)
