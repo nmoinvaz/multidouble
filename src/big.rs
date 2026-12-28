@@ -182,26 +182,87 @@ fn round_norm<const N: usize>(neg: bool, exp: i64, t: &[u64], sticky: bool) -> B
     Big { neg, exp, m }
 }
 
-/// t = a b for N-limb a, b: the 2N limbs of t, by rows of partial products
+/// One row of partial products, `w[i..=i + n] += a[i] b`, unrolled.
+macro_rules! mul_row {
+    ($a:ident, $b:ident, $w:ident, $low:ident, $carry:ident, $n:literal, $i:literal, [$($j:literal)*]) => {{
+        let ai = $a[$i] as u128;
+        let mut c = 0u64;
+        $(
+            let p = if $low && $i + $j + 1 < $n { 0 } else { ai * $b[$j] as u128 };
+            let v = p + $w[$i + $j] as u128 + c as u128;
+            $w[$i + $j] = v as u64;
+            c = (v >> 64) as u64;
+        )*
+        $w[$i + $n] = if $carry && $i == 0 { 0 } else { c };
+    }};
+}
+
+/// The product of two n-limb significands by rows, unrolled in full into a local array, which the compiler keeps in
+/// registers: a loop over the rows would pass every row's limbs to the next through memory. `t` stays a fixed-size
+/// array: as a slice, the product at N = 13 and 15 took 16% to 19% longer.
+macro_rules! mul_limbs_n {
+    ($($attr:meta $name:ident $n:literal $is:tt;)*) => {
+        $(
+            #[$attr]
+            fn $name(a: &[u64; $n], b: &[u64; $n], t: &mut [u64; TMP]) {
+                let low = mutate::on(mutate::MUL_DROP_LOW);
+                let carry = mutate::on(mutate::MUL_DROP_CARRY);
+                let mut w = [0u64; 2 * $n];
+                mul_limbs_n!(@rows a, b, w, low, carry, $n, $is, $is);
+                t[..2 * $n].copy_from_slice(&w);
+            }
+        )*
+    };
+    (@rows $a:ident, $b:ident, $w:ident, $low:ident, $carry:ident, $n:literal, [$($i:literal)*], $js:tt) => {
+        $( mul_row!($a, $b, $w, $low, $carry, $n, $i, $js); )*
+    };
+}
+
+mul_limbs_n! {
+    inline(always) mul_limbs_2 2 [0 1];
+    inline(always) mul_limbs_3 3 [0 1 2];
+    inline(always) mul_limbs_4 4 [0 1 2 3];
+    inline(never) mul_limbs_5 5 [0 1 2 3 4];
+    inline(never) mul_limbs_6 6 [0 1 2 3 4 5];
+    inline(never) mul_limbs_7 7 [0 1 2 3 4 5 6];
+    inline(never) mul_limbs_8 8 [0 1 2 3 4 5 6 7];
+    inline(never) mul_limbs_9 9 [0 1 2 3 4 5 6 7 8];
+    inline(never) mul_limbs_10 10 [0 1 2 3 4 5 6 7 8 9];
+    inline(never) mul_limbs_11 11 [0 1 2 3 4 5 6 7 8 9 10];
+    inline(never) mul_limbs_12 12 [0 1 2 3 4 5 6 7 8 9 10 11];
+    inline(never) mul_limbs_13 13 [0 1 2 3 4 5 6 7 8 9 10 11 12];
+    inline(never) mul_limbs_14 14 [0 1 2 3 4 5 6 7 8 9 10 11 12 13];
+    inline(never) mul_limbs_15 15 [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14];
+}
+
+/// t = a b for N-limb a, b: the 2N limbs of t
 #[inline(always)]
 fn mul_limbs<const N: usize>(a: &[u64; N], b: &[u64; N], t: &mut [u64; TMP]) {
-    let drop_carry = mutate::on(mutate::MUL_DROP_CARRY);
-    let drop_low = mutate::on(mutate::MUL_DROP_LOW);
-    t[..2 * N].fill(0);
-    for i in 0..N {
-        let ai = a[i] as u128;
-        let mut carry = 0u64;
-        for j in 0..N {
-            let p = if drop_low && i + j + 1 < N {
-                0
-            } else {
-                ai * b[j] as u128
-            };
-            let v = p + t[i + j] as u128 + carry as u128;
-            t[i + j] = v as u64;
-            carry = (v >> 64) as u64;
-        }
-        t[i + N] = if drop_carry && i == 0 { 0 } else { carry };
+    macro_rules! go {
+        ($f:ident) => {
+            $f(
+                a.as_slice().try_into().unwrap(),
+                b.as_slice().try_into().unwrap(),
+                t,
+            )
+        };
+    }
+    match N {
+        2 => go!(mul_limbs_2),
+        3 => go!(mul_limbs_3),
+        4 => go!(mul_limbs_4),
+        5 => go!(mul_limbs_5),
+        6 => go!(mul_limbs_6),
+        7 => go!(mul_limbs_7),
+        8 => go!(mul_limbs_8),
+        9 => go!(mul_limbs_9),
+        10 => go!(mul_limbs_10),
+        11 => go!(mul_limbs_11),
+        12 => go!(mul_limbs_12),
+        13 => go!(mul_limbs_13),
+        14 => go!(mul_limbs_14),
+        15 => go!(mul_limbs_15),
+        _ => unreachable!(),
     }
 }
 
