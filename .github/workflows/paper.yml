@@ -63,6 +63,20 @@ jobs:
           python3 campaign.py bits > campaign/bits.txt
           git diff --exit-code campaign/bits.txt
 
+      # Multidouble's accumulator returns the emulator's eight parts on the inputs of the accumulator's lower bound;
+      # the control, one term left out, must change them
+      - name: Accumulator
+        run: |
+          acc=accumulator/out/acc_p53_n8_K2048
+          cargo run -q --release --manifest-path accumulator/acc_check/Cargo.toml -- acc "$acc"_terms.txt > "$RUNNER_TEMP/acc.txt"
+          diff <(head -n 1 "$RUNNER_TEMP/acc.txt") <(head -n 1 "$acc"_emu_result.txt)
+          tail -n +2 "$acc"_terms.txt > "$RUNNER_TEMP/short.txt"
+          cargo run -q --release --manifest-path accumulator/acc_check/Cargo.toml -- acc "$RUNNER_TEMP/short.txt" > "$RUNNER_TEMP/acc_short.txt"
+          if diff -q <(head -n 1 "$RUNNER_TEMP/acc_short.txt") <(head -n 1 "$acc"_emu_result.txt); then
+            echo "control not seen: the sum without its first term gave the same parts"
+            exit 1
+          fi
+
       - name: Square root
         run: |
           python3 sqrt_bits.py
@@ -77,7 +91,7 @@ jobs:
 
       - name: Exponential and logarithm
         run: |
-          python3 explog_bits.py bits
+          python3 explog_bits.py bits 250
           python3 explog_bits.py bits 200 1 exp_half
           python3 explog_bits.py bits 200 1 ln_start
 
