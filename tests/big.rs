@@ -15,14 +15,20 @@
 //! * conversions: f64 (every f64 including subnormals, to and from), double-, quad- and octo-double, other widths, the
 //!   decimal round trip of 100-digit decimals at N = 8, and the known digits of e, pi, ln 2, sqrt 2 and e^(1/2);
 //! * `exp`, `ln`: within 2^8 ulp of the same function at two more limbs, `exp (ln x) = x` within 2^10 ulp;
-//! * the `Real` constants, and `Ser` over `Big<8>`: the series of exp(t) has the coefficients 1 / k!.
+//! * the `Real` constants, and `Ser` over `Big<8>`: the series of exp(t) has the coefficients 1 / k!;
+//! * `BigLu`, for N = 2, 4, 8 and 15: planted integer solutions within 2^24 n u, residuals within 8 n u of the size of
+//!   A x and b, entries near 2^2000 and 2^-2000 (beyond f64's range) whose pivot needs a row swap, singular matrices
+//!   reported at their zero pivot, a diagonal shift added exactly, and the same bits as the serial run on one thread
+//!   and on four, for the factors, the solves and `Big::matvec_par`.
 //!
 //! Controls (feature `mutate`), each of which must fail the arithmetic suite: a dropped carry in the product, the low
-//! partial products dropped, a tie rounded up, no sticky bit in the sum, the accumulator's low limbs dropped, and a
-//! carry dropped in the accumulator. Also the check of a number one ulp off fails.
+//! partial products dropped, a tie rounded up, no sticky bit in the sum, the accumulator's low limbs dropped, a carry
+//! dropped in the accumulator, a rounded k ln 2 in `exp`, pivots compared as f64, a zero pivot unreported, a solve
+//! without the row swaps, parallel sums split per thread, and the shifted diagonal rounded first. Also the check of a
+//! number one ulp off fails.
 mod common;
 use common::Rng;
-use multidouble::big::{Big, BigAcc};
+use multidouble::big::{Big, BigAcc, BigLu};
 use multidouble::exact::Dy;
 use multidouble::od::OD;
 use multidouble::qd::QD;
@@ -269,6 +275,260 @@ fn exps<const N: usize, const M: usize>(seed: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// a nonzero integer of at most `bits` bits, with a random sign
+fn small_int(r: &mut Rng, bits: u32) -> f64 {
+    let v = ((r.next_u64() >> (64 - bits)) | 1) as f64;
+    if r.next_u64() & 1 == 1 {
+        -v
+    } else {
+        v
+    }
+}
+
+/// a / b as f64, for messages
+fn ratio(a: &Dy, b: &Dy) -> f64 {
+    if a.is_zero() {
+        return 0.0;
+    }
+    let (f, k) = a.abs().approx().unwrap();
+    let (g, l) = b.abs().approx().unwrap();
+    f / g * 2f64.powi((k - l) as i32)
+}
+
+/// The exact residual b - (a + diag(d)) x within c u (max_i sum_j |a_ij x_j| + max_i |b_i|), u = 2^-64N.
+fn residual<const N: usize>(
+    what: &str,
+    a: &[Big<N>],
+    d: Option<&[Big<N>]>,
+    x: &[Big<N>],
+    b: &[Big<N>],
+    c: f64,
+) -> Result<(), String> {
+    let n = x.len();
+    let zero = Dy::from_f64(0.0);
+    let (mut worst, mut sa, mut sb) = (zero.clone(), zero.clone(), zero.clone());
+    for i in 0..n {
+        let mut r = b[i].to_dy();
+        let mut s = zero.clone();
+        for j in 0..n {
+            let mut aij = a[i * n + j].to_dy();
+            if let (Some(d), true) = (d, i == j) {
+                aij = aij.add(&d[i].to_dy());
+            }
+            let p = aij.mul(&x[j].to_dy());
+            r = r.sub(&p);
+            s = s.add(&p.abs());
+        }
+        for (m, v) in [(&mut worst, r), (&mut sa, s), (&mut sb, b[i].to_dy())] {
+            if v.cmp_abs(m) == Ordering::Greater {
+                *m = v.abs();
+            }
+        }
+    }
+    let bound = sa.add(&sb).mul(&Dy::from_f64(c)).ldexp(-64 * N as i64);
+    if worst.cmp_abs(&bound) == Ordering::Greater {
+        Err(format!(
+            "N={N} n={n} {what}: residual {:.3e} times the bound",
+            ratio(&worst, &bound)
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// max_j |x_j - want_j| within c u max_j |want_j|
+fn near<const N: usize>(what: &str, x: &[Big<N>], want: &[Big<N>], c: f64) -> Result<(), String> {
+    let zero = Dy::from_f64(0.0);
+    let (mut err, mut size) = (zero.clone(), zero);
+    for (xi, wi) in x.iter().zip(want) {
+        let e = xi.to_dy().sub(&wi.to_dy());
+        if e.cmp_abs(&err) == Ordering::Greater {
+            err = e.abs();
+        }
+        if wi.to_dy().cmp_abs(&size) == Ordering::Greater {
+            size = wi.to_dy().abs();
+        }
+    }
+    let bound = size.mul(&Dy::from_f64(c)).ldexp(-64 * N as i64);
+    if err.cmp_abs(&bound) == Ordering::Greater {
+        Err(format!(
+            "N={N} n={} {what}: error {:.3e} times the bound",
+            x.len(),
+            ratio(&err, &bound)
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn factor<const N: usize>(what: &str, a: &[Big<N>], n: usize) -> Result<BigLu<N>, String> {
+    BigLu::factor(a, n, false).map_err(|e| format!("N={N} n={n} {what}: {e}"))
+}
+
+/// A singular matrix is reported at the column of its zero pivot.
+fn lu_singular<const N: usize>(seed: u64) -> Result<(), String> {
+    let mut r = Rng(seed);
+    let n = 5;
+    // the zero pivot comes last, where no division would fail if it went unreported
+    let mut a: Vec<Big<N>> = (0..n * n).map(|_| rnd(&mut r, 4)).collect();
+    for i in 0..n {
+        a[i * n + n - 1] = Big::ZERO;
+    }
+    let rank1: Vec<Big<N>> = [1.0, 2.0, 3.0, 2.0, 4.0, 6.0, 4.0, 8.0, 12.0]
+        .map(Big::from_f64)
+        .to_vec();
+    for (what, a, n, col) in [("zero last column", &a, n, n - 1), ("rank one", &rank1, 3, 1)] {
+        match BigLu::factor(a, n, false) {
+            Err(e) if e == format!("singular pivot at column {col}") => {}
+            Err(e) => return Err(format!("N={N} {what}: {e}")),
+            Ok(_) => return Err(format!("N={N} {what}: factored")),
+        }
+    }
+    Ok(())
+}
+
+/// Planted solutions and residuals: integer systems whose right sides are exact, and full-width ones.
+fn lu_planted<const N: usize>(seed: u64) -> Result<(), String> {
+    let mut r = Rng(seed);
+    for n in [1usize, 2, 3, 5, 8, 13, 24] {
+        let c = 8.0 * n as f64;
+        let a: Vec<Big<N>> = (0..n * n).map(|_| Big::from_f64(small_int(&mut r, 20))).collect();
+        let want: Vec<Big<N>> = (0..n).map(|_| Big::from_f64(small_int(&mut r, 20))).collect();
+        let mut b = vec![Big::ZERO; n];
+        Big::matvec(&a, n, n, &want, &mut b);
+        let mut x = b.clone();
+        factor("planted", &a, n)?.solve(&mut x);
+        near("planted", &x, &want, (1u64 << 24) as f64 * n as f64)?;
+        residual("planted", &a, None, &x, &b, c)?;
+
+        let a: Vec<Big<N>> = (0..n * n).map(|_| rnd(&mut r, 4)).collect();
+        let b: Vec<Big<N>> = (0..3 * n).map(|_| rnd(&mut r, 4)).collect();
+        let lu = factor("full width", &a, n)?;
+        let mut many = b.clone();
+        lu.solve_many(&mut many, 3, false);
+        for (k, row) in many.chunks(n).enumerate() {
+            let mut x = b[k * n..(k + 1) * n].to_vec();
+            lu.solve(&mut x);
+            if x != row {
+                return Err(format!("N={N} n={n}: solve_many differs from solve in right side {k}"));
+            }
+            residual("full width", &a, None, &x, &b[k * n..(k + 1) * n], c)?;
+        }
+    }
+    Ok(())
+}
+
+/// Pivots that only an exact comparison finds: every entry beyond the range of f64, above it or below it, the first
+/// one 64 N + 64 bits smaller than the rest. Run for N up to 8, where that one is still beyond f64's range.
+fn lu_swaps<const N: usize>(seed: u64) -> Result<(), String> {
+    let mut r = Rng(seed);
+    let gap = 64 * N as i64 + 64;
+    for e in [2000i64, -2000] {
+        for n in [2usize, 3, 6] {
+            let mut a: Vec<Big<N>> = (0..n * n)
+                .map(|_| Big::from_f64(small_int(&mut r, 20)).ldexp(e))
+                .collect();
+            a[0] = a[0].ldexp(-gap);
+            assert!(a
+                .iter()
+                .all(|v| v.to_f64().abs() == if e > 0 { f64::INFINITY } else { 0.0 }));
+            let want: Vec<Big<N>> = (0..n).map(|_| Big::from_f64(small_int(&mut r, 20))).collect();
+            let mut b = vec![Big::ZERO; n];
+            Big::matvec(&a, n, n, &want, &mut b);
+            let mut x = b.clone();
+            let what = format!("entries near 2^{e}");
+            factor(&what, &a, n)?.solve(&mut x);
+            near(&what, &x, &want, (1u64 << 24) as f64 * n as f64)?;
+            residual(&what, &a, None, &x, &b, 8.0 * n as f64)?;
+        }
+    }
+    Ok(())
+}
+
+/// (a + diag(d)) x = b, the shift added exactly: [[1, 1], [1, 1]] + diag(0, eps) with eps below half an ulp of 1
+/// is singular once rounded, and has the pivots 1 and eps exactly.
+fn lu_shifted<const N: usize>(seed: u64) -> Result<(), String> {
+    let one = Big::<N>::ONE;
+    let eps = one.ldexp(-64 * N as i64 - 20);
+    let lu = BigLu::factor_shifted(&[one; 4], &[Big::ZERO, eps], 2, false)
+        .map_err(|e| format!("N={N} shift below the ulp: {e}"))?;
+    let mut x = [Big::ZERO, eps];
+    lu.solve(&mut x);
+    if lu.pivots() != [one, eps] || x != [-one, one] {
+        return Err(format!("N={N} shift below the ulp: pivots {:?}, x {x:?}", lu.pivots()));
+    }
+    let mut r = Rng(seed);
+    for n in [3usize, 13] {
+        let a: Vec<Big<N>> = (0..n * n).map(|_| rnd(&mut r, 4)).collect();
+        let d: Vec<Big<N>> = (0..n).map(|_| rnd(&mut r, 4)).collect();
+        let b: Vec<Big<N>> = (0..n).map(|_| rnd(&mut r, 4)).collect();
+        let mut x = b.clone();
+        BigLu::factor_shifted(&a, &d, n, false)
+            .map_err(|e| format!("N={N} n={n} shifted: {e}"))?
+            .solve(&mut x);
+        residual("shifted", &a, Some(&d), &x, &b, 8.0 * n as f64)?;
+    }
+    Ok(())
+}
+
+/// f on a pool of `threads` threads, with this thread's mutation selected on the thread that runs it
+fn in_pool<T: Send>(threads: usize, f: impl FnOnce() -> T + Send) -> T {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+    #[cfg(feature = "mutate")]
+    let f = {
+        use multidouble::big::mutate;
+        let id = mutate::get();
+        move || {
+            mutate::set(id);
+            let out = f();
+            mutate::set(0);
+            out
+        }
+    };
+    pool.install(f)
+}
+
+/// The parallel factorization, solves and product have the serial bits on one thread and on four.
+fn lu_threads<const N: usize>(seed: u64) -> Result<(), String> {
+    let mut r = Rng(seed);
+    let n = 24;
+    let a: Vec<Big<N>> = (0..n * n).map(|_| rnd(&mut r, 4)).collect();
+    let b: Vec<Big<N>> = (0..3 * n).map(|_| rnd(&mut r, 4)).collect();
+    let run = |par: bool| {
+        let lu = BigLu::factor(&a, n, par);
+        let mut x = b.clone();
+        if let Ok(lu) = &lu {
+            lu.solve_many(&mut x, 3, par);
+        }
+        let mut y = vec![Big::ZERO; n];
+        if par {
+            Big::matvec_par(&a, n, n, &b[..n], &mut y);
+        } else {
+            Big::matvec(&a, n, n, &b[..n], &mut y);
+        }
+        (lu, x, y)
+    };
+    let serial = run(false);
+    serial.0.as_ref().map_err(|e| format!("N={N} threads: {e}"))?;
+    for threads in [1, 4] {
+        if in_pool(threads, || run(true)) != serial {
+            return Err(format!(
+                "N={N}: the parallel run on {threads} threads differs from the serial one"
+            ));
+        }
+    }
+    let mut y = vec![Big::<N>::ONE; 2];
+    Big::matvec_par(&[], 2, 0, &[], &mut y);
+    eq("matvec_par with no columns", y[1], Big::ZERO)
+}
+
+fn lu_suite<const N: usize>(seed: u64) -> Result<(), String> {
+    lu_singular::<N>(seed)?;
+    lu_planted::<N>(seed + 1)?;
+    lu_shifted::<N>(seed + 2)?;
+    lu_threads::<N>(seed + 3)
+}
+
 fn all(seed: u64) -> Result<(), String> {
     exps::<2, 4>(seed)?;
     exps::<8, 10>(seed)?;
@@ -287,7 +547,14 @@ fn all(seed: u64) -> Result<(), String> {
     arith::<6>(seed, 240)?;
     arith::<9>(seed, 240)?;
     arith::<11>(seed, 240)?;
-    arith::<12>(seed, 240)
+    arith::<12>(seed, 240)?;
+    lu_swaps::<2>(seed)?;
+    lu_swaps::<4>(seed)?;
+    lu_swaps::<8>(seed)?;
+    lu_suite::<2>(seed)?;
+    lu_suite::<4>(seed)?;
+    lu_suite::<8>(seed)?;
+    lu_suite::<15>(seed)
 }
 
 #[test]
