@@ -1,15 +1,15 @@
 //! The limb products of a sum of products eight at a time, one pair per lane, with AVX-512 IFMA: the significands
 //! split into 52-bit limbs, every partial product's low and high 52 bits added into its column (at most 2 L terms
-//! below 2^52 a column, no overflow for L <= 19), one carry pass, and the 52-bit limbs joined back into 64-bit words.
+//! below 2^52 a column, no overflow for L <= 24), one carry pass, and the 52-bit limbs joined back into 64-bit words.
 //! Each product is the exact integer, as [`super::mul_limbs`] gives it.
-use super::TMP;
+use super::{MAX_N, TMP};
 use std::arch::x86_64::*;
 
 /// the smallest N whose sums take their products from here
 pub(super) const MIN_N: usize = 4;
 
-/// 52-bit limbs of a 15-limb significand
-const LMAX: usize = (64 * 15usize).div_ceil(52);
+/// 52-bit limbs of the largest significand
+const LMAX: usize = (64 * MAX_N).div_ceil(52);
 
 const M52: i64 = (1 << 52) - 1;
 
