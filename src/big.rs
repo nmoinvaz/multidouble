@@ -15,7 +15,8 @@
 //! | [`Big::div_u64`] | correctly rounded |
 //! | [`Big::exp`] | within 2^8 ulp for \|x\| < 2^50 (`exp_err` in the tests: measured at most 2^6) |
 //! | [`Big::ln`] | absolute error within 2^9 · 2^-64N · max(1, \|ln x\|) |
-//! | [`Big::dot`], [`Big::cauchy`], [`Big::matvec`], [`BigAcc`] | the exact sum of the products' truncations to the unit 2^(E-128N-64), rounded once: |
+//! | [`BigLu`] | each entry of L and U, and each step of a solve before its division by the pivot, one sum of products as in the next row |
+//! | [`Big::dot`], [`Big::cauchy`], [`Big::matvec`], [`Big::matvec_par`], [`BigAcc`] | the exact sum of the products' truncations to the unit 2^(E-128N-64), rounded once: |
 //!
 //! 1 ulp is 2^(1-64N) of the leading bit (the weight of the last limb bit of a significand in [1/2, 1) times 2).
 //!
@@ -50,13 +51,20 @@
 //! * `ln`: Halley's iteration y -> y + 2 (f - e^y) / (f + e^y) on the significand's fraction f in [0.707, 1.414), whose
 //!   cubic convergence leaves the error of `exp`, then `+ e ln 2`. It starts from the series of 2 atanh((f - 1)/(f + 1))
 //!   in f64, not from the platform's `ln`, whose last bits differ between systems.
+//! * [`BigLu`]: Crout's LU with partial pivoting, the pivot the candidate of largest magnitude by exact comparison, so
+//!   entries beyond f64's range in either direction pivot correctly. Each step's entries are independent sums of
+//!   products, run in parallel when asked, with the serial bits at any number of threads.
 use crate::dd::DD;
 use crate::exact::{round_to_f64, BigU, Dy};
 use crate::od::OD;
 use crate::qd::QD;
 use crate::real::Real;
+use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::ops::{Add, Div, Mul, Neg, Sub};
+
+mod lu;
+pub use lu::BigLu;
 
 /// the largest N
 pub const MAX_N: usize = 15;
@@ -99,10 +107,20 @@ pub mod mutate {
     pub const ACC_DROP_CARRY: u32 = 6;
     /// `exp`: k ln 2 rounded to N limbs before the subtraction
     pub const EXP_ROUNDED_LN2: u32 = 7;
+    /// [`super::BigLu`]: the pivot chosen by the largest |entry| as an f64, which saturates beyond its range
+    pub const LU_PIVOT_F64: u32 = 8;
+    /// [`super::BigLu`]: a zero pivot not reported
+    pub const LU_NO_SINGULAR: u32 = 9;
+    /// [`super::BigLu::solve`]: the right side taken without the factorization's row swaps
+    pub const LU_SOLVE_NO_PERM: u32 = 10;
+    /// the parallel sums of products: each split into one rounded part per thread of the pool
+    pub const PAR_SPLIT_DOT: u32 = 11;
+    /// [`super::BigLu::factor_shifted`]: the shift added to the diagonal and rounded before the factorization
+    pub const LU_SHIFT_ROUNDED: u32 = 12;
     /// number of ids
-    pub const N: u32 = 7;
+    pub const N: u32 = 12;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 8] = [
+    pub const NAMES: [&str; 13] = [
         "none",
         "big: mul drops the carry out of the first row",
         "big: mul drops the low partial products",
@@ -111,6 +129,11 @@ pub mod mutate {
         "big: accumulator drops the low limbs of each product",
         "big: accumulator drops a carry in the middle",
         "big: exp subtracts a rounded k ln 2",
+        "big: LU pivots by the f64 magnitude",
+        "big: LU does not report a zero pivot",
+        "big: LU solve skips the row swaps",
+        "big: parallel sums split per thread",
+        "big: LU rounds the shifted diagonal first",
     ];
 
     #[cfg(feature = "mutate")]
@@ -120,6 +143,12 @@ pub mod mutate {
     #[cfg(feature = "mutate")]
     pub fn set(id: u32) {
         ID.with(|m| m.set(id));
+    }
+
+    /// the mutation selected for the current thread, to select it in another
+    #[cfg(feature = "mutate")]
+    pub fn get() -> u32 {
+        ID.with(|m| m.get())
     }
 
     /// whether mutation id is selected in the current thread
@@ -798,6 +827,28 @@ impl<const N: usize> Big<N> {
         if cols == 0 {
             y.fill(Self::ZERO);
         }
+    }
+
+    /// [`Big::matvec`] with the rows spread over rayon's current pool. Each row is the same [`Big::dot`], so the
+    /// result has `matvec`'s bits at any number of threads.
+    ///
+    /// # Panics
+    ///
+    /// Unless the lengths are rows·cols, cols and rows.
+    pub fn matvec_par(m: &[Self], rows: usize, cols: usize, x: &[Self], y: &mut [Self]) {
+        assert!(m.len() == rows * cols && x.len() == cols && y.len() == rows);
+        if cols == 0 {
+            y.fill(Self::ZERO);
+            return;
+        }
+        let split = mutate::on(mutate::PAR_SPLIT_DOT);
+        if !lu::worth_threads::<N>(rows, cols) {
+            return Self::matvec(m, rows, cols, x, y);
+        }
+        y.par_iter_mut()
+            .zip(m.par_chunks_exact(cols))
+            .with_min_len(lu::grain::<N>(cols))
+            .for_each(|(yi, row)| *yi = lu::terms(None, None, row, x, split));
     }
 
     /// parsed from a decimal ("-1.234e-5", "3.14159...", "42"), correctly rounded

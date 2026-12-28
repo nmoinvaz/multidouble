@@ -26,7 +26,7 @@ algorithms at any number of parts, and shows that simple inputs reach the bounds
 | `dd::DD`, `dv::DV` | double-double, scalar and on 8 lanes |
 | `qd::QD`, `qv::QV` | quad-double, scalar and on 8 lanes, with exact decimal parsing and printing |
 | `od::OD`, `ov::OV` | octo-double, scalar and on 8 lanes, with exact decimal parsing and printing: the quad-double algorithms carried to eight parts and written once for both |
-| `big::Big<N>`, `big::BigAcc<N>` | a float of N 64-bit limbs (128 to 960 bits) with an `i64` exponent, in integer arithmetic: `+ - * /` and `sqrt` correctly rounded, `exp`, `ln`, decimal parsing and printing, and sums of products rounded once |
+| `big::Big<N>`, `big::BigAcc<N>`, `big::BigLu<N>` | a float of N 64-bit limbs (128 to 960 bits) with an `i64` exponent, in integer arithmetic: `+ - * /` and `sqrt` correctly rounded, `exp`, `ln`, decimal parsing and printing, sums of products rounded once, and dense LU solves and matrix-vector products on threads with the serial bits |
 | `dv::DDotAcc`, `qd::QdAcc`, `qv::QDotAcc`, `od::OdAcc`, `ov::ODotAcc` | accumulators for sums of products |
 
 The lanes give the scalar type's bits on every backend. The scalar types have `sqrt`, `recip`, `powi`, `exp`, `ln` (also
