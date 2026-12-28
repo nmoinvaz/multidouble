@@ -51,7 +51,7 @@
 \algrenewcommand\algorithmicensure{\textbf{Output:}}
 
 \title{Error bounds for quad-double style arithmetic\\on floating-point expansions of any length}
-\author{\IEEEauthorblockN{Nathan Moinvaziri}\IEEEauthorblockA{November 2026}}
+\author{\IEEEauthorblockN{Nathan Moinvaziri}\IEEEauthorblockA{December 2026}}
 \date{}
 
 \begin{document}
@@ -573,11 +573,13 @@ direction of Nathan Moinvaziri, in the quest to solve a physics problem. The wor
   had been put loosely were corrected.
 \item The statements of the appendices were then proved in Lean~4, with the hypotheses that
   Appendix~\ref{sec:lean} lists; octo-double's rounding of the Ozaki pairs to the format is not proved. The proofs
-  are in \texttt{paper/lean/} of the repository~\cite{md}, added after the commit cited there. The build has no
-  \texttt{sorry} and fails on one; it covers every proof but the twelve-part case of the remark after
-  Theorem~\ref{thm:trig}, which takes the kernel about five hours.
+  are in \texttt{paper/lean/} of the repository~\cite{md}. The build has no \texttt{sorry} and fails on one; it covers
+  every proof but the twelve-part case of the remark after Theorem~\ref{thm:trig}, which takes the kernel about five
+  hours.
 \item Later rounds added Appendix~\ref{sec:recip} and changed the division of Appendix~\ref{sec:div}. These rest on
   the Lean proofs and the emulator, not on the referee's reading.
+\item The checks of Appendix~\ref{sec:checks} that compare the emulator with multidouble ran again on the version
+  cited~\cite{md}, and they run on every change to its source.
 \end{itemize}
 Every check has a control that must fail, and Appendix~\ref{sec:checks} lists them.
 
@@ -605,8 +607,8 @@ Every check has a control that must fail, and Appendix~\ref{sec:checks} lists th
 \emph{Discrete Comput. Geom.} 18(3), 305--363, 1997. doi:10.1007/PL00009321.
 \bibitem{HLB01} Y. Hida, X. S. Li, D. H. Bailey. Algorithms for quad-double precision floating point arithmetic.
 \emph{ARITH-15}, 155--162, 2001. doi:10.1109/ARITH.2001.930115.
-\bibitem{md} N. Moinvaziri. multidouble: double-double, quad-double and octo-double arithmetic in Rust. Version 4.9.0
-with the changes to commit 187ce44, 18 November 2026. \url{https://github.com/nmoinvaz/multidouble}.
+\bibitem{md} N. Moinvaziri. multidouble: double-double, quad-double and octo-double arithmetic in Rust. Version 10.8.0,
+28 December 2026. \url{https://github.com/nmoinvaz/multidouble}.
 \bibitem{JMMP16} M. Joldes, O. Marty, J.-M. Muller, V. Popescu. Arithmetic algorithms for extended precision using
 floating-point expansions. \emph{IEEE Trans. Comput.} 65(4), 1197--1210, 2016. doi:10.1109/TC.2015.2441714.
 \bibitem{Popescu17} V. Popescu. \emph{Towards fast and certified multiple-precision librairies}. PhD thesis, Universit\'e
