@@ -40,6 +40,12 @@ jobs:
             os: ubuntu-latest
             cargo-args: --features mutate
 
+          # Big's sums of products pick AVX-512 IFMA at run time, on the runners that have it.
+          - name: Ubuntu x86_64 Big IFMA
+            os: ubuntu-latest
+            needs-cpu: avx512ifma
+            cargo-args: --features mutate --test big
+
           - name: Ubuntu ARM64 NEON
             os: ubuntu-24.04-arm
 

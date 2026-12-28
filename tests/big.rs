@@ -241,6 +241,28 @@ fn sums<const N: usize>(seed: u64, count: usize) -> Result<(), String> {
     let a = [x, -x, y];
     let b = [y, y, Big::ONE];
     eq("cancel dot", Big::dot(&a, &b), y)?;
+    // all-ones significands, which carry through every column of a product, among zeros and both signs: 9 to 20
+    // terms, so the eight-at-a-time products run full and partial batches
+    let ones = Big::<N>::ONE - Big::pow2(-bits);
+    for n in [9, 16, 20] {
+        let a: Vec<Big<N>> = (0..n)
+            .map(|j| match j % 5 {
+                0 => ones,
+                1 => -ones.ldexp(3),
+                2 => Big::ZERO,
+                3 => rnd(&mut r, 2),
+                _ => ones.ldexp(-70),
+            })
+            .collect();
+        let b: Vec<Big<N>> = (0..n)
+            .map(|j| if j % 3 == 0 { ones } else { -ones.ldexp(-1) })
+            .collect();
+        let mut s = Dy::zero();
+        for j in 0..n {
+            s = s.add(&a[j].to_dy().mul(&b[j].to_dy()));
+        }
+        eq("all-ones dot", Big::dot(&a, &b), Big::from_dy(&s))?;
+    }
     eq("empty dot", Big::<N>::dot(&[], &[]), Big::ZERO)?;
     eq("zero dot", Big::dot(&[Big::ZERO], &[x]), Big::ZERO)?;
     // matvec
@@ -851,7 +873,7 @@ fn an_ulp_off_is_seen() {
 #[test]
 fn controls_fail() {
     use multidouble::big::mutate;
-    for id in 1..=mutate::N {
+    for id in (1..=mutate::N).filter(|&id| mutate::reached(id)) {
         mutate::set(id);
         let bad = all(0x5eed).is_err();
         mutate::set(0);

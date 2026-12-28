@@ -5,7 +5,9 @@
 //! 2^(64N))`: its top bit is always set. Zero has an all-zero significand and has no sign. There are no infinities and
 //! no NaN. The arithmetic holds while every exponent, of operands and results, stays below 2^62 in size; past that it
 //! panics in debug builds and wraps in release builds. Everything is integer arithmetic on `u64` limbs, with no
-//! dependency and no C library: the bits of a result are the same on every platform.
+//! dependency and no C library: the bits of a result are the same on every platform. On an x86-64 CPU with AVX-512
+//! IFMA, the sums of products of eight or more terms at N >= 4 form their products eight at a time in 52-bit limbs:
+//! the same integers.
 //!
 //! # Rounding
 //!
@@ -63,6 +65,8 @@ use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
+#[cfg(all(target_arch = "x86_64", not(feature = "portable")))]
+mod ifma;
 mod lu;
 pub use lu::BigLu;
 
@@ -117,10 +121,12 @@ pub mod mutate {
     pub const PAR_SPLIT_DOT: u32 = 11;
     /// [`super::BigLu::factor_shifted`]: the shift added to the diagonal and rounded before the factorization
     pub const LU_SHIFT_ROUNDED: u32 = 12;
+    /// the IFMA products of the sums of products: the carry out of one 52-bit column dropped
+    pub const IFMA_DROP_CARRY: u32 = 13;
     /// number of ids
-    pub const N: u32 = 12;
+    pub const N: u32 = 13;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 13] = [
+    pub const NAMES: [&str; 14] = [
         "none",
         "big: mul drops the carry out of the first row",
         "big: mul drops the low partial products",
@@ -134,6 +140,7 @@ pub mod mutate {
         "big: LU solve skips the row swaps",
         "big: parallel sums split per thread",
         "big: LU rounds the shifted diagonal first",
+        "big: IFMA products drop a column's carry",
     ];
 
     #[cfg(feature = "mutate")]
@@ -156,6 +163,13 @@ pub mod mutate {
     #[inline(always)]
     pub fn on(id: u32) -> bool {
         ID.with(|m| m.get() == id)
+    }
+
+    /// whether this build and CPU run the code that mutation id breaks: [`IFMA_DROP_CARRY`] only where the products
+    /// go through IFMA
+    #[cfg(feature = "mutate")]
+    pub fn reached(id: u32) -> bool {
+        id != IFMA_DROP_CARRY || super::ifma_runs()
     }
 
     /// whether mutation id is selected: never, without the feature `mutate`
@@ -1090,10 +1104,60 @@ impl<const N: usize> BigAcc<N> {
     fn add_prod_below(&mut self, a: &Big<N>, b: &Big<N>) {
         let mut p = [0u64; TMP];
         mul_limbs::<N>(&a.m, &b.m, &mut p);
+        self.add_limbs(&mut p, a.exp + b.exp, a.neg != b.neg);
+    }
+
+    /// self += the products f(j), j < n, of exponent at most the window's, eight at a time through IFMA; false, and
+    /// nothing added, where the CPU or N does not take that path
+    #[cfg(all(target_arch = "x86_64", not(feature = "portable")))]
+    fn add_prods_ifma<'a, F: Fn(usize) -> (&'a Big<N>, &'a Big<N>)>(&mut self, n: usize, f: F) -> bool {
+        if N < ifma::MIN_N || n < 8 || !ifma::available() {
+            return false;
+        }
+        let drop_carry = mutate::on(mutate::IFMA_DROP_CARRY);
+        let (mut a, mut b) = ([[0u64; 8]; N], [[0u64; 8]; N]);
+        let mut lanes = [(0i64, false); 8];
+        let mut out = [[0u64; 8]; TMP];
+        let mut k = 0;
+        let mut j = 0;
+        while j < n || k > 0 {
+            if j < n {
+                let (x, y) = f(j);
+                j += 1;
+                if x.is_zero() || y.is_zero() {
+                    continue;
+                }
+                for i in 0..N {
+                    a[i][k] = x.m[i];
+                    b[i][k] = y.m[i];
+                }
+                lanes[k] = (x.exp + y.exp, x.neg != y.neg);
+                k += 1;
+                if k < 8 {
+                    continue;
+                }
+            }
+            // SAFETY: ifma::available() holds, checked above. Lanes k and up hold earlier terms, left unused.
+            unsafe { ifma::products::<N>(&a, &b, &mut out, drop_carry) };
+            for (l, &(e, neg)) in lanes[..k].iter().enumerate() {
+                let mut p = [0u64; TMP];
+                for (w, x) in p[..2 * N].iter_mut().enumerate() {
+                    *x = out[w][l];
+                }
+                self.add_limbs(&mut p, e, neg);
+            }
+            k = 0;
+        }
+        true
+    }
+
+    /// self += (-1)^neg p, the 2N limbs p of a product of exponent e at most the window's
+    #[inline(always)]
+    fn add_limbs(&mut self, p: &mut [u64; TMP], e: i64, neg: bool) {
         if mutate::on(mutate::ACC_DROP_LOW) {
             p[..N].fill(0);
         }
-        let d = self.e - (a.exp + b.exp);
+        let d = self.e - e;
         debug_assert!(d >= 0);
         let sh = 64 - d;
         let (q, r) = (sh.div_euclid(64), sh.rem_euclid(64) as u32);
@@ -1108,7 +1172,6 @@ impl<const N: usize> BigAcc<N> {
             }
             s[n2] = p[n2 - 1] >> (64 - r);
         }
-        let neg = a.neg != b.neg;
         let drop_carry = mutate::on(mutate::ACC_DROP_CARRY);
         let k0 = q.max(0) as usize;
         let k1 = ((q + n2 as i64 + 1).max(0) as usize).min(Self::L);
@@ -1183,6 +1246,10 @@ fn sum_prods<'a, const N: usize, F: Fn(usize) -> (&'a Big<N>, &'a Big<N>)>(n: us
         return Big::ZERO;
     };
     let mut acc = BigAcc::<N>::anchored(e);
+    #[cfg(all(target_arch = "x86_64", not(feature = "portable")))]
+    if acc.add_prods_ifma(n, &f) {
+        return acc.finish();
+    }
     for j in 0..n {
         let (a, b) = f(j);
         if !a.is_zero() && !b.is_zero() {
@@ -1190,6 +1257,15 @@ fn sum_prods<'a, const N: usize, F: Fn(usize) -> (&'a Big<N>, &'a Big<N>)>(n: us
         }
     }
     acc.finish()
+}
+
+/// whether the sums of products of eight or more terms at N >= 4 go through IFMA on this CPU
+#[cfg(feature = "mutate")]
+fn ifma_runs() -> bool {
+    #[cfg(all(target_arch = "x86_64", not(feature = "portable")))]
+    return ifma::available();
+    #[cfg(not(all(target_arch = "x86_64", not(feature = "portable"))))]
+    false
 }
 
 impl<const N: usize> Real for Big<N> {
