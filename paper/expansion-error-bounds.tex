@@ -558,7 +558,7 @@ Random positive terms of the same sizes err by less than $0.004\,u^8W$.
 \section{Computations and checks}\label{sec:comp}
 
 Claude, an AI model made by Anthropic, wrote the statements, the proofs, the programs and this text under the
-direction of Nathan Moinvaziri, in the quest to solve a physics problem. The work was checked in these rounds:
+direction of Nathan Moinvaziri, in the quest to solve a physics problem. The work was done and checked as follows:
 \begin{itemize}
 \item While the paper grew, Claude instances that had not written the proofs checked them at every stage, referees
   read the proofs and the prior work, and an instance that did not read the proofs tested the statements in exact
@@ -568,20 +568,23 @@ direction of Nathan Moinvaziri, in the quest to solve a physics problem. The wor
   Corollary~\ref{cor:closure} and Proposition~\ref{prop:sharp} are tested on an emulator of the algorithms in exact
   arithmetic, at any precision and number of parts, written from multidouble's source (\texttt{fpemu.py}).
 \item A second set of programs, written from the text of the appendices alone and sharing no code with the paper's
-  scripts (\texttt{review/}), recomputes the constants.
+  scripts (\texttt{review/}), recomputes the constants that Appendix~\ref{sec:checks} lists.
 \item A referee then read the whole paper. No step of a proof failed, and the statements, constants and steps that
   had been put loosely were corrected.
 \item The statements of the appendices were then proved in Lean~4, with the hypotheses that
   Appendix~\ref{sec:lean} lists; octo-double's rounding of the Ozaki pairs to the format is not proved. The proofs
   are in \texttt{paper/lean/} of the repository~\cite{md}. The build has no \texttt{sorry} and fails on one; it covers
-  every proof but the twelve-part case of the remark after Theorem~\ref{thm:trig}, which takes the kernel about five
-  hours.
-\item Later rounds added Appendix~\ref{sec:recip} and changed the division of Appendix~\ref{sec:div}. These rest on
-  the Lean proofs and the emulator, not on the referee's reading.
+  every proof but the twelve-part case of Remark~\ref{rem:trign}, which takes the kernel about five hours.
+\item Later rounds added Appendix~\ref{sec:recip}, changed the division of Appendix~\ref{sec:div}, restated
+  Theorems~\ref{thm:exp} and~\ref{thm:log} and Proposition~\ref{prop:ddexplog} for binary64 with subnormals
+  (Lemma~\ref{lem:g}(d)), restated what lowering the leading constant of Proposition~\ref{prop:sharp} costs, corrected
+  $W$ in Proposition~\ref{prop:acc-low} and the range of Theorem~\ref{thm:log}, and limited Theorem~\ref{thm:trig} to
+  $k = 0$ from 21 parts. These rest on the Lean proofs and the emulator, and Appendix~\ref{sec:recip} on the Lean
+  proofs and multidouble's tests. None rests on the referee's reading.
 \item The checks of Appendix~\ref{sec:checks} that compare the emulator with multidouble ran again on the version
   cited~\cite{md}, and they run on every change to its source.
 \end{itemize}
-Every check has a control that must fail, and Appendix~\ref{sec:checks} lists them.
+Every computational check has a control that must fail, and Appendix~\ref{sec:checks} lists them.
 
 \clearpage
 \appendices
