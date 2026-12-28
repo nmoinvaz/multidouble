@@ -1,0 +1,88 @@
+name: Paper
+# The paper's checks against the crate (its appendix of checks): an emulator of the algorithms in exact arithmetic
+# returns multidouble's bits, and each control, a deliberate break of the emulator, makes its check fail.
+on:
+  pull_request:
+    paths:
+      - src/**
+      - Cargo.toml
+      - paper/*.py
+      - paper/accumulator/**
+      - paper/campaign/**
+      - scripts/explog_constants.py
+      - .github/workflows/paper.yml
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - Cargo.toml
+      - paper/*.py
+      - paper/accumulator/**
+      - paper/campaign/**
+      - scripts/explog_constants.py
+      - .github/workflows/paper.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A push to a pull request cancels the run of its previous commit
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bits:
+    name: Paper bits
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: paper
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Build the driver
+        run: cargo build --release --manifest-path accumulator/acc_check/Cargo.toml
+
+      # The paper quotes the numbers this run writes to campaign/bits.txt
+      - name: Arithmetic
+        run: |
+          python3 campaign.py bits > campaign/bits.txt
+          git diff --exit-code campaign/bits.txt
+
+      - name: Square root
+        run: |
+          python3 sqrt_bits.py
+          python3 sqrt_bits.py 2000 1 accumulator/acc_check/Cargo.toml control
+          python3 sqrt_bits.py 2000 1 accumulator/acc_check/Cargo.toml control2
+
+      - name: Trigonometric functions
+        run: |
+          python3 trig_bits.py
+          python3 trig_bits.py 600 1 accumulator/acc_check/Cargo.toml control
+          python3 trig_bits.py 600 1 accumulator/acc_check/Cargo.toml control2
+
+      - name: Exponential and logarithm
+        run: |
+          python3 explog_bits.py bits
+          python3 explog_bits.py bits 200 1 exp_half
+          python3 explog_bits.py bits 200 1 ln_start
+
+      - name: Inputs of the constructed-inputs table
+        run: |
+          python3 table1_inputs.py
+          python3 table1_inputs.py ties_away
+          python3 table1_inputs.py perturb
