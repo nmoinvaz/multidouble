@@ -15,7 +15,8 @@
 //! lane vectors on separate threads (`cs_at_par`, `cs_range_at_par`, `cs_w_at_par`, when `cs_at_splits`, which weighs
 //! a product by its precision's cost), bitwise the same, and several independent order-k sums at once, every lane
 //! vector of each its own task (`sums_at_par`, `SumAt`). The square of a series (`cs_sq` and the same kin, `SumAt::sq`)
-//! sums each pair `x[j] x[k-j]` once for both of its orders, about half the products of `cs(x, x, k)`. A matrix product
+//! sums each pair `x[j] x[k-j]` once for both of its orders, about half the products of `cs(x, x, k)`. The terms of a
+//! recurrence's order-k sums that are known before the order can be formed ahead of it (`Middles`). A matrix product
 //! is `MatLane::dmat_apply`: the double-double columns through the accumulator by default, the columns' f64 copy for
 //! the f64 lanes, and on the quad- and octo-double lanes each column exactly from residues of the matrix (formed once)
 //! and of the field (Ozaki scheme II).
@@ -37,6 +38,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 mod fft;
+mod middle;
+pub use middle::{MidSum, Middles};
 
 /// 8 B values of the lane type T as B lane vectors: value j is lane j % 8 of vector j / 8.
 #[derive(Clone, Copy, Debug)]

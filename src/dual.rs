@@ -76,10 +76,12 @@ pub mod mutate {
     /// `crate::field::DMat::use_fft`'s products on the f64 lanes: the forward 8-point DFT's odd twiddles 1 and 3 of
     /// the inverse direction
     pub const DMAT_FFT: u32 = 8;
+    /// `crate::field::Middles`: the products of x's order 1 left out of the terms formed ahead
+    pub const JET_MIDDLE: u32 = 9;
     /// number of ids
-    pub const N: u32 = 8;
+    pub const N: u32 = 9;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 9] = [
+    pub const NAMES: [&str; N as usize + 1] = [
         "none",
         "octo-double jet product: last convolution term dropped",
         "octo-double jet solve: residual at the iterate rounded to quad-double",
@@ -89,6 +91,7 @@ pub mod mutate {
         "f64 lanes' matrix product: last lane vector moved by an ulp",
         "f64 lanes' product by a matrix's halves: mirror lanes not reversed",
         "f64 lanes' product by FFTs: forward 8-point twiddles of the inverse direction",
+        "sums of a jet recurrence: the products of x's order 1 left out of the middle terms",
     ];
 
     #[cfg(feature = "mutate")]
@@ -297,6 +300,13 @@ pub trait Lane:
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
     fn set_coef_od(&mut self, k: usize, c: OV<Self::S>) {
         self.set_coef_qd(k, c.to_qv())
+    }
+    /// a jet's coefficients, the lowest order first, borrowed in the precision they are kept in; none on every other
+    /// lane, `Counted` included
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn coefs(&self) -> Coefs<'_, Self::S> {
+        Coefs::None
     }
     fn zero() -> Self;
     /// a constant (zero tangent)
@@ -562,6 +572,16 @@ pub trait Lane:
         let _ = (kept, fixed);
         Self::block_mul(x, y, acc)
     }
+}
+
+/// A jet's coefficients (`Lane::coefs`): double-double on `crate::jet::Jet<N>`, quad-double on `crate::jet::QJet<N>`
+/// and octo-double on `crate::jet::OJet<N>`
+#[derive(Clone, Copy)]
+pub enum Coefs<'a, S: Simd> {
+    None,
+    D(&'a [DV<S>]),
+    Q(&'a [QV<S>]),
+    O(&'a [OV<S>]),
 }
 
 /// A dual lane whose value and tangents are in one lane type `V` (double-double for `Du` and `Dun<N>`, quad-double for

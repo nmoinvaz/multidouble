@@ -12,7 +12,7 @@
 //! exceeds even quad-double.
 #![allow(clippy::needless_range_loop)]
 use crate::dd::DD;
-use crate::dual::{mutate, Lane, Param};
+use crate::dual::{mutate, Coefs, Lane, Param};
 use crate::dv::{DDotAcc, DV};
 use crate::od::{OdAcc, OD};
 use crate::ov::{ODotAcc, OV};
@@ -361,6 +361,11 @@ impl<S: Simd, const N: usize> Lane for Jet<S, N> {
     type P = Series<N>;
     const TANGENT: bool = true;
     const NJ: usize = N;
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn coefs(&self) -> Coefs<'_, S> {
+        Coefs::D(&self.c)
+    }
     /// the Cauchy product with the scalar series, coefficient k from the orders 0..=k through the dot accumulator
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
@@ -953,6 +958,11 @@ impl<S: Simd, const N: usize> Lane for QJet<S, N> {
     const TANGENT: bool = true;
     const VAL_QD: bool = true;
     const NJ: usize = N;
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn coefs(&self) -> Coefs<'_, S> {
+        Coefs::Q(&self.c)
+    }
     /// the Cauchy product with the scalar series, coefficient k from the orders 0..=k through the dot accumulator
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
@@ -1586,6 +1596,11 @@ impl<S: Simd, const N: usize> Lane for OJet<S, N> {
     const TANGENT: bool = true;
     const VAL_OD: bool = true;
     const NJ: usize = N;
+    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
+    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
+    fn coefs(&self) -> Coefs<'_, S> {
+        Coefs::O(&self.c)
+    }
     /// the Cauchy product with the scalar series, coefficient k from the orders 0..=k through the dot accumulator
     #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
     #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
