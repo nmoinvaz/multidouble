@@ -183,6 +183,7 @@ on lanes whose bits are the scalar operations', so every machine and backend giv
 |---|---|
 | `series::mullow`, `series::mullow_naive` | the truncated product of two series of `DV`, `QV` or `OV` lanes, by block scaling and integer convolution, accurate to the precision relative to the sum of the terms' magnitudes; and the same product term by term |
 | `series::Relaxed` | the product of two series of fields whose coefficients become known one order at a time, as in a recurrence solved order by order |
+| `field::Middles`, `field::MidSum` | the Cauchy sums of a recurrence whose coefficients are jets formed one jet order at a time: the terms known before the order, 84% of them at 24 coefficients, formed ahead for every sum and index at once, on threads and as such products, and the rest added inside the recurrence |
 | `dual::Lane::block_mul`, `dual::Lane::BLOCK_MIN` | a square block of such a product, by `mullow` on `DV`, `QV`, `OV`, `Du`, `Dun`, `Qu`, `Qun`, `Ou` and `Oun` and term by term on the other lanes, and the side from which `mullow` is the faster |
 | `dual::Lane::block_mul_kept`, `series::Kept`, `Relaxed::keep_max` | a square block whose factor the next squares of its side share, with that factor's transforms kept for them on `DV`, `QV`, `OV` and their dual lanes, and the largest side kept |
 
