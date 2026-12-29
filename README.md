@@ -244,7 +244,7 @@ or as a dependency in `Cargo.toml`:
 
 ```toml
 [dependencies]
-multidouble = "10.10"
+multidouble = "10.11"
 ```
 
 It needs Rust 1.89 or later, the version in which the AVX-512 intrinsics became stable.
