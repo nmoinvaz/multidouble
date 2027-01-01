@@ -342,3 +342,49 @@ of higher order, which the factor $1 + 2^{-32}$ covers.
 
 The constant is not tight. For 64 pairs it is 86, and one lane of 8 products, the first near 1 and the others near $u$,
 errs by more than $30.89\,u^2\sum_i|x_iy_i|$.
+
+Without \texttt{fast} the products are summed on levels and rounded once. A step adds to a run $(s, m, \ell)$ from
+zero: $\RN(x_hy_h)$ goes to $s$ by a $\TwoSum$, whose error goes to $m$ by $\TwoSum$s together with $\TwoProd(x_h,
+y_h)$'s error, $\RN(x_hy_\ell)$ and $\RN(x_\ell y_h)$, and the errors of those four $\TwoSum$s and the rest of $xy$ are
+added to $\ell$ in binary64. Every 32 steps the run goes to a total of four floats the same way, each level's errors to
+the next and the last level in binary64. \texttt{dd\_dot} keeps 8 lanes and adds their totals in order by the same
+step, and an entry of \texttt{dd\_matvec}, or of \texttt{dd\_matmul} where one of its three dimensions is below 128, is
+one lane. \texttt{nearest\_dd} rounds the four floats: it takes a split $(h, \ell)$ of their sum by three $\TwoSum$s
+where $\ell$ and the rest pass a test on the gaps at $h$ and $\ell$, and otherwise holds the sum exactly as an
+expansion~\cite{Shewchuk97} and moves an estimate to a nearest float by the sign of an exact difference, for $h$ and
+then for $\ell$.
+
+\begin{proposition}\label{prop:exactdot}
+Let $p = 53$, let $x_i$ and $y_i$, $i < n$, be pairs of floats with $|x_\ell| \le u|x_h|$ and $|y_\ell| \le u|y_h|$,
+and let no value overflow or underflow.
+\begin{itemize}
+\item[(a)] Before the rounding, the four floats of \texttt{dd\_dot} for $n \le 2^{24}$, and those of an entry of
+\texttt{dd\_matvec} or \texttt{dd\_matmul} that is one lane, for $n \le 2^{21}$, sum to within $\frac34
+2^{-143}\sum_i|x_iy_i|$ of $\sum_ix_iy_i$.
+\item[(b)] For any four floats of sum $T$, \texttt{nearest\_dd} returns a float $h$ nearest $T$ and a float $\ell$
+nearest $T - h$, so $|h + \ell - T| \le u^2|T|$ and $|\ell| \le u|h|$.
+\item[(c)] The result is within $u^2|\sum_ix_iy_i| + 2^{-143}\sum_i|x_iy_i|$ of $\sum_ix_iy_i$.
+\end{itemize}
+\end{proposition}
+
+\begin{proof}
+(a) Let $Q$ be a run's sum of the $|x_hy_h|$. To first order, after $k$ steps $|s| \le Q$, $|m| \le (k + 3)uQ$ and
+$|\ell| \le (2k^2 + 14k + 3)u^2Q$. Only the third level rounds. Step $k$ loses at most $u|\ell|$, $\ell$ before it, and
+$u^3$ times $16(k + 3)Q + 11|x_hy_h|$, so 32 steps lose at most $37864\,u^3Q$. The errors of a total's first three
+levels are kept too, and $K$ runs lose at most $K(3K + 11)(K^2 + 71K + 2499)u^4$ times the sum of their $Q$, which is
+below $6152\,u^3$ for $K \le 2^{16}$. The 8 lanes' totals add at most $3u^3$. In all this is below $44103\,u^3$, and
+$44103 < \frac34 2^{16}$.
+
+(b) Each part of an expansion is at most half a power of two that divides every later part, and adding a float keeps
+this: a $\TwoSum$'s error is at most half an ulp of its sum, and at most the part it takes in. So the sign of the sum
+is that of the last part, and the parts' magnitudes sum to at most $2^m - 1$ times the sum's for $m$ parts. An
+estimate, refined once, is then within $2^{18}u^2$ of the sum, and rounds to a float $c$ with the sum between its
+neighbors. The sign of twice the sum less $c$ and its neighbor on the sum's side decides which of the two is nearer; if
+it is the neighbor, the next round stops there. The test of the quick split puts the sum within half the smaller gap of
+$h$, and the rest within half the smaller gap of $\ell$.
+
+(c) follows, as $|T| \le |\sum_ix_iy_i| + \frac34 2^{-143}\sum_i|x_iy_i|$.
+\end{proof}
+
+The pair of (b) need not be a double word. For $T = 1 + 2^{-52} + 2^{-53} - 2^{-110}$ the nearest float is the odd $h =
+1 + 2^{-52}$, $\ell$ is $2^{-53}$, half a gap, and $\RN(h + \ell)$ is the even neighbor of $h$.

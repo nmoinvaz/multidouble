@@ -137,3 +137,9 @@ import ExpansionBounds.FastDot
 import ExpansionBounds.FastDotSum
 import ExpansionBounds.FastDotBound
 import ExpansionBounds.FastDotEval
+import ExpansionBounds.ExactDot
+import ExpansionBounds.ExactDotSum
+import ExpansionBounds.NearestDD
+import ExpansionBounds.NearestDDSpec
+import ExpansionBounds.ExactDotBound
+import ExpansionBounds.ExactDotEval

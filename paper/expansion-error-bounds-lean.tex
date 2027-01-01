@@ -151,6 +151,11 @@ Proposition~\ref{prop:fastdot} & \texttt{RunLoop.lean}, \texttt{FastDot.lean}, \
   \texttt{FastDotBound.lean}, \texttt{FastDotEval.lean} & \texttt{runLoop\_last}, \texttt{dotRun\_bounds},
   \texttt{dotFinish\_bounds}, \texttt{dotLane\_bounds}, \texttt{dotSum\_bounds}, \texttt{fastDot\_bounds},
   \texttt{fastDot\_53\_gen}, \texttt{fastDot\_53}, \texttt{cast\_fastDot} \\
+Proposition~\ref{prop:exactdot} & \texttt{ExactDot.lean}, \texttt{ExactDotSum.lean}, \texttt{NearestDD.lean},
+  \texttt{NearestDDSpec.lean}, \texttt{ExactDotBound.lean}, \texttt{ExactDotEval.lean} & \texttt{exStep\_bounds},
+  \texttt{exAdd\_bounds}, \texttt{exRun\_bounds}, \texttt{exLanes\_bounds}, \texttt{exLane\_53},
+  \texttt{exDotTotal\_53}, \texttt{expAdd\_spec}, \texttt{isExp\_sum}, \texttt{expLoop\_nearest},
+  \texttt{nearestDD\_spec}, \texttt{nearestDD\_err}, \texttt{exactDot\_53}, \texttt{exactRow\_53} \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -158,7 +163,7 @@ Proposition~\ref{prop:fastdot} & \texttt{RunLoop.lean}, \texttt{FastDot.lean}, \
 \begin{itemize}
 \item The proofs hold for every precision $p \ge 2$, except that Lemmas~\ref{lem:red}, \ref{lem:lnb}
 and~\ref{lem:ozround}, Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow},
-\ref{prop:ozaki} and~\ref{prop:fastdot}, Corollary~\ref{cor:ozround}, the octo-double part
+\ref{prop:ozaki}, \ref{prop:fastdot} and~\ref{prop:exactdot}, Corollary~\ref{cor:ozround}, the octo-double part
 of Corollary~\ref{cor:mulrecip} and the constants at $n = 8$ are stated at $p = 53$, Proposition~\ref{prop:ddmul} and
 the double-double part of Corollary~\ref{cor:mulrecip} from $p = 3$, and each published double-word theorem from its own
 precision, 3 to 7.
