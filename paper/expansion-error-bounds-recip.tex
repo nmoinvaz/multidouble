@@ -310,3 +310,35 @@ parts, a sum of pairs loses at two steps and errs by $1.14u^2|x|$. The code's $2
 $2^{-423.7}S_{ij}$, rest on tests: \texttt{od\_rounding\_reaches\_its\_bound} in \texttt{src/ozaki.rs} reaches
 $u^8|x|$ by a chain of ties, and about 300,000 sampled sums of pairs, dense and adversarial, stayed within it, none
 losing at two steps. A proof needs a lemma that the pairs of $X_{ij}$'s digits cannot lose twice, and is left open.
+
+\texttt{dd\_dot}, \texttt{dd\_matvec} and \texttt{dd\_matmul} sum products of double-doubles. With \texttt{fast} they
+put element $i$ in lane $i \bmod 8$. A lane adds its products in runs of 8 steps to a pair $(s, e)$ from zero: with
+$(q, e_1) = \TwoProd(x_h, y_h)$ and $c = \RN(x_\ell y_h + \RN(x_hy_\ell + e_1))$, the step is $(s, t) = \TwoSum(s, q)$
+and $e = \RN(e + \RN(t + c))$. The $\TwoSum$ of a run's $s$ and $e$ goes to the lane's total of three floats by three
+$\TwoSum$s, whose last errors are added in binary64. Each total is rounded to a double word, and AccurateDWPlusDW adds
+the 8 lanes in order.
+
+\begin{proposition}\label{prop:fastdot}
+Let $p = 53$, let $x_i$ and $y_i$, $i < n$, be pairs of floats with $|x_\ell| \le u|x_h|$ and $|y_\ell| \le u|y_h|$, as
+double words are, and let $1 \le n \le 2^{24}$ and no value overflow or underflow. Let $R = \min(8, \lceil n/8\rceil)$,
+$K = \lceil n/64\rceil$ and $L = \min(8, n)$. The result of \texttt{dd\_dot} with \texttt{fast} is a double word within
+\[
+(1 + 2^{-32})\,(C_R + C'_K + 3(L - 1))\,u^2\textstyle\sum_i|x_iy_i|
+\]
+of $\sum_ix_iy_i$, where $C_1 = 6$ and $C_R = (R + 2)(R + 5)/2$ for $R \ge 2$, and $C'_1 = 0$ and $C'_K = 1 + u(K +
+4)^3/3$ for $K \ge 2$. This is at most $88u^2\sum_i|x_iy_i|$.
+\end{proposition}
+
+\begin{proof}
+Write $q_k = |x_hy_h|$ for step $k$ of a run and $Q$ for their sum, and count in units of $u^2$ to first order. A
+product loses at most $6q_k$ (Proposition~\ref{prop:ddmul}), and $|c| \le 3uq_k$. As $|t| \le u|s|$, and $t = 0$ in the
+first step, the rounding of $t + c$ loses at most $Q + 3q_k$ in each later step. So $|e| \le (k + 2)uQ$ after $k$
+steps, and the rounding of its sum loses at most $(k + 2)Q$ in step $k \ge 2$. In all a run loses at most $C_RQ$. The
+run's $\TwoSum$ is exact, and the sums of $K$ runs lose $O(K^3u^3)$, as their errors are added on the third level. The
+rounding of a total loses at most 1, and nothing for one run, whose pair the total returns unchanged. Each of the $L -
+1$ sums of lanes loses at most $3/(1 - 4u)$ times the lanes' sum so far~\cite{JMP17}. The Lean proof carries the terms
+of higher order, which the factor $1 + 2^{-32}$ covers.
+\end{proof}
+
+The constant is not tight. For 64 pairs it is 86, and one lane of 8 products, the first near 1 and the others near $u$,
+errs by more than $30.89\,u^2\sum_i|x_iy_i|$.

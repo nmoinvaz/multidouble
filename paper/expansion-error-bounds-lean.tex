@@ -147,14 +147,18 @@ Proposition~\ref{prop:ozaki} & \texttt{OzakiFloat.lean}, \texttt{OzakiDigits.lea
 Lemma~\ref{lem:ozround}, Corollary~\ref{cor:ozround} & \texttt{OzakiRound.lean} & \texttt{qdRenorm5\_sum},
   \texttt{ozLevel}, \texttt{ozRound\_qd}, \texttt{ozRqd\_le}, \texttt{ozPairs\_qd}, \texttt{ozakiR\_qd},
   \texttt{ozR\_qd\_74} \\
+Proposition~\ref{prop:fastdot} & \texttt{RunLoop.lean}, \texttt{FastDot.lean}, \texttt{FastDotSum.lean},
+  \texttt{FastDotBound.lean}, \texttt{FastDotEval.lean} & \texttt{runLoop\_last}, \texttt{dotRun\_bounds},
+  \texttt{dotFinish\_bounds}, \texttt{dotLane\_bounds}, \texttt{dotSum\_bounds}, \texttt{fastDot\_bounds},
+  \texttt{fastDot\_53\_gen}, \texttt{fastDot\_53}, \texttt{cast\_fastDot} \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
 \begin{itemize}
 \item The proofs hold for every precision $p \ge 2$, except that Lemmas~\ref{lem:red}, \ref{lem:lnb}
-and~\ref{lem:ozround}, Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow}
-and~\ref{prop:ozaki}, Corollary~\ref{cor:ozround}, the octo-double part
+and~\ref{lem:ozround}, Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow},
+\ref{prop:ozaki} and~\ref{prop:fastdot}, Corollary~\ref{cor:ozround}, the octo-double part
 of Corollary~\ref{cor:mulrecip} and the constants at $n = 8$ are stated at $p = 53$, Proposition~\ref{prop:ddmul} and
 the double-double part of Corollary~\ref{cor:mulrecip} from $p = 3$, and each published double-word theorem from its own
 precision, 3 to 7.
