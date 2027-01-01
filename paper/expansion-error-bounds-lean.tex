@@ -156,6 +156,10 @@ Proposition~\ref{prop:exactdot} & \texttt{ExactDot.lean}, \texttt{ExactDotSum.le
   \texttt{exAdd\_bounds}, \texttt{exRun\_bounds}, \texttt{exLanes\_bounds}, \texttt{exLane\_53},
   \texttt{exDotTotal\_53}, \texttt{expAdd\_spec}, \texttt{isExp\_sum}, \texttt{expLoop\_nearest},
   \texttt{nearestDD\_spec}, \texttt{nearestDD\_err}, \texttt{exactDot\_53}, \texttt{exactRow\_53} \\
+Proposition~\ref{prop:ozakidd} & \texttt{OzakiDD.lean}, \texttt{OzakiDDRound.lean} & \texttt{ozRes\_long},
+  \texttt{ozRes\_operand\_dd}, \texttt{ozEntry\_loss\_dd}, \texttt{ozX\_dd}, \texttt{ozJoin\_dd},
+  \texttt{ozPairs\_dd}, \texttt{qdRenorm5\_ren}, \texttt{ozRound\_dd}, \texttt{ozRoundDD\_err},
+  \texttt{ozakiR\_dd}, \texttt{ozaki\_dd} \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -163,7 +167,7 @@ Proposition~\ref{prop:exactdot} & \texttt{ExactDot.lean}, \texttt{ExactDotSum.le
 \begin{itemize}
 \item The proofs hold for every precision $p \ge 2$, except that Lemmas~\ref{lem:red}, \ref{lem:lnb}
 and~\ref{lem:ozround}, Theorem~\ref{thm:trig}, Propositions~\ref{prop:ddexplog}, \ref{prop:ratio}, \ref{prop:mullow},
-\ref{prop:ozaki}, \ref{prop:fastdot} and~\ref{prop:exactdot}, Corollary~\ref{cor:ozround}, the octo-double part
+\ref{prop:ozaki}, \ref{prop:fastdot}, \ref{prop:exactdot} and~\ref{prop:ozakidd}, Corollary~\ref{cor:ozround}, the octo-double part
 of Corollary~\ref{cor:mulrecip} and the constants at $n = 8$ are stated at $p = 53$, Proposition~\ref{prop:ddmul} and
 the double-double part of Corollary~\ref{cor:mulrecip} from $p = 3$, and each published double-word theorem from its own
 precision, 3 to 7.
@@ -205,4 +209,8 @@ listed in \texttt{OzakiCRT.lean}, and the kernel checks that they are pairwise c
 is not used. Corollary~\ref{cor:ozround} meets Proposition~\ref{prop:ozaki} at the pairs: \texttt{ozPairs\_qd} gives
 their form from the code's digits. \texttt{qdRenorm5} models \texttt{qd::renorm5} branch for branch, and
 \texttt{qdRenorm5\_sum} shows that it sums as $\Ren_4$. Octo-double's rounding to the format is not proved.
+\item Propositions~\ref{prop:fastdot} and~\ref{prop:exactdot} are proved on definitions that follow the code operation
+by operation. \texttt{ozaki\_dd}, in which Proposition~\ref{prop:ozakidd} ends, takes integers within 1 of the scaled
+entries, which \texttt{ozEntry\_loss\_dd} gives, and the residues $y_k$, which \texttt{ozRes\_operand\_dd},
+\texttt{ozRes\_long} and \texttt{ozRes\_chain} give.
 \end{itemize}

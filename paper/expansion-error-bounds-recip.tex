@@ -388,3 +388,30 @@ $h$, and the rest within half the smaller gap of $\ell$.
 
 The pair of (b) need not be a double word. For $T = 1 + 2^{-52} + 2^{-53} - 2^{-110}$ the nearest float is the odd $h =
 1 + 2^{-52}$, $\ell$ is $2^{-53}$, half a gap, and $\RN(h + \ell)$ is the even neighbor of $h$.
+
+Where all three dimensions are 128 or more, \texttt{dd\_matmul} without \texttt{fast} forms its entries by the scheme
+of Proposition~\ref{prop:ozaki} in a double-double format: $P = 2$, $B = 186$, the same 18 moduli, 8 digits of 24 bits
+for an operand, slots of 23 bits from $S_0 = 6$ and the five pairs from digit $J_0 = 8$. The inner dimension $K$ goes
+up to $2^{16}$, and each sum of residue products is reduced after every 32 terms. \texttt{renorm5} takes the pairs to
+four floats, and \texttt{nearest\_dd} rounds those. An entry that the guard flags is formed by the sums of
+Proposition~\ref{prop:exactdot}.
+
+\begin{proposition}\label{prop:ozakidd}
+Let $p = 53$ and $K \le 2^{16}$, let the entries be pairs of floats with $|x_\ell| \le u|x_h|$, let no value overflow
+or underflow, and let row $i$ of $L$ and column $j$ of $U$ not be zero. The residues, the slots, the carries and the
+digits are exact. An entry that the guard keeps is returned as two floats $h$ and $\ell$ with $|\ell| \le u|h|$, within
+$2^{-106}|(LU)_{ij}| + \frac98(1 + 2^{-10})2^{-175}S_{ij}$ of $(LU)_{ij}$.
+\end{proposition}
+
+\begin{proof}
+A reduced sum is at most $2^{24} - 7$, and 32 products of residues added to it stay below $2^{53} - 2^{25}$, so the
+reductions are exact and the last one gives $y_k \equiv c_kX_{ij}$. As $|X_{ij}| \le 2^{16}(2^{186} + 2^{136})^2 <
+2^{389}$ is below $M/16$, the join is that of Proposition~\ref{prop:ozaki}(a), and $|\lambda| \le 2^{183}(1 +
+2^{-16})$. An entry loses at most $\alpha = 1$, a half for each part. With $c = 2^{185}(1 - 2^{-51})$, the T form's
+constant $\alpha/c + (\lambda + K\alpha^2)/(2c^2)$ is at most $(\frac98 + 2^{-12})2^{-185}$, and the guard gives
+$T_{ij} \le 2^{10}(1 + 2^{-30})S_{ij}$. The pairs are $k_m2^{-2-46m}$ with $|k_m| \le 2^{45} + 2^{22}$. As in
+Lemma~\ref{lem:ozround}, \texttt{renorm5} sums as $\Ren_4$ on them, and errs by at most $u^4|x| + 2^{-198}$, which the
+guard bounds by $2^{-187}S_{ij}$ after the scaling back. Proposition~\ref{prop:exactdot}(b) bounds the last rounding.
+\end{proof}
+
+This is the $2^{-174.7}S_{ij}$ before the rounding that \texttt{src/ozaki.rs} states, and the rounding's own $u^2$.
