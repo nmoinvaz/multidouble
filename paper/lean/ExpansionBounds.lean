@@ -143,3 +143,5 @@ import ExpansionBounds.NearestDD
 import ExpansionBounds.NearestDDSpec
 import ExpansionBounds.ExactDotBound
 import ExpansionBounds.ExactDotEval
+import ExpansionBounds.OzakiDD
+import ExpansionBounds.OzakiDDRound
