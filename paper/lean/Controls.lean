@@ -5,6 +5,7 @@ import Controls.DDSpec
 import Controls.DDTrig
 import Controls.Exp8
 import Controls.ExpRed8
+import Controls.FastDot
 import Controls.Log8
 import Controls.Log8DD
 import Controls.Mullow
