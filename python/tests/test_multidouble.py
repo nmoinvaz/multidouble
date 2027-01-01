@@ -350,8 +350,8 @@ def test_dd_dot_against_exact():
 
 
 def dot_bound(n):
-    """dd_dot's documented error bound with fast=True in units of u^2 sum |x_i y_i|: a run of at most 8 lane steps,
-    the lane totals' rounding, their float64 last level and the lane sums"""
+    """what dd_dot with fast=True errs by at most on random terms, in units of u^2 sum |x_i y_i|: a run of at most 8 lane
+    steps, the lane totals' rounding, their float64 last level and the lane sums"""
     return Fraction(min(n, 64), 8) + 13 + Fraction(n**3, 3 * 2**71)
 
 
@@ -378,7 +378,7 @@ def floor_dd(want):
 
 
 def test_dd_dot_lengths_and_cancellation():
-    """dd_dot with fast=True within its documented bound for every case of dot_cases; lists are accepted and
+    """dd_dot with fast=True within its documented error for every case of dot_cases; lists are accepted and
     mismatched lengths are an error. Control: the products of the high parts alone miss the bound."""
     for xh, xl, yh, yl in dot_cases(12):
         n = len(xh)
@@ -400,6 +400,40 @@ def test_dd_dot_lengths_and_cancellation():
         md.dd_dot(np.ones(3), np.ones(3), np.ones(4), np.ones(4))
     with pytest.raises(ValueError):
         md.dd_dot(np.ones(3), np.ones(3), np.ones(4), np.ones(4), fast=True)
+
+
+# 64 terms, all but every eighth of them zero, whose roundings in one lane of the fast sums add up
+HARD_X = (
+    (1.000046504108158, 1.1102230246004987e-16),
+    (1.0941375490288104e-16, 0.0),
+    (1.0250396628361277e-16, 0.0),
+    (8.001795130631114e-17, 0.0),
+    (1.076889776073136e-16, 0.0),
+    (1.0663888324488766e-16, 0.0),
+    (8.084859946496744e-17, 0.0),
+    (7.403649729568528e-17, 0.0),
+)
+HARD_Y = ((1.0000000000003448, 1.103358214170112e-16),) + 7 * ((1.0, 0.0),)
+
+
+def test_fast_sums_can_err_by_more_than_on_random_terms():
+    """The documented error of fast=True is no bound: normalized terms that exceed it, in the dot product and in both
+    matrix products, by about half of it. Control: by default the same terms err by less than u^2 of the sum."""
+    xh, xl, yh, yl = np.zeros((4, 64))
+    xh[::8], xl[::8] = np.transpose(HARD_X)
+    yh[::8], yl[::8] = np.transpose(HARD_Y)
+    for h, l in ((xh, xl), (yh, yl)):
+        assert (np.abs(l) <= np.spacing(np.abs(h)) / 2).all()
+    terms = [a * b for a, b in zip(exact(xh, xl), exact(yh, yl))]
+    want, size = sum(terms), sum(map(abs, terms))
+    for fast in (True, False):
+        a, b = (xh.reshape(1, 64), xl.reshape(1, 64)), (yh.reshape(64, 1), yl.reshape(64, 1))
+        product, rows = md.dd_matmul(*a, *b, fast=fast), md.dd_matvec(*a, yh, yl, fast)
+        sums = [md.dd_dot(xh, xl, yh, yl, fast=fast), [p[0, 0] for p in product], [p[0] for p in rows]]
+        for hi, lo in sums:
+            err = abs(Fraction(float(hi)) + Fraction(float(lo)) - want) / (size * U2)
+            assert 30 < err < 31 if fast else err <= 1
+    assert dot_bound(64) < 30
 
 
 def test_dd_dot_is_the_exact_sum_rounded():

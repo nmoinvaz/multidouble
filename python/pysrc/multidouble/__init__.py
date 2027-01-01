@@ -9,7 +9,7 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
   within 15 2^-106 + 56 2^-159 relative for normalized pairs and barring underflow and overflow;
 - ``dd_dot``: a dot product in double-double, the exact sum rounded to double-double (to within about 2^-142 sum |x_i
   y_i| before the rounding, for normalized pairs), barring underflow and overflow; with ``fast=True`` in about 40% of
-  the time, to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|;
+  the time, typically to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, which is no bound;
 - ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry its sum rounded once to
   double-double, from n, m and k of 128 up by Ozaki scheme II; both take ``fast`` as
   ``dd_dot`` does;
@@ -175,9 +175,8 @@ def dd_matmul(ah, al, bh, bl, fast=False):
     (and m up to 3872) by Ozaki scheme II, to within about 2^-174.7 sum_l |a_il b_lj| before the rounding; otherwise as
     dd_dot, to within about 2^-142 sum_l |a_il b_lj| for normalized pairs, column j bitwise dd_matvec(A, B[:, j]). The
     two give the same entries except within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding. With fast=True
-    each entry is dd_dot with fast of a row of A and a column of B, column j bitwise dd_matvec(A, B[:, j], fast), to
-    within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) 2^-106 of sum_l |a_il b_lj|, in about 65% of the default's time
-    at n = 256 on an Apple M5. Returns the (hi, lo) arrays of A B, (n, k). The GIL is released during the product, so
+    each entry is dd_dot with fast of a row of A and a column of B, column j bitwise dd_matvec(A, B[:, j], fast),
+    and errs as dd_dot with fast does, in about 65% of the default's time at n = 256 on an Apple M5. Returns the (hi, lo) arrays of A B, (n, k). The GIL is released during the product, so
     products on several Python threads run at the same time."""
     return _md.dd_matmul(ah, al, bh, bl, fast)
 
@@ -814,9 +813,10 @@ def dd_dot(xh, xl, yh, yl, fast=False):
     """sum_i (xh + xl)_i (yh + yl)_i in double-double, as (hi, lo) floats: the Rust dot product (8 lanes at a time on
     the best SIMD backend, bitwise the same on every backend), barring underflow and overflow. By default every
     product's parts are kept and the sum, to within about 2^-142 sum |x_i y_i| for normalized pairs, is rounded once to
-    double-double: hi the float nearest it, lo the float nearest the rest. With fast=True, in about 40% of the time, to
-    about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24. Any
-    sequences of numbers of one length."""
+    double-double: hi the float nearest it, lo the float nearest the rest. With fast=True, in about 40% of the time,
+    random terms err by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below
+    1 up to n = 2^24. That is no bound: chosen terms err by more, such as 31 2^-106 for 64 terms. Any sequences of
+    numbers of one length."""
     return _md.dd_dot(xh, xl, yh, yl, fast)
 
 

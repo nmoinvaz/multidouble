@@ -24,8 +24,9 @@ print(md.isa())                           # the SIMD backend in use, detected at
 - `dd_dot(xh, xl, yh, yl, fast=False)`: a dot product in double-double, 8 lanes at a time, barring underflow and
   overflow; returns (hi, lo) as floats. By default it keeps every product's parts and rounds the sum, to within
   about 2^-142 sum |x_i y_i| for normalized pairs, once to double-double: hi the float nearest it, lo the float
-  nearest the rest. With `fast=True`, in about 40% of the time, the lanes and then their sums in double-double, to
-  about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below 1 up to n = 2^24.
+  nearest the rest. With `fast=True`, in about 40% of the time, the lanes and then their sums in double-double:
+  random terms err by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below
+  1 up to n = 2^24. That is no bound: chosen terms err by more, such as 31 2^-106 for 64 terms.
 - `dd_matvec(Ah, Al, vh, vl, fast=False)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row
   of the result a `dd_dot` with the same `fast`.
 - `dd_matmul(Ah, Al, Bh, Bl, fast=False)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays. By

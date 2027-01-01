@@ -15,8 +15,9 @@ use crate::v8::{M8, V8};
 /// double-double, hi the float nearest it and lo the float nearest the rest, ties to even. With fast, in about 40% of
 /// the time: each lane sums its products with an error-free sum of their leading parts and the rest in f64, in runs
 /// of 8 steps whose sums it adds to a total of three floats by error-free sums but the last, then the 8 lane totals
-/// are added in double-double, within about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of sum |x_i y_i|, u^2 =
-/// 2^-106, the last term below 1 up to n = 2^24.
+/// are added in double-double. With random terms this errs by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of
+/// sum |x_i y_i|, u^2 = 2^-106, the last term below 1 up to n = 2^24. That is no bound: chosen terms err by more, such
+/// as 31 u^2 for 64 terms.
 ///
 /// Panics unless the four slices have one length.
 pub fn dd_dot(x: (&[f64], &[f64]), y: (&[f64], &[f64]), fast: bool) -> DD {
@@ -31,8 +32,7 @@ pub fn dd_dot(x: (&[f64], &[f64]), y: (&[f64], &[f64]), fast: bool) -> DD {
 /// A v for A (n, m) row-major and v of length m, each as (hi, lo) slices: the (hi, lo) of A v, of length n, the same
 /// bits on every backend, barring underflow and overflow. By default each row is `dd_dot`'s sum rounded once to
 /// double-double, but summed in its own lane of `ExactRows` (on A^T, v the one row of X), so row i is
-/// `dd_matmul(A, B)[i, j]` for B[:, j] = v. With fast, each row is `dd_dot` with fast, within about (min(m, 64) / 8 +
-/// 13 + m^3 2^-71 / 3) u^2 of sum_j |a_ij v_j|, u^2 = 2^-106.
+/// `dd_matmul(A, B)[i, j]` for B[:, j] = v. With fast, each row is `dd_dot` with fast and errs as it does.
 ///
 /// Panics unless A's parts have n m entries each and v's m.
 pub fn dd_matvec(n: usize, m: usize, a: (&[f64], &[f64]), v: (&[f64], &[f64]), fast: bool) -> (Vec<f64>, Vec<f64>) {
@@ -56,8 +56,8 @@ pub fn dd_matvec(n: usize, m: usize, a: (&[f64], &[f64]), v: (&[f64], &[f64]), f
 /// which gives C^T, so their column j is bitwise `dd_matvec(A, B[:, j])`. The two give the same double-double but where
 /// a sum lies within about 2^-142 sum_l |a_il b_lj| of a midpoint of the rounding.
 ///
-/// With fast, each entry is `dd_dot` with fast of a row of A and a column of B, column j bitwise `dd_matvec(A, B[:,
-/// j])` with fast, within about (min(m, 64) / 8 + 13 + m^3 2^-71 / 3) u^2 of sum_l |a_il b_lj|, u^2 = 2^-106.
+/// With fast, each entry is `dd_dot` with fast of a row of A and a column of B and errs as it does, column j bitwise
+/// `dd_matvec(A, B[:, j])` with fast.
 ///
 /// Panics unless A's parts have n m entries each and B's m k.
 pub fn dd_matmul(
