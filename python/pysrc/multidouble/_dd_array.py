@@ -249,6 +249,41 @@ class DDArray:
         rows = a.reshape(math.prod(a.shape[:-1]), a.shape[-1])
         return (rows @ np.ones(a.shape[-1])).reshape(a.shape[:-1])
 
+    def _running(self, op, axis):
+        a = self.reshape(-1) if axis is None else self
+        axis = 0 if axis is None else axis
+        hi, lo = (np.moveaxis(p, axis, 0) for p in (a.hi, a.lo))
+        rows = (hi.shape[0], math.prod(hi.shape[1:]))
+        out = md._md.dd_accumulate(op, *(md._f64(p, "a").reshape(rows) for p in (hi, lo)))
+        return DDArray._of(*(np.moveaxis(p.reshape(hi.shape), 0, axis) for p in out))
+
+    def cumsum(self, axis=None):
+        """the running sums along an axis, or of all entries in order: each the one before ``+`` the next entry, bit for
+        bit, so that the roundings of the steps add up. ``sum`` rounds once."""
+        return self._running(0, axis)
+
+    def cumprod(self, axis=None):
+        """the running products along an axis, or of all entries in order, each the one before ``*`` the next entry"""
+        return self._running(1, axis)
+
+    def cummax(self, axis=None):
+        """the running maxima along an axis, or of all entries in order, NaN from the first NaN on"""
+        return self._running(2, axis)
+
+    @staticmethod
+    def maximum(a, b):
+        """elementwise the larger of two DDArrays, float64 arrays or numbers, which broadcast; NaN where either is"""
+        a, b = DDArray(a), DDArray(b)
+        ah, al, bh, bl = np.broadcast_arrays(a.hi, a.lo, b.hi, b.lo)
+        first = np.isnan(ah) | (ah > bh) | (ah == bh) & (al >= bl)
+        return DDArray._of(np.where(first, ah, bh), np.where(first, al, bl))
+
+    @staticmethod
+    def concatenate(arrays, axis=0):
+        """the arrays joined along an axis, DDArrays and float64 arrays alike"""
+        arrays = [DDArray(a) for a in arrays]
+        return DDArray._of(*(np.concatenate([getattr(a, p) for a in arrays], axis) for p in ("hi", "lo")))
+
     def solve(self, b):
         """x with self x = b for a square matrix and a vector b, by ``dd_solve``: refined, and so x rounded to
         double-double while the condition number times 2^-104 stays well below one. ``DDLu`` takes several b."""
