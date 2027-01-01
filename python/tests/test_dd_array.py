@@ -177,3 +177,66 @@ def test_shapes_sums_and_solves():
     assert worst(np.linalg.solve(hilbert.to_float64(), (hilbert @ x).to_float64()), exact(x)) > 1e-27
     assert (DDArray.eye(4) @ a == a).all()
     assert "DDArray(hi=" in repr(a)
+
+
+def test_running_sums_and_products():
+    """Along every axis of several shapes, bit for bit the operators one after another, within 3 k 2^-106 of the sum of the
+    sizes at step k, and with the last sum near the one that rounds once. Control: float64 misses that bound."""
+    for shape in ((40,), (7, 23), (23, 7), (2, 9, 1), (1, 5), (3, 0), (0, 3)):
+        a = random(13, shape)
+        for axis in range(-len(shape), len(shape)):
+            s, p = a.cumsum(axis), a.cumprod(axis)
+            assert s.shape == p.shape == shape
+            m, sm, pm = (DDArray._of(np.moveaxis(x.hi, axis, 0), np.moveaxis(x.lo, axis, 0)) for x in (a, s, p))
+            for k in range(len(m)):
+                want = (m[0], m[0]) if k == 0 else (sm[k - 1] + m[k], pm[k - 1] * m[k])
+                for got, w in zip((sm[k], pm[k]), want):
+                    assert np.array_equal(got.hi, w.hi) and np.array_equal(got.lo, w.lo)
+    a = random(14, (500,))
+    want, size = np.cumsum(exact(a)), np.cumsum(np.abs(exact(a)))
+
+    def worst_step(got):
+        return max(abs(g - w) / (z * (k + 1)) for k, (g, w, z) in enumerate(zip(exact(got), want, size)))
+
+    assert worst_step(a.cumsum()) <= 3 * U2 < worst_step(np.cumsum(a.to_float64()))
+    assert (random(13, (4, 5)).cumsum() == random(13, (4, 5)).reshape(-1).cumsum(0)).all()
+    with pytest.raises(ValueError):
+        a.cumsum(1)
+    # memory that is not aligned for float64, in reverse or with gaps
+    odd = np.ndarray((6,), np.float64, buffer=bytearray(49), offset=1)
+    odd[:] = [1, 2, 3, 4, 5, 6]
+    for view, want in ((odd, 21), (odd[::-1], 21), (odd[::2], 9)):
+        assert DDArray(view).cumsum()[-1] == want and DDArray(view).cummax()[-1] == view.max()
+
+
+def test_maxima_see_the_lo_part_and_nan():
+    """Elementwise and running maxima of numbers with equal hi parts are the exact ones. Control: those of the hi parts
+    differ. NaN spreads as in numpy."""
+    rng = np.random.default_rng(15)
+    a, b = (DDArray(rng.integers(1, 3, (30, 4)).astype(float), rng.uniform(-1, 1, (30, 4)) * 2.0**-60) for _ in "ab")
+    assert (exact(DDArray.maximum(a, b)) == np.maximum(exact(a), exact(b))).all()
+    assert (exact(DDArray.maximum(a, b.hi)) == np.maximum(exact(a), exact(b.hi))).all()
+    assert (exact(DDArray.maximum(1.5, a[0])) == np.maximum(Fraction(3, 2), exact(a[0]))).all()
+    for axis in (0, 1):
+        want = np.maximum.accumulate(exact(a), axis=axis)
+        assert (exact(a.cummax(axis)) == want).all()
+        lost = np.maximum.accumulate(a.hi, axis=axis)
+        assert (exact(lost) != want).any()
+    odd = np.array([1.0, np.nan, 3.0, 0.0])
+    assert np.array_equal(DDArray(odd).cummax().hi, np.maximum.accumulate(odd), equal_nan=True)
+    for x, y in ((odd, 2.0), (2.0, odd), (odd, odd)):
+        assert np.array_equal(DDArray.maximum(x, y).hi, np.maximum(x, y), equal_nan=True)
+
+
+def test_concatenate():
+    """both parts are joined, with a float64 array among them. Control: numpy's own function refuses."""
+    a, b = random(16, (2, 3)), random(17, (1, 3))
+    got = DDArray.concatenate([a, b, np.ones((1, 3))])
+    assert (exact(got) == np.concatenate([exact(a), exact(b), exact(np.ones((1, 3)))])).all()
+    assert DDArray.concatenate([a, a[:, :1]], axis=1).shape == (2, 4)
+    shifted = a[:, 1:] - a[:, :-1]
+    assert (np.abs(exact(shifted.cumsum(1))[:, -1] - exact(a)[:, -1] + exact(a)[:, 0]) < Fraction(1, 2**100)).all()
+    with pytest.raises(TypeError):
+        np.concatenate([a, b])
+    with pytest.raises(ValueError):
+        DDArray.concatenate([a, a[:, :1]])

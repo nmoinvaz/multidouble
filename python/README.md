@@ -25,8 +25,8 @@ print((b @ x - [1.0, 2.0]).hi)            # zero to about 32 digits
 ```
 
 - `DDArray(hi, lo=None)`: an array of double-double numbers of any shape, the exact sums of two float64 arrays. `+`, `-`,
-  `*`, `/`, `@`, comparisons, slices, `.T`, `reshape`, `sum(axis)`, `solve(b)` and `DDArray.eye(n)`, all by the functions
-  below. `@` takes their default mode, and `a.matmul(b, fast=True)` the faster one. Only `to_float64()` and `float`
+  `*`, `/`, `@`, comparisons, slices, `.T`, `reshape`, `sum(axis)`, `cumsum(axis)`, `cumprod(axis)`, `cummax(axis)`,
+  `solve(b)`, `DDArray.maximum(a, b)`, `DDArray.concatenate(arrays, axis)` and `DDArray.eye(n)`. `@` takes their default mode, and `a.matmul(b, fast=True)` the faster one. Only `to_float64()` and `float`
   round: numpy's own functions raise `TypeError` on a `DDArray`, as do operands with digits that float64 does not hold.
 - `add`, `sub`, `mul`, `div(ah, al, bh, bl)`: elementwise, any length, 8 lanes at a time on the best SIMD backend the
   CPU has (AVX-512, AVX2, SSE2, NEON or plain), bitwise the same results on every backend; `dd_op(op, ...)` with op 0
