@@ -132,3 +132,8 @@ import ExpansionBounds.OzakiBound
 import ExpansionBounds.OzakiFmt
 import ExpansionBounds.OzakiRes
 import ExpansionBounds.OzakiRound
+import ExpansionBounds.RunLoop
+import ExpansionBounds.FastDot
+import ExpansionBounds.FastDotSum
+import ExpansionBounds.FastDotBound
+import ExpansionBounds.FastDotEval
