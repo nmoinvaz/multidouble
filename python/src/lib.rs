@@ -1299,6 +1299,29 @@ fn dd_horner<'py>(
     Ok((oh, ol))
 }
 
+/// c with |computed - exact| <= c sum |x_i y_i| for a product of the package, or ValueError where none is proved
+fn proved(c: Option<f64>) -> PyResult<f64> {
+    c.ok_or_else(|| PyValueError::new_err("no bound is proved for this shape"))
+}
+
+/// `multidouble::dot::dd_dot_bound`
+#[pyfunction]
+fn dd_dot_bound(n: usize, fast: bool) -> PyResult<f64> {
+    proved(dot::dd_dot_bound(n, fast))
+}
+
+/// `multidouble::dot::dd_matvec_bound`
+#[pyfunction]
+fn dd_matvec_bound(m: usize, fast: bool) -> PyResult<f64> {
+    proved(dot::dd_matvec_bound(m, fast))
+}
+
+/// `multidouble::dot::dd_matmul_bound`
+#[pyfunction]
+fn dd_matmul_bound(n: usize, m: usize, k: usize, fast: bool) -> PyResult<f64> {
+    proved(dot::dd_matmul_bound(n, m, k, fast))
+}
+
 /// the SIMD backend the elementwise functions run on (avx512, avx2, sse2, neon or portable), detected at run time
 #[pyfunction]
 fn isa() -> &'static str {
@@ -1316,6 +1339,9 @@ fn _multidouble(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dd_dot, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matvec, m)?)?;
     m.add_function(wrap_pyfunction!(dd_matmul, m)?)?;
+    m.add_function(wrap_pyfunction!(dd_dot_bound, m)?)?;
+    m.add_function(wrap_pyfunction!(dd_matvec_bound, m)?)?;
+    m.add_function(wrap_pyfunction!(dd_matmul_bound, m)?)?;
     m.add_function(wrap_pyfunction!(qd_matmul, m)?)?;
     m.add_function(wrap_pyfunction!(dd_horner, m)?)?;
     m.add_class::<PyDdLu>()?;

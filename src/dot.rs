@@ -3,6 +3,10 @@
 //! product's parts kept, and `dd_matmul` forms its sums by Ozaki scheme II from `OZAKI_MIN` up (`crate::ozaki`). With
 //! `fast`, in about 40% of the time, each lane sums its products by `DDotAcc` and the lanes are added in double-double.
 //! The Python package's `dd_dot`, `dd_matvec` and `dd_matmul` are these.
+mod bound;
+
+pub use bound::{dd_dot_bound, dd_matmul_bound, dd_matvec_bound};
+
 use crate::dd::{self, DD};
 use crate::dv::{self, DDotAcc, DV};
 use crate::ozaki::Dd;
@@ -10,14 +14,15 @@ use crate::simd::{self, Kernel, Simd};
 use crate::v8::{M8, V8};
 
 /// sum_i x_i y_i for double-double vectors x and y of one length, each as (hi, lo) slices, 8 lanes at a time on the
-/// best SIMD backend, the same bits on every backend, barring underflow and overflow. By default every product's
-/// parts are kept: the sum is within about 2^-142 sum |x_i y_i| for normalized pairs before its one rounding to
-/// double-double, hi the float nearest it and lo the float nearest the rest, ties to even. With fast, in about 40% of
-/// the time: each lane sums its products with an error-free sum of their leading parts and the rest in f64, in runs
-/// of 8 steps whose sums it adds to a total of three floats by error-free sums but the last, then the 8 lane totals
-/// are added in double-double. With random terms this errs by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of
-/// sum |x_i y_i|, u^2 = 2^-106, the last term below 1 up to n = 2^24. That is no bound: chosen terms err by more, such
-/// as 31 u^2 for 64 terms.
+/// best SIMD backend, the same bits on every backend, barring underflow and overflow. By default every product's parts
+/// are kept: the sum is within about 2^-142 sum |x_i y_i| for normalized pairs before its one rounding to
+/// double-double, hi the float nearest it and lo the float nearest the rest, ties to even. Next to a tie, hi + lo can
+/// then round to hi's neighbor, and |lo| <= 2^-53 |hi| holds all the same. With fast, in about 40% of the time: each
+/// lane sums its products with an error-free sum of their leading parts and the rest in f64, in runs of 8 steps whose
+/// sums it adds to a total of three floats by error-free sums but the last, then the 8 lane totals are added in
+/// double-double. With random terms this errs by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of sum |x_i
+/// y_i|, u^2 = 2^-106, the last term below 1 up to n = 2^24. Chosen terms err by more, such as 31 u^2 for 64 terms:
+/// [`dd_dot_bound`] gives a proved bound.
 ///
 /// Panics unless the four slices have one length.
 pub fn dd_dot(x: (&[f64], &[f64]), y: (&[f64], &[f64]), fast: bool) -> DD {
