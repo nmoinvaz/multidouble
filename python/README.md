@@ -37,9 +37,10 @@ print((b @ x - [1.0, 2.0]).hi)            # zero to about 32 digits
 - `dd_dot(xh, xl, yh, yl, fast=False)`: a dot product in double-double, 8 lanes at a time, barring underflow and
   overflow; returns (hi, lo) as floats. By default it keeps every product's parts and rounds the sum, to within
   about 2^-142 sum |x_i y_i| for normalized pairs, once to double-double: hi the float nearest it, lo the float
-  nearest the rest. With `fast=True`, in about 40% of the time, the lanes and then their sums in double-double:
+  nearest the rest. Next to a tie, `hi + lo` can then round to hi's neighbor: `DDArray` normalizes such a pair. With
+  `fast=True`, in about 40% of the time, the lanes and then their sums in double-double:
   random terms err by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below
-  1 up to n = 2^24. That is no bound: chosen terms err by more, such as 31 2^-106 for 64 terms.
+  1 up to n = 2^24. Chosen terms err by more, such as 31 2^-106 for 64 terms.
 - `dd_matvec(Ah, Al, vh, vl, fast=False)`: A v in double-double, A as (n, m) row-major hi and lo arrays, each row
   of the result a `dd_dot` with the same `fast`.
 - `dd_matmul(Ah, Al, Bh, Bl, fast=False)`: A B in double-double, A as (n, m) and B as (m, k) hi and lo arrays. By
@@ -49,6 +50,13 @@ print((b @ x - [1.0, 2.0]).hi)            # zero to about 32 digits
   `dd_matvec(A, B[:, j])`. The two give the same entries except within about 2^-142 sum_l |a_il b_lj| of a midpoint of
   the rounding. With `fast=True` each entry is a `dd_dot` with `fast=True`, column j bitwise `dd_matvec(A, B[:, j],
   fast=True)`, in about 65% of the default's time at n = 256 on an M5.
+- `dd_dot_bound(n, fast=False)`, `dd_matvec_bound(m, fast=False)`, `dd_matmul_bound(n, m, k, fast=False)`: proved bounds
+  on these errors, as a float c, rounded up, with |computed - exact| <= c sum |x_i y_i| in each entry. They hold barring
+  underflow and overflow, for parts with |lo| <= 2^-53 |hi|, as normalized pairs and these functions' results have. By
+  default c is 2^-106 (1 + 2^-37). With `fast=True` it grows from 6 2^-106 at one term to 86 2^-106 at 64, and stays at or
+  below 88 2^-106 up to 2^24. They raise `ValueError` past the lengths that the proofs cover. The proofs are checked
+  by Lean 4, in `paper/lean/ExpansionBounds` of the repository (`FastDotBound.lean`, `ExactDotBound.lean`, and
+  `OzakiDDRound.lean` for the default `dd_matmul` from n, m and k of 128 up, proved in steps).
 - `qd_matmul(a0, a1, a2, a3, b0, b1, b2, b3)`: A B in quad-double, A as four (n, m) and B as four (m, k) part arrays,
   the parts of an entry normalized. From n, m and k of 16 up (and m up to 512) the sums come by Ozaki scheme II, within
   about 2^-205.8 sum_l |a_il b_lj|. It and `dd_matmul` release the GIL, so products on several Python threads run at

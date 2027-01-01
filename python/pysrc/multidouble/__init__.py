@@ -11,7 +11,8 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
   functions below, which refuses numpy's own functions where they would round it to float64;
 - ``dd_dot``: a dot product in double-double, the exact sum rounded to double-double (to within about 2^-142 sum |x_i
   y_i| before the rounding, for normalized pairs), barring underflow and overflow; with ``fast=True`` in about 40% of
-  the time, typically to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, which is no bound;
+  the time, typically to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|; ``dd_dot_bound``,
+  ``dd_matvec_bound`` and ``dd_matmul_bound`` give proved bounds;
 - ``dd_matvec``: A v in double-double, each row a ``dd_dot``; ``dd_matmul``: A B, each entry its sum rounded once to
   double-double, from n, m and k of 128 up by Ozaki scheme II; both take ``fast`` as
   ``dd_dot`` does;
@@ -817,9 +818,40 @@ def dd_dot(xh, xl, yh, yl, fast=False):
     product's parts are kept and the sum, to within about 2^-142 sum |x_i y_i| for normalized pairs, is rounded once to
     double-double: hi the float nearest it, lo the float nearest the rest. With fast=True, in about 40% of the time,
     random terms err by at most about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|, the last term below
-    1 up to n = 2^24. That is no bound: chosen terms err by more, such as 31 2^-106 for 64 terms. Any sequences of
-    numbers of one length."""
+    1 up to n = 2^24. Chosen terms err by more, such as 31 2^-106 for 64 terms: dd_dot_bound gives a proved bound. Any
+    sequences of numbers of one length."""
     return _md.dd_dot(xh, xl, yh, yl, fast)
+
+
+
+def dd_dot_bound(n, fast=False):
+    """A proved bound on dd_dot's error: a float c, rounded up, with |computed - exact| <= c sum |x_i y_i| for n terms,
+    x_i y_i the exact products of the values hi + lo. It holds barring underflow and overflow, for terms whose parts
+    meet |lo| <= 2^-53 |hi|, which every normalized pair does and every result of dd_dot, dd_matvec and dd_matmul. If
+    you form the sum of the sizes in floating point, round it up.
+
+    By default c is 2^-106 (1 + 2^-37), for n up to 2^24. With fast=True it is 6, 9, 15, 27, 35, 48 and 86 times 2^-106 at
+    1, 2, 4, 8, 16, 32 and 64 terms, and at most 88 times up to 2^24. Raises ValueError where no bound is proved. The
+    proofs are checked by Lean 4: paper/lean/ExpansionBounds in the repository, FastDotBound.lean (fastDot_53_gen) for
+    fast, ExactDotBound.lean (exactDot_53, exactRow_53) for the default, and OzakiDDRound.lean (ozaki_dd) for the
+    default matrix products by Ozaki scheme II. That last one takes the scaled entries and their residues as hypotheses,
+    which theorems of OzakiDD.lean give: no single theorem runs from the matrices to the result."""
+    return _md.dd_dot_bound(n, fast)
+
+
+def dd_matvec_bound(m, fast=False):
+    """The bound of dd_dot_bound for each entry of dd_matvec, A with m columns: for m up to 2^21 by default and up to
+    2^24 with fast=True"""
+    return _md.dd_matvec_bound(m, fast)
+
+
+def dd_matmul_bound(n, m, k, fast=False):
+    """The bound of dd_dot_bound for each entry of dd_matmul, A (n, m) by B (m, k): |C - A B| <= c (|A| |B|) entry by
+    entry, with the limits of dd_matvec_bound on m."""
+    return _md.dd_matmul_bound(n, m, k, fast)
+
+
+__all__ += ["dd_dot_bound", "dd_matvec_bound", "dd_matmul_bound"]
 
 
 def _dd_div(a, b):

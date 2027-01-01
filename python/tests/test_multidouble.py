@@ -433,7 +433,34 @@ def test_fast_sums_can_err_by_more_than_on_random_terms():
         for hi, lo in sums:
             err = abs(Fraction(float(hi)) + Fraction(float(lo)) - want) / (size * U2)
             assert 30 < err < 31 if fast else err <= 1
+        # the proved bounds hold, and a tenth of them does not where the terms are chosen to come near
+        c = Fraction(md.dd_dot_bound(64, fast)) / U2
+        assert c == Fraction(md.dd_matvec_bound(64, fast)) / U2 == Fraction(md.dd_matmul_bound(1, 64, 1, fast)) / U2
+        assert err <= c and (err > c / 10 or not fast)
     assert dot_bound(64) < 30
+
+
+def test_bounds_hold_and_stop_where_none_is_proved():
+    """The bounds cover the errors of dot_cases, and the sums next to a midpoint, whose error is half the default's.
+    There is a ValueError past the proved lengths. Control: a tenth of
+    the default's bound is below some of the errors."""
+    over = 0
+    for xh, xl, yh, yl in dot_cases(14):
+        terms = [a * b for a, b in zip(exact(xh, xl), exact(yh, yl))]
+        want, size = sum(terms), sum(map(abs, terms))
+        for fast in (True, False):
+            s, e = md.dd_dot(xh, xl, yh, yl, fast=fast)
+            c = Fraction(md.dd_dot_bound(len(xh), fast))
+            assert abs(Fraction(s) + Fraction(e) - want) <= c * size
+            over += not fast and abs(Fraction(s) + Fraction(e) - want) > c * size / 10
+    assert over > 0
+    assert md.dd_dot_bound(0) == 0 and md.dd_dot_bound(5) == 2.0**-106 + 2.0**-143
+    assert [round(md.dd_dot_bound(n, True) * 2**106) for n in (1, 2, 4, 8, 16, 32, 64, 1102)] == [
+        6, 9, 15, 27, 35, 48, 86, 87]  # fmt: skip
+    assert md.dd_dot_bound(2**24, True) <= 88 * 2.0**-106 and md.dd_matmul_bound(500, 1102, 500, True) > 0
+    for f, shape in ((md.dd_dot_bound, (2**24 + 1,)), (md.dd_matvec_bound, (2**21 + 1,)), (md.dd_matmul_bound, (1, 2**21 + 1, 1))):
+        with pytest.raises(ValueError, match="no bound is proved"):
+            f(*shape)
 
 
 def test_dd_dot_is_the_exact_sum_rounded():
