@@ -178,6 +178,7 @@ false:
 | `Controls/Log8DD.lean` | 2 on the start: the double-double `ln 2` with a larger trailing part, `δ_0` against `2^-104` |
 | `Controls/ExpRed8.lean` | 8 on Lemma 38 at `n = 8`: the enclosure of `ln 2` four units tighter at each end, the next float as `c_r`, each bound one unit lower |
 | `Controls/Exp8.lean` | 8 on Theorem 40's constant: `3.660u^8`, a state two steps off, a group of the wrong degree, part bounds halved, a bin left out |
+| `Controls/FastDot.lean` | 1 on Proposition 55: on 64 pairs, 8 of them not zero, all in one lane, the error exceeds `30.89u² ∑\|x_i y_i\|` (`ctl_err`), so `n/8 + 13 + n³2^-71/3`, 21 at `n = 64`, is no bound (`dot_21_false`) |
 | `Controls/Recip.lean` | 3: the greedy pair of `1/191516586041457763` is no double word; without the transposes the squares miss the term `(2, 5)`, which the full squares hold |
 | `Controls/Mullow.lean` | 2 on Proposition 51: the rounding by `M` at `x = 2^51 + 1` returns `2^51`, off by 1; one weight more than the plan drops puts `ρ` above `1.13 · 2^-prec` |
 | `Controls/Ozaki.lean` | 19 on Proposition 52: the 36 largest odd numbers at most `2^25 - 17` are not pairwise coprime; 17 and 35 moduli are too few; 24-bit slots at octo-double, a carry bound of `2^28`, one pair of digits fewer, digits one bit wider and 33 products of residues each break exactness; `\|X\|` exceeds `2^{2B+5}`; octo-double's loss exceeds `2^436(1 + 1/57900)`; the T constant with `P - 2` and the S constant without `1 + 2^-20` are too small, as the parts `(2^215, 1/2, 1/2, 1/2)` lose `3/2` |
