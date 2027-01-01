@@ -345,14 +345,14 @@ errs by more than $30.89\,u^2\sum_i|x_iy_i|$.
 
 Without \texttt{fast} the products are summed on levels and rounded once. A step adds to a run $(s, m, \ell)$ from
 zero: $\RN(x_hy_h)$ goes to $s$ by a $\TwoSum$, whose error goes to $m$ by $\TwoSum$s together with $\TwoProd(x_h,
-y_h)$'s error, $\RN(x_hy_\ell)$ and $\RN(x_\ell y_h)$, and the errors of those four $\TwoSum$s and the rest of $xy$ are
-added to $\ell$ in binary64. Every 32 steps the run goes to a total of four floats the same way, each level's errors to
-the next and the last level in binary64. \texttt{dd\_dot} keeps 8 lanes and adds their totals in order by the same
-step, and an entry of \texttt{dd\_matvec}, or of \texttt{dd\_matmul} where one of its three dimensions is below 128, is
-one lane. \texttt{nearest\_dd} rounds the four floats: it takes a split $(h, \ell)$ of their sum by three $\TwoSum$s
-where $\ell$ and the rest pass a test on the gaps at $h$ and $\ell$, and otherwise holds the sum exactly as an
-expansion~\cite{Shewchuk97} and moves an estimate to a nearest float by the sign of an exact difference, for $h$ and
-then for $\ell$.
+y_h)$'s error, $\RN(x_hy_\ell)$ and $\RN(x_\ell y_h)$, and the errors of those four $\TwoSum$s and the rest of $xy$
+are added to $\ell$ in binary64. Every 32 steps the run goes to a total of four floats the same way, each level's
+errors to the next and the last level in binary64. \texttt{dd\_dot} keeps 8 lanes and adds their totals in order by
+the same step, and an entry of \texttt{dd\_matvec}, or of \texttt{dd\_matmul} where one of its three dimensions is
+below 128 or the inner one above 3872, is one lane. \texttt{nearest\_dd} rounds the four floats: it takes a split $(h,
+\ell)$ of their sum by three $\TwoSum$s where $\ell$ and the rest pass a test on the gaps at $h$ and $\ell$, and
+otherwise holds the sum exactly as an expansion~\cite{Shewchuk97} and moves an estimate to a nearest float by the sign
+of an exact difference, for $h$ and then for $\ell$.
 
 \begin{proposition}\label{prop:exactdot}
 Let $p = 53$, let $x_i$ and $y_i$, $i < n$, be pairs of floats with $|x_\ell| \le u|x_h|$ and $|y_\ell| \le u|y_h|$,
@@ -389,12 +389,12 @@ $h$, and the rest within half the smaller gap of $\ell$.
 The pair of (b) need not be a double word. For $T = 1 + 2^{-52} + 2^{-53} - 2^{-110}$ the nearest float is the odd $h =
 1 + 2^{-52}$, $\ell$ is $2^{-53}$, half a gap, and $\RN(h + \ell)$ is the even neighbor of $h$.
 
-Where all three dimensions are 128 or more, \texttt{dd\_matmul} without \texttt{fast} forms its entries by the scheme
-of Proposition~\ref{prop:ozaki} in a double-double format: $P = 2$, $B = 186$, the same 18 moduli, 8 digits of 24 bits
-for an operand, slots of 23 bits from $S_0 = 6$ and the five pairs from digit $J_0 = 8$. The inner dimension $K$ goes
-up to $2^{16}$, and each sum of residue products is reduced after every 32 terms. \texttt{renorm5} takes the pairs to
-four floats, and \texttt{nearest\_dd} rounds those. An entry that the guard flags is formed by the sums of
-Proposition~\ref{prop:exactdot}.
+Where all three dimensions are 128 or more and the inner one is at most 3872, \texttt{dd\_matmul} without
+\texttt{fast} forms its entries by the scheme of Proposition~\ref{prop:ozaki} in a double-double format: $P = 2$, $B =
+186$, the same 18 moduli, 8 digits of 24 bits for an operand, slots of 23 bits from $S_0 = 6$ and the five pairs from
+digit $J_0 = 8$. The scheme holds for an inner dimension $K$ up to $2^{16}$, and each sum of residue products is
+reduced after every 32 terms. \texttt{renorm5} takes the pairs to four floats, and \texttt{nearest\_dd} rounds those.
+An entry that the guard flags is formed by the sums of Proposition~\ref{prop:exactdot}.
 
 \begin{proposition}\label{prop:ozakidd}
 Let $p = 53$ and $K \le 2^{16}$, let the entries be pairs of floats with $|x_\ell| \le u|x_h|$, let no value overflow
