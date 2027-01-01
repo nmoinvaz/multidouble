@@ -510,8 +510,8 @@ fn qd_add_dd<'py>(
 /// sum_i (xh + xl)_i (yh + yl)_i in double-double, as `multidouble::dot::dd_dot`, the same bits on every backend,
 /// barring underflow and overflow: by default every product's parts kept and the sum, within about 2^-142 sum |x_i
 /// y_i| for normalized pairs, rounded once to double-double, hi the float nearest it and lo the float nearest the rest;
-/// with fast, in about 40% of the time, within about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) u^2 of sum |x_i y_i|, u^2 =
-/// 2^-106. Returns (hi, lo) as floats.
+/// with fast, in about 40% of the time, with an error that `multidouble::dot::dd_dot` describes. Returns (hi, lo) as
+/// floats.
 #[pyfunction]
 #[pyo3(signature = (xh, xl, yh, yl, fast = false))]
 fn dd_dot(
