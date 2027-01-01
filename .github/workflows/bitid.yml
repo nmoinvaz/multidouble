@@ -122,7 +122,7 @@ jobs:
           persist-credentials: false
 
       - name: Download fingerprints
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: fingerprint-*
           merge-multiple: true
