@@ -15,6 +15,19 @@ xh, xl = md.dd_solve(np.eye(2) * 2, np.zeros((2, 2)), qh, ql)
 print(md.isa())                           # the SIMD backend in use, detected at run time
 ```
 
+The same with `DDArray`, which holds both parts and has numpy's operators:
+
+```python
+a = md.DDArray([[2.0, 1.0], [1.0, 3.0]])
+b = a / 3                                 # broadcasts with arrays and numbers
+x = b.solve(md.DDArray([1.0, 2.0]))
+print((b @ x - [1.0, 2.0]).hi)            # zero to about 32 digits
+```
+
+- `DDArray(hi, lo=None)`: an array of double-double numbers of any shape, the exact sums of two float64 arrays. `+`, `-`,
+  `*`, `/`, `@`, comparisons, slices, `.T`, `reshape`, `sum(axis)`, `solve(b)` and `DDArray.eye(n)`, all by the functions
+  below. `@` takes their default mode, and `a.matmul(b, fast=True)` the faster one. Only `to_float64()` and `float`
+  round: numpy's own functions raise `TypeError` on a `DDArray`, as do operands with digits that float64 does not hold.
 - `add`, `sub`, `mul`, `div(ah, al, bh, bl)`: elementwise, any length, 8 lanes at a time on the best SIMD backend the
   CPU has (AVX-512, AVX2, SSE2, NEON or plain), bitwise the same results on every backend; `dd_op(op, ...)` with op 0
   add, 1 mul, 2 div, 3 sub.

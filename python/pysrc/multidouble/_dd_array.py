@@ -1,0 +1,256 @@
+"""The array type DDArray, over the package's functions of (hi, lo) pairs."""
+
+import math
+import numbers
+
+import numpy as np
+
+import multidouble as md
+
+
+def _exact(v, name):
+    """v as a float64 array of the same values: a type or an integer that float64 would round is refused"""
+    if isinstance(v, np.ma.MaskedArray):
+        raise TypeError(f"{name} must not be a masked array")
+    a = np.asarray(v)
+    if a.dtype.kind in "iu":
+        ends = [int(a.max()), int(a.min())] if a.size else []
+    elif isinstance(v, (list, tuple)):
+        # numpy has rounded the integers of a list that holds a float too
+        ends = [int(x) for x in np.asarray(v, dtype=object).flat if isinstance(x, numbers.Integral)]
+    else:
+        ends = []
+    if any(abs(x) > 2**53 for x in ends):
+        raise TypeError(f"{name} has integers beyond 2**53, which float64 rounds: give their hi and lo parts")
+    if a.dtype.kind not in "biuf" or a.dtype.itemsize > 8:
+        raise TypeError(f"{name} must be float64 numbers or integers, not {a.dtype} (dd_from_mp splits mpmath numbers)")
+    return a.astype(np.float64, copy=False)
+
+
+def _normalized(hi, lo):
+    """the same sums with hi the float nearest each, and lo zero beside an infinite hi"""
+    if np.array_equal(hi + lo, hi) and np.isfinite(hi).all():
+        return hi, lo
+    with np.errstate(invalid="ignore", over="ignore"):
+        s, e = md.two_sum(hi, lo)
+    return np.where(np.isfinite(hi), s, hi + lo), np.where(np.isfinite(s), e, 0.0)
+
+
+def _refuse(name):
+    return TypeError(
+        f"numpy's {name} has no double-double version and would drop the lo part: work on .hi and .lo, or round with "
+        "to_float64()"
+    )
+
+
+class DDArray:
+    """An array of double-double numbers of any shape, each the exact sum of an entry of ``hi`` and one of ``lo``, two
+    float64 arrays with hi the float nearest the sum.
+
+    DDArray(x) holds x exactly, and DDArray(hi, lo) the exact sums hi + lo. ``+``, ``-``, ``*`` and ``/`` work
+    elementwise with another DDArray, a float64 array or a number, and broadcast as numpy does. ``@`` is ``dd_matmul``,
+    ``dd_matvec`` or ``dd_dot`` in their default mode, each sum rounded once to double-double; ``matmul`` with
+    fast=True takes their faster one. Comparisons are elementwise. Nothing rounds to float64 but ``to_float64`` and
+    ``float``: a numpy function called on a DDArray, and numpy's conversion of one, raise TypeError, as does an operand
+    with digits that float64 does not hold. Arrays are not changed in place, and slices share memory with their
+    array."""
+
+    __slots__ = ("hi", "lo")
+    # numpy's operators leave an operation with a DDArray to it, and its functions refuse one
+    __array_ufunc__ = None
+    __hash__ = None
+
+    def __init__(self, hi, lo=None):
+        if isinstance(hi, DDArray):
+            if lo is not None:
+                raise TypeError("DDArray takes another DDArray alone")
+            hi, lo = hi.hi, hi.lo
+        else:
+            hi = _exact(hi, "hi")
+            if lo is None:
+                lo = np.zeros_like(hi)
+            else:
+                lo = _exact(lo, "lo")
+                if lo.shape != hi.shape:
+                    raise ValueError(f"hi and lo must have one shape, not {hi.shape} and {lo.shape}")
+                hi, lo = _normalized(hi, lo)
+        self.hi, self.lo = np.asarray(hi), np.asarray(lo)
+
+    @classmethod
+    def _of(cls, hi, lo):
+        """parts that are normalized already"""
+        self = cls.__new__(cls)
+        self.hi, self.lo = np.asarray(hi), np.asarray(lo)
+        return self
+
+    @classmethod
+    def eye(cls, n):
+        """the identity matrix of order n"""
+        return cls(np.eye(n))
+
+    def __array__(self, *args, **kwargs):
+        raise _refuse("conversion to an array")
+
+    def __array_function__(self, func, types, args, kwargs):
+        raise _refuse(getattr(func, "__name__", "function"))
+
+    def to_float64(self):
+        """the nearest float64 array, a copy"""
+        return self.hi.copy()
+
+    def __float__(self):
+        if self.size != 1:
+            raise TypeError("only a DDArray of one number converts to a float")
+        return float(self.hi.item())
+
+    shape = property(lambda self: self.hi.shape)
+    ndim = property(lambda self: self.hi.ndim)
+    size = property(lambda self: self.hi.size)
+    T = property(lambda self: DDArray._of(self.hi.T, self.lo.T))
+
+    def reshape(self, *shape):
+        return DDArray._of(self.hi.reshape(*shape), self.lo.reshape(*shape))
+
+    def copy(self):
+        return DDArray._of(self.hi.copy(), self.lo.copy())
+
+    def __len__(self):
+        return len(self.hi)
+
+    def __getitem__(self, i):
+        return DDArray._of(self.hi[i], self.lo[i])
+
+    def __iter__(self):
+        return (self[i] for i in range(len(self)))
+
+    def __repr__(self):
+        return f"DDArray(hi={self.hi!r}, lo={self.lo!r})"
+
+    @staticmethod
+    def _operand(v):
+        """v as a DDArray, or None where its own type should handle the operation"""
+        if isinstance(v, DDArray):
+            return v
+        if isinstance(v, (numbers.Real, np.ndarray, np.generic, list, tuple)):
+            return DDArray(v)
+        return None
+
+    def _with(self, other, swap):
+        """both operands, broadcast to one shape"""
+        other = DDArray._operand(other)
+        if other is None:
+            return None
+        a, b = (other, self) if swap else (self, other)
+        return np.broadcast_arrays(a.hi, a.lo, b.hi, b.lo)
+
+    def _op(self, f, other, swap=False):
+        parts = self._with(other, swap)
+        if parts is None:
+            return NotImplemented
+        shape = parts[0].shape
+        hi, lo = f(*(np.ravel(p) for p in parts))
+        return DDArray._of(hi.reshape(shape), lo.reshape(shape))
+
+    def __add__(self, other):
+        return self._op(md.add, other)
+
+    def __radd__(self, other):
+        return self._op(md.add, other, True)
+
+    def __sub__(self, other):
+        return self._op(md.sub, other)
+
+    def __rsub__(self, other):
+        return self._op(md.sub, other, True)
+
+    def __mul__(self, other):
+        return self._op(md.mul, other)
+
+    def __rmul__(self, other):
+        return self._op(md.mul, other, True)
+
+    def __truediv__(self, other):
+        return self._op(md.div, other)
+
+    def __rtruediv__(self, other):
+        return self._op(md.div, other, True)
+
+    def __neg__(self):
+        return DDArray._of(-self.hi, -self.lo)
+
+    def __pos__(self):
+        return self
+
+    def __abs__(self):
+        s = np.copysign(1.0, self.hi)
+        return DDArray._of(s * self.hi, s * self.lo)
+
+    def _order(self, other, low, equal):
+        """elementwise: whether self is below other by `low`, or equal to it where `equal`. The parts are normalized, so
+        the hi parts decide unless they are equal."""
+        parts = self._with(other, False)
+        if parts is None:
+            return NotImplemented
+        ah, al, bh, bl = parts
+        return low(ah, bh) | (ah == bh) & (low(al, bl) | equal & (al == bl))
+
+    def __lt__(self, other):
+        return self._order(other, np.less, False)
+
+    def __le__(self, other):
+        return self._order(other, np.less, True)
+
+    def __gt__(self, other):
+        return self._order(other, np.greater, False)
+
+    def __ge__(self, other):
+        return self._order(other, np.greater, True)
+
+    def __eq__(self, other):
+        parts = self._with(other, False)
+        return NotImplemented if parts is None else (parts[0] == parts[2]) & (parts[1] == parts[3])
+
+    def __ne__(self, other):
+        equal = self.__eq__(other)
+        return equal if equal is NotImplemented else ~equal
+
+    def __bool__(self):
+        if self.size != 1:
+            raise ValueError("the truth of a DDArray of more than one number is ambiguous")
+        return bool(self.hi.item())
+
+    def matmul(self, other, fast=False):
+        """self @ other, by default with each sum rounded once to double-double, and with fast=True by the faster sums
+        of ``dd_dot``. Both have one or two dimensions."""
+        b = DDArray._operand(other)
+        if b is None:
+            raise TypeError(f"cannot multiply a DDArray by {type(other).__name__}")
+        if self.ndim not in (1, 2) or b.ndim not in (1, 2):
+            raise ValueError("a matrix product takes arrays of one or two dimensions")
+        if self.shape[-1] != b.shape[0]:
+            raise ValueError(f"shapes {self.shape} and {b.shape} do not fit a matrix product")
+        if self.ndim == 1:
+            if b.ndim == 1:
+                return DDArray(*md.dd_dot(self.hi, self.lo, b.hi, b.lo, fast))
+            return b.T.matmul(self, fast)
+        f = md.dd_matvec if b.ndim == 1 else md.dd_matmul
+        return DDArray(*f(self.hi, self.lo, b.hi, b.lo, fast))
+
+    def __matmul__(self, other):
+        return NotImplemented if DDArray._operand(other) is None else self.matmul(other)
+
+    def __rmatmul__(self, other):
+        a = DDArray._operand(other)
+        return NotImplemented if a is None else a.matmul(self)
+
+    def sum(self, axis=None):
+        """the sum of all entries, or along one axis, each rounded once to double-double"""
+        a = self.reshape(-1) if axis is None else DDArray._of(np.moveaxis(self.hi, axis, -1), np.moveaxis(self.lo, axis, -1))
+        rows = a.reshape(math.prod(a.shape[:-1]), a.shape[-1])
+        return (rows @ np.ones(a.shape[-1])).reshape(a.shape[:-1])
+
+    def solve(self, b):
+        """x with self x = b for a square matrix and a vector b, by ``dd_solve``: refined, and so x rounded to
+        double-double while the condition number times 2^-104 stays well below one. ``DDLu`` takes several b."""
+        b = DDArray(b)
+        return DDArray(*md.dd_solve(self.hi, self.lo, b.hi, b.lo))

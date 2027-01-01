@@ -7,6 +7,8 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``add``, ``sub``, ``mul``, ``div``: elementwise operations; ``dd_op(op, ...)`` with op 0 add, 1 mul, 2 div, 3 sub;
 - ``fast_div``: elementwise division by two quotients where ``div`` takes three, in about a quarter of the time,
   within 15 2^-106 + 56 2^-159 relative for normalized pairs and barring underflow and overflow;
+- ``DDArray``: an array of double-double numbers with numpy's operators, broadcasting, ``@`` and slices, over the
+  functions below, which refuses numpy's own functions where they would round it to float64;
 - ``dd_dot``: a dot product in double-double, the exact sum rounded to double-double (to within about 2^-142 sum |x_i
   y_i| before the rounding, for normalized pairs), barring underflow and overflow; with ``fast=True`` in about 40% of
   the time, to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|;
@@ -957,3 +959,8 @@ def gcr(apply, precond, bh, bl, max_products=30, step_tol=1e-28, confirm=1, ref=
             info["converged"] = True
             break
     return xh, xl, info
+
+
+from ._dd_array import DDArray  # noqa: E402 (it imports the functions above)
+
+__all__ += ["DDArray"]
