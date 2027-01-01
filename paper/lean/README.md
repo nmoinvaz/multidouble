@@ -183,6 +183,7 @@ false:
 | `Controls/Log8.lean` | 27 on Theorem 42's constant, most on the tight case: the bound at `9.925818u^8ℓ`, a state two steps off, part bounds halved, the part bounds of `φ` quadrupled and those of `c` times `2^93` summing above 1, `δ = 0` for `k ≠ 0`, a squaring left out, the wrong end's piece, a step of the series left out, the tables' checks, the halving's constant |
 | `Controls/Log8DD.lean` | 2 on the start: the double-double `ln 2` with a larger trailing part, `δ_0` against `2^-104` |
 | `Controls/ExpRed8.lean` | 8 on Lemma 38 at `n = 8`: the enclosure of `ln 2` four units tighter at each end, the next float as `c_r`, each bound one unit lower |
+| `Controls/ExactDot.lean` | 2 on Proposition 56: `nearest_dd` returns a pair that is no double word, as `ℓ` rounds to half a gap of an odd `h` (`nearestDD_not_dw`); the sums of one lane of 32 products miss by more than `178u³ ∑\|x_i y_i\|`, above `2^-152` (`exLane_lossy`) |
 | `Controls/Exp8.lean` | 8 on Theorem 40's constant: `3.660u^8`, a state two steps off, a group of the wrong degree, part bounds halved, a bin left out |
 | `Controls/FastDot.lean` | 1 on Proposition 55: on 64 pairs, 8 of them not zero, all in one lane, the error exceeds `30.89u² ∑\|x_i y_i\|` (`ctl_err`), so `n/8 + 13 + n³2^-71/3`, 21 at `n = 64`, is no bound (`dot_21_false`) |
 | `Controls/Recip.lean` | 3: the greedy pair of `1/191516586041457763` is no double word; without the transposes the squares miss the term `(2, 5)`, which the full squares hold |
