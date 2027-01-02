@@ -2549,27 +2549,27 @@ impl<L: MatLane> MatLane for Counted<L> {
     }
 }
 
-/// Solves of a `DDLu` of order 8 B for a field: `solve_lanes` in double-double, `solve_lanes_hi` in plain f64 with
-/// the hi parts of the factors (`DDLu::solve_hi`; the lo parts out zero), `solve_lanes_refine`, the double-double
-/// solve refined in the field's lane type, `solve_lanes_refine_t`, the same for value and tangent together, and
-/// `solve_lanes_jet`, `solve_lanes_jet_refine` and
-/// `solve_lanes_jet_refine_od`, a jet's system solved order by order in double-double, quad-double and octo-double.
-/// All panic if the order is not 8 B.
+/// Solves of a `DDLu` of order 8 B for a field. All panic if the order is not 8 B.
 pub trait FieldSolve {
+    /// x with A x = f, in double-double
     fn solve_lanes<S: Simd, const B: usize>(&self, f: &Fl<DV<S>, B>) -> Fl<DV<S>, B>;
+
+    /// x with A x = f, in plain f64 with the hi parts of the factors (`DDLu::solve_hi`); x's lo parts are zero
     fn solve_lanes_hi<S: Simd, const B: usize>(&self, f: &Fl<DV<S>, B>) -> Fl<DV<S>, B>;
-    /// x with A x = rhs to the precision of the lane type T, by iterative refinement with the residual in that
-    /// precision (Wilkinson; Moler, J. ACM 14 (1967) 316, doi:10.1145/321386.321394). This is the LU of A or of a
-    /// double-double approximation of it; `resid(x)` returns rhs - A x formed by the caller in T's arithmetic, with
-    /// its own A. x starts as the double-double solve of rhs's values (`Lane::val`), and each of the `steps` steps
-    /// adds the solve of the residual's values (`Lane::from_vt` with a zero tangent, then `+`). With the LU of A to
-    /// double-double, each step multiplies the error by about cond(A) 2^-104, so for quad-double lanes (`QV`) two
-    /// steps reach quad-double where cond(A) is below about 10^10. For `QV` this is `DDLu::solve_refine_qd` on the
-    /// field's values, bitwise.
+
+    /// x with A x = rhs to the precision of the lane type T, by iterative refinement (Wilkinson; Moler, J. ACM 14
+    /// (1967) 316, doi:10.1145/321386.321394).
     ///
-    /// Values only: the solves and corrections carry no tangent, so a lane type with tangents (`Lane::TANGENT`: `Du`,
-    /// `Fu`, `Dtn`, `Fun`) panics rather than being given a zero derivative. A jet has tangents too and panics, and
-    /// `solve_lanes_jet_refine` refines its orders.
+    /// This is the LU of A, or of a double-double approximation of A. `resid(x)` returns rhs - A x, formed by the
+    /// caller in T's arithmetic. x starts as the double-double solve of rhs, and each of the `steps` steps adds the
+    /// double-double solve of the residual.
+    ///
+    /// Each step multiplies the error by about cond(A) 2^-104 when this is the LU of A to double-double. Two steps then
+    /// reach quad-double where cond(A) is below about 10^10. For `QV` lanes the result is that of
+    /// `DDLu::solve_refine_qd`, bitwise.
+    ///
+    /// A lane type with tangents (`Lane::TANGENT`) panics, since the solves carry values only. Use
+    /// `solve_lanes_refine_t` for a tangent and `solve_lanes_jet_refine` for a jet.
     ///
     /// ```
     /// use multidouble::dd::DD;
@@ -2602,18 +2602,21 @@ pub trait FieldSolve {
         steps: usize,
         resid: impl FnMut(&Fl<T, B>) -> Fl<T, B>,
     ) -> Fl<T, B>;
-    /// `solve_lanes_refine` for a lane type with a tangent (`Du`, `Qu`, `Ou`): the value and the tangent are refined
-    /// together. The value solves use `self`, the tangent solves `lu_t`, the LU of the differentiated system's matrix
-    /// (`self` again where that is the value system's matrix), and `resid(x)` returns rhs - A x formed by the caller
-    /// in T's arithmetic for the value and for the tangent, so that the tangent's residual is that of the
-    /// differentiated system (rhs_d - A_d x_v - A x_d, with the caller's A_d). The first solve of a tangent ignores
-    /// A_d (its right-hand side is rhs's tangent), so a tangent takes one step more than a value to reach the same
-    /// precision. Without a tangent (`Lane::TANGENT` false) it is `solve_lanes_refine`, bitwise. A complex tangent
-    /// (`Dc`) is carried by its real part only (`Lane::tan`). A lane with several tangents (`Lane::NTD` > 1: `Dun`,
-    /// `Qun`, `Oun`) has each solved as the one tangent of `Ou` is (`Lane::tan_k`, `Lane::from_vt_n`).
+
+    /// `solve_lanes_refine` for a lane type with tangents (such as `Du`, `Qu`, `Ou`), which refines the value and each
+    /// tangent together.
     ///
-    /// A jet (`Lane::NJ` > 0) panics. `Lane::from_vt` sets only its orders 0 and 1, so the orders past 1 would come
-    /// back zero, and `solve_lanes_jet` and `solve_lanes_jet_refine` solve a jet order by order instead.
+    /// The value solves use `self`. The tangent solves use `lu_t`, the LU of the differentiated system's matrix, which
+    /// is `self` again where the two matrices are the same. `resid(x)` returns rhs - A x for the value and the tangent,
+    /// formed by the caller in T's arithmetic. The tangent's residual is then that of the differentiated system,
+    /// rhs_d - A_d x_v - A x_d.
+    ///
+    /// A tangent takes one step more than a value to reach the same precision, since its first solve ignores A_d.
+    ///
+    /// - Without a tangent (`Lane::TANGENT` false) this is `solve_lanes_refine`, bitwise.
+    /// - A complex tangent (`Dc`) is carried by its real part only.
+    /// - A jet (`Lane::NJ` > 0) panics, since only its orders 0 and 1 would be solved. Use `solve_lanes_jet` or
+    ///   `solve_lanes_jet_refine`.
     fn solve_lanes_refine_t<T: Lane, const B: usize>(
         &self,
         lu_t: &Self,
@@ -2623,12 +2626,15 @@ pub trait FieldSolve {
     ) -> Fl<T, B>
     where
         Self: Sized;
-    /// x(h) with A(h) x(h) = rhs(h) for a jet lane (`Lane::NJ` > 0), with A(h) = A_0 + sum_j A_j h^j and this the LU
-    /// of A_0. The orders are solved in turn in double-double (`Lane::coef`, `Lane::set_coef`), x_k = A_0^-1 r_k with
-    /// r_k = rhs_k - sum_{j=1..k} A_j x_{k-j}. The caller forms the coupling. `couple(j, x, r)` returns r - A_j x,
-    /// called for j = 1, ..., k in that order with x = x_{k-j}, so the caller also fixes the order of the operations
-    /// and with it the bits. A quad-double jet's coefficients are rounded to double-double here, and
-    /// `solve_lanes_jet_refine` keeps them. A lane type without jet coefficients panics.
+
+    /// x(h) with A(h) x(h) = rhs(h) for a jet lane, where A(h) = A_0 + sum_j A_j h^j and this is the LU of A_0.
+    ///
+    /// The orders are solved in turn in double-double: x_k = A_0^-1 r_k with r_k = rhs_k - sum_{j=1..k} A_j x_{k-j}.
+    /// The caller forms the sum: `couple(j, x, r)` returns r - A_j x, and is called for j = 1, ..., k in that order
+    /// with x = x_{k-j}.
+    ///
+    /// A quad-double jet's coefficients are rounded to double-double; `solve_lanes_jet_refine` keeps them. A lane type
+    /// without jet coefficients (`Lane::NJ` = 0) panics.
     ///
     /// ```
     /// use multidouble::dd::DD;
@@ -2649,13 +2655,17 @@ pub trait FieldSolve {
         rhs: &Fl<T, B>,
         couple: impl FnMut(usize, &Fl<DV<T::S>, B>, Fl<DV<T::S>, B>) -> Fl<DV<T::S>, B>,
     ) -> Fl<T, B>;
-    /// `solve_lanes_jet` in quad-double, for a quad-double jet (`crate::jet::QJet`). The coefficients are read and
-    /// set in quad-double (`Lane::coef_qd`, `Lane::set_coef_qd`), and `couple(j, x, r)` returns r - A_j x in
-    /// quad-double. Each order's solve is `solve_lanes_refine` on `QV` lanes with `steps` steps, its residual
-    /// `resid0(r, x)` = r - A_0 x formed by the caller in quad-double with its own A_0 (r the order's right-hand side).
-    /// When this is the LU of A_0 to double-double, two steps reach quad-double where cond(A_0) is below about 10^10,
-    /// as for `solve_lanes_refine`. A double-double jet's coefficients are rounded back to double-double. A lane type
-    /// without jet coefficients panics.
+
+    /// `solve_lanes_jet` in quad-double, for a quad-double jet (`crate::jet::QJet`).
+    ///
+    /// Each order is solved by `solve_lanes_refine` on `QV` lanes with `steps` steps. With the LU of A_0 to
+    /// double-double, two steps reach quad-double where cond(A_0) is below about 10^10.
+    ///
+    /// The caller forms both callbacks in quad-double: `couple(j, x, r)` returns r - A_j x, and `resid0(r, x)` returns
+    /// r - A_0 x for the order's right-hand side r.
+    ///
+    /// A double-double jet's coefficients are rounded back to double-double. A lane type without jet coefficients
+    /// panics.
     ///
     /// ```
     /// use multidouble::dd::DD;
@@ -2681,17 +2691,15 @@ pub trait FieldSolve {
         couple: impl FnMut(usize, &Fl<QV<T::S>, B>, Fl<QV<T::S>, B>) -> Fl<QV<T::S>, B>,
         resid0: impl FnMut(&Fl<QV<T::S>, B>, &Fl<QV<T::S>, B>) -> Fl<QV<T::S>, B>,
     ) -> Fl<T, B>;
-    /// `solve_lanes_jet_refine` in octo-double, for an octo-double jet (`crate::jet::OJet`). The coefficients are read
-    /// and set in octo-double (`Lane::coef_od`, `Lane::set_coef_od`), `couple(j, x, r)` returns r - A_j x in
-    /// octo-double, and each order's solve is `solve_lanes_refine` on `OV` lanes with `steps` steps and the residual
-    /// `resid0(r, x)` = r - A_0 x formed by the caller in octo-double. Each step multiplies the error by about
-    /// cond(A_0) 2^-104, so with the LU of A_0 to double-double four steps reach octo-double where cond(A_0) is below
-    /// about 10^6, five where it is below about 10^10: twice the steps of the quad-double solve. A quad-double jet's
-    /// coefficients are rounded back to quad-double, a double-double jet's to double-double. A lane type without jet
-    /// coefficients panics. Provided in terms of `solve_lanes_refine`, so every implementation has it.
+
+    /// `solve_lanes_jet_refine` in octo-double, for an octo-double jet (`crate::jet::OJet`).
     ///
-    /// With the feature `mutate`, `crate::dual::mutate::OJET_REFINE_QD` forms each refinement residual at the iterate
-    /// rounded to quad-double, which leaves the solve at quad-double accuracy (the control of its tests).
+    /// Each order is solved by `solve_lanes_refine` on `OV` lanes with `steps` steps. With the LU of A_0 to
+    /// double-double, four steps reach octo-double where cond(A_0) is below about 10^6, and five where it is below
+    /// about 10^10. The caller forms `couple` and `resid0` in octo-double.
+    ///
+    /// A jet of lower precision has its coefficients rounded back to that precision. A lane type without jet
+    /// coefficients panics.
     ///
     /// ```
     /// use multidouble::dd::DD;
