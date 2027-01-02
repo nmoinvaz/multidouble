@@ -169,9 +169,10 @@ pub(crate) struct Crt<const Q: usize, const ND: usize, const NS: usize, const NC
 
 #[cfg(test)]
 impl<const Q: usize, const ND: usize, const NS: usize, const NC: usize> Crt<Q, ND, NS, NC> {
-    /// m_k, and the tables pa, pb and lim at k and plim
-    pub(crate) fn row(&self, k: usize) -> (f64, [&[f64]; 4]) {
-        (self.m[k], [&self.pa[k], &self.pb[k], &self.lim[k], &self.plim])
+    /// m_k and minv_k, the tables pa, pb and lim at k, plim and cw
+    pub(crate) fn row(&self, k: usize) -> ([f64; 2], [&[f64]; 5]) {
+        let tables = [&self.pa[k][..], &self.pb[k], &self.lim[k], &self.plim, &self.cw];
+        ([self.m[k], self.minv[k]], tables)
     }
 }
 
