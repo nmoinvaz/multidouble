@@ -529,7 +529,8 @@ impl Expansion {
     /// sum lies within half the gap to c's neighbor on the sum's side, decided exactly by the sign of 2 (sum - c) -
     /// gap
     fn nearest(self) -> f64 {
-        let approx = |e: Expansion| e.p[..e.n].iter().sum::<f64>();
+        // from +0: the empty sum of `iter().sum()` is -0
+        let approx = |e: Expansion| e.p[..e.n].iter().fold(0.0, |s, x| s + x);
         let c0 = approx(self);
         let mut c = c0 + approx(self.add(-c0));
         // the refined estimate is within one float of the sum, so that this ends in two rounds at most
@@ -805,6 +806,22 @@ mod tests {
             fast_misses > lens.len() / 2,
             "control: the fast sums met the check {fast_misses} times too few"
         );
+    }
+
+    /// The zeros of a default sum are +0 on every backend: both parts of the sum of no terms, and the lo part of a sum
+    /// that a float holds, here reached through the exact expansion
+    #[test]
+    fn zeros_are_not_negative() {
+        let none: (&[f64], &[f64]) = (&[], &[]);
+        for (isa, d) in for_each_available(DotOf {
+            x: none,
+            y: none,
+            fast: false,
+        }) {
+            assert!(same(d, DD::ZERO), "{isa}: {d:?}");
+        }
+        let rest = Expansion::ZERO.nearest();
+        assert!(rest == 0.0 && rest.is_sign_positive());
     }
 
     /// The bits of one result
