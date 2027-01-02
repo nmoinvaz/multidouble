@@ -686,8 +686,8 @@ fn large_products_are_the_proved_ones() {
     assert!(changed[0] > 0 && changed[1] > 0 && changed[2] == 0, "{changed:?}");
 }
 
-/// Pass: the moduli, and the limbs of M, in the code are the model's, M is above 2^392, and c_k M / m_k = 1 modulo
-/// m_k, which `ozaki_dd` asks for. Control: the next inverse is none.
+/// Pass: every table in the code is the model's, each 1 / m_k the nearest float, M is above 2^392, and c_k M / m_k = 1
+/// modulo m_k, which `ozaki_dd` asks for. Controls: the next inverse is none, and the next floats are farther off.
 #[test]
 fn the_tables_of_ozaki_scheme_ii_are_right() {
     let (t, c) = (tables(), Oz::crt());
@@ -698,8 +698,13 @@ fn the_tables_of_ozaki_scheme_ii_are_right() {
         let rest = whole.divrem_small(t.m[k] as u64).0;
         let one = |c: i64| rest.mul_small(c as u64).divrem_small(t.m[k] as u64).1 == 1;
         assert!(one(t.c[k]) && !one(t.c[k] + 1));
-        let (m, [pa, pb, lim, plim]) = c.row(k);
+        let ([m, inv], [pa, pb, lim, plim, weights]) = c.row(k);
         assert_eq!(m, t.m[k] as f64);
+        let miss = |v: f64| ex(m).mul(&ex(v)).sub(&ex(1.0));
+        let nearer = |w: f64| miss(inv).cmp_abs(&miss(w)).is_lt();
+        assert!(nearer(inv.next_up()) && nearer(inv.next_down()));
+        let weight = |u: usize| ex(1.0).ldexp(23 * (8 + 2 * u as i64) - 2 * (B as i64 - 1)).to_f64();
+        assert!(weights.iter().copied().eq((0..5).map(weight)));
         let same = |x: &[f64], y: &[i64]| x.iter().map(|&v| v as i64).eq(y.iter().copied());
         assert!(same(lim, &t.parts[k]) && same(plim, &t.whole));
         for d in 0..8 {
