@@ -18,3 +18,4 @@ import Controls.Recip
 import Controls.Tan8
 import Controls.Trig8
 import Controls.TrigN
+import Controls.DDHyp2
