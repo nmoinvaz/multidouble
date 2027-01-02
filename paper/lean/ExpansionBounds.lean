@@ -145,3 +145,6 @@ import ExpansionBounds.ExactDotBound
 import ExpansionBounds.ExactDotEval
 import ExpansionBounds.OzakiDD
 import ExpansionBounds.OzakiDDRound
+import ExpansionBounds.DWDivB
+import ExpansionBounds.DDHyp
+import ExpansionBounds.DDHyp2
