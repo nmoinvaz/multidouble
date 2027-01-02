@@ -23,113 +23,12 @@ use multidouble::od::OD;
 use multidouble::qd::QD;
 use multidouble::simd::Native;
 
+mod common;
+use common::{machine, performance_core, thread_time, utc_date, Rng};
+
 const RUNS: usize = 7;
 /// the jet's coefficients, the columns of the wide rows
 const NJ: usize = 8;
-
-/// splitmix64
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-    /// uniform in [-1, 1)
-    fn sym(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 52) as f64 - 1.0
-    }
-    fn od(&mut self) -> OD {
-        OD::new(std::array::from_fn(|q| self.sym() * 10f64.powi(-17 * q as i32)))
-    }
-}
-
-/// today's UTC date as yyyy-mm-dd, from the days since 1970-01-01 (Hinnant's civil_from_days)
-fn utc_date() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let z = (secs / 86400) as i64 + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// the machine the timings run on, for the graph's footnote: the CPU's name (sysctl on macOS, /proc/cpuinfo on Linux)
-/// and the OS, the OS alone where the CPU's name cannot be read
-fn machine() -> String {
-    let cpu = if cfg!(target_os = "macos") {
-        std::process::Command::new("sysctl")
-            .args(["-n", "machdep.cpu.brand_string"])
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-    } else {
-        std::fs::read_to_string("/proc/cpuinfo").ok().and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("model name"))
-                .and_then(|l| l.split_once(':'))
-                .map(|(_, v)| v.to_string())
-        })
-    };
-    let os = match std::env::consts::OS {
-        "macos" => "macOS",
-        "linux" => "Linux",
-        "windows" => "Windows",
-        other => other,
-    };
-    // the name goes into a JSON string, so without quotes or backslashes
-    match cpu.map(|c| c.trim().replace(['"', '\\'], "")) {
-        Some(c) if !c.is_empty() => format!("{c}, {os}"),
-        _ => os.to_string(),
-    }
-}
-
-/// the thread's CPU time in seconds (clock_gettime of CLOCK_THREAD_CPUTIME_ID), so that time other processes take
-/// on the core is not counted; wall time on other systems and where timespec is not two 64-bit fields
-#[cfg(all(any(target_os = "macos", target_os = "linux"), target_pointer_width = "64"))]
-fn now() -> f64 {
-    #[repr(C)]
-    struct Timespec {
-        sec: i64,
-        nsec: i64,
-    }
-    extern "C" {
-        fn clock_gettime(clock: i32, t: *mut Timespec) -> i32;
-    }
-    let clock = if cfg!(target_os = "macos") { 16 } else { 3 };
-    let mut t = Timespec { sec: 0, nsec: 0 };
-    unsafe { clock_gettime(clock, &mut t) };
-    t.sec as f64 + t.nsec as f64 * 1e-9
-}
-
-#[cfg(not(all(any(target_os = "macos", target_os = "linux"), target_pointer_width = "64")))]
-fn now() -> f64 {
-    use std::sync::OnceLock;
-    static T0: OnceLock<std::time::Instant> = OnceLock::new();
-    T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
-}
-
-/// on macOS, the thread's QoS class user-interactive, so that the scheduler keeps it on a performance core
-fn performance_core() {
-    #[cfg(target_os = "macos")]
-    {
-        extern "C" {
-            fn pthread_set_qos_class_self_np(qos: u32, relpri: i32) -> i32;
-        }
-        // QOS_CLASS_USER_INTERACTIVE
-        unsafe { pthread_set_qos_class_self_np(0x21, 0) };
-    }
-}
 
 /// d/dtheta on M equispaced points of the circle (M even): d_ij = (-1)^(i - j) cot((i - j) pi / M) / 2 for i != j,
 /// formed in quad-double and rounded to double-double
@@ -224,7 +123,7 @@ fn run<T: Cols, const B: usize>(d: &DMat<B>, seed: u64) -> ([f64; 2], f64, usize
     let mut best = [f64::INFINITY; 2];
     for _ in 0..RUNS {
         for (v, slot) in best.iter_mut().enumerate() {
-            let t = now();
+            let t = thread_time();
             for _ in 0..reps {
                 if v == 0 {
                     black_box(d.apply_dd(black_box(&f)));
@@ -232,7 +131,7 @@ fn run<T: Cols, const B: usize>(d: &DMat<B>, seed: u64) -> ([f64; 2], f64, usize
                     black_box(d.apply_control(black_box(&f), DMatControl::Residues));
                 }
             }
-            *slot = slot.min((now() - t) / reps as f64);
+            *slot = slot.min((thread_time() - t) / reps as f64);
         }
     }
     let (mut worst, mut same) = (0.0f64, 0);

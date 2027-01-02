@@ -12,28 +12,8 @@ use multidouble::series::{mullow, Cfg, Expansion, Stats};
 use multidouble::simd::Native;
 use std::time::Instant;
 
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-    fn unit(&mut self) -> f64 {
-        (self.next() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
-    fn od(&mut self, e: f64) -> OD {
-        let mut x = [0.0f64; 8];
-        x[0] = if self.next() & 1 == 0 { 1.0 } else { -1.0 } * (1.0 + self.unit()) * e.floor().exp2();
-        for j in 1..8 {
-            x[j] = (self.unit() - 0.5) * x[j - 1].abs() * (-52.0f64).exp2();
-        }
-        OD::new(x)
-    }
-}
+mod common;
+use common::Rng;
 
 /// the series' log2 magnitude at index i on lane l: -rate (1 + 0.05 l) i, plus noise of half-width sigma
 struct Profile {
@@ -47,7 +27,7 @@ fn slice(r: &mut Rng, p: &Profile, from: usize, len: usize) -> Vec<OV> {
             let i = (from + k) as f64;
             let lanes: [OD; 8] = std::array::from_fn(|l| {
                 let e = -p.rate * (1.0 + 0.05 * l as f64) * i + p.sigma * 2.0 * (r.unit() - 0.5);
-                r.od(e)
+                r.od_at(e.floor())
             });
             OV::from_lanes(&lanes)
         })

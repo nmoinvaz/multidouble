@@ -12,29 +12,8 @@ use multidouble::series::{mullow, Cfg, Expansion};
 use multidouble::simd::Native;
 use std::time::Instant;
 
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-    fn unit(&mut self) -> f64 {
-        (self.next() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
-    /// an octo-double with leading exponent e (|x| in [2^(e-1), 2^e)), random sign, all parts in use
-    fn od(&mut self, e: i32) -> OD {
-        let mut x = [0.0f64; 8];
-        x[0] = if self.next() & 1 == 0 { 1.0 } else { -1.0 } * (1.0 + self.unit()) * (e as f64 - 1.0).exp2();
-        for j in 1..8 {
-            x[j] = (self.unit() - 0.5) * x[j - 1].abs() * (-52.0f64).exp2();
-        }
-        OD::new(x)
-    }
-}
+mod common;
+use common::Rng;
 
 fn u32s(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap())
@@ -49,7 +28,7 @@ fn series(r: &mut Rng, b: &[u8], from: usize, len: usize) -> Vec<OV> {
                 if e == i32::MIN {
                     OD::ZERO
                 } else {
-                    r.od(e)
+                    r.od_at(e as f64 - 1.0)
                 }
             });
             OV::from_lanes(&lanes)
