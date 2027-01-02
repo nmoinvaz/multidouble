@@ -55,30 +55,7 @@ pub mod mutate {
         "constructors: lanes keep an overflow",
     ];
 
-    #[cfg(feature = "mutate")]
-    thread_local!(static ID: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-
-    /// select the mutation for the current thread (0 = none)
-    #[cfg(feature = "mutate")]
-    pub fn set(id: u32) {
-        ID.with(|m| m.set(id));
-    }
-
-    /// whether mutation id is selected in the current thread
-    #[cfg(feature = "mutate")]
-    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
-    pub fn on(id: u32) -> bool {
-        ID.with(|m| m.get() == id)
-    }
-
-    /// whether mutation id is selected: never, without the feature `mutate`
-    #[cfg(not(feature = "mutate"))]
-    #[cfg_attr(any(target_arch = "aarch64", target_feature = "avx2"), inline)]
-    #[cfg_attr(not(any(target_arch = "aarch64", target_feature = "avx2")), inline(always))]
-    pub fn on(_id: u32) -> bool {
-        false
-    }
+    crate::mutation::switch!();
 }
 
 /// x sorted by decreasing magnitude, stably: `f64::total_cmp` on `abs`, so that NaN parts come first and infinities

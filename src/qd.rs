@@ -90,26 +90,7 @@ pub mod mutate {
         "divide: remainders one level short",
     ];
 
-    #[cfg(feature = "mutate")]
-    thread_local!(static ID: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-
-    /// select the mutation for the current thread (0 = none)
-    #[cfg(feature = "mutate")]
-    pub fn set(id: u32) {
-        ID.with(|m| m.set(id));
-    }
-
-    #[cfg(feature = "mutate")]
-    #[inline(always)]
-    pub fn on(id: u32) -> bool {
-        ID.with(|m| m.get() == id)
-    }
-
-    #[cfg(not(feature = "mutate"))]
-    #[inline(always)]
-    pub fn on(_id: u32) -> bool {
-        false
-    }
+    crate::mutation::switch!();
 }
 
 /// (a + b + c) as (s, e1, e2), error-free (QD's three_sum)

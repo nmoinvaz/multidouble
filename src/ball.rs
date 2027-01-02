@@ -69,28 +69,7 @@ pub mod mutate {
         "balls: a square root's spread by its tangent",
     ];
 
-    #[cfg(feature = "mutate")]
-    thread_local!(static ID: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-
-    /// select the mutation for the current thread (0 = none)
-    #[cfg(feature = "mutate")]
-    pub fn set(id: u32) {
-        ID.with(|m| m.set(id));
-    }
-
-    /// whether mutation id is selected in the current thread
-    #[cfg(feature = "mutate")]
-    #[inline]
-    pub fn on(id: u32) -> bool {
-        ID.with(|m| m.get() == id)
-    }
-
-    /// whether mutation id is selected: never, without the feature `mutate`
-    #[cfg(not(feature = "mutate"))]
-    #[inline]
-    pub fn on(_id: u32) -> bool {
-        false
-    }
+    crate::mutation::switch!();
 }
 
 /// 4u^2 = 2^-104, above 3u^2 / (1 - 4u) / (1 - 3u^2 / (1 - 4u)): the sum's error from its computed value

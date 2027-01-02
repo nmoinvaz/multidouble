@@ -118,6 +118,7 @@ pub mod field;
 pub mod jet;
 pub(crate) mod lane32;
 pub mod linalg;
+mod mutation;
 pub mod od;
 pub mod ov;
 mod ozaki;
