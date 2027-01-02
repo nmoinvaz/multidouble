@@ -12,7 +12,8 @@
 //! sinh takes the sign of x last, so that sinh(-x) = -sinh(x) and cosh(-x) = cosh(x) bit for bit.
 //!
 //! Error bounds (u = 2^-53), for a double-word x: a finite result is within 9.83 u^2 |sinh x| or 8.96 u^2 cosh x. They
-//! are proved here by hand, not in the paper nor in Lean. The proof takes the published bounds of the double-word
+//! are proved here, not in the paper, and checked by Lean 4 on a model of this code without overflow (`ddSinh_ddB` and
+//! `ddCosh_ddB` of paper/lean/ExpansionBounds/DDHyp2.lean). The proof takes the published bounds of the double-word
 //! operations (`crate::dw`), e_P = 5u^2 / (1 + u)^2 for DWTimesDW2, e_A = 3u^2 / (1 - 4u) for AccurateDWPlusDW, e_F =
 //! 2u^2 for DWPlusFP and e_D = 15u^2 + 56u^3 for DWDivDW2 (`DD::fast_div`), and `DD::exp`'s e_X = 5.465 u^2.
 //!

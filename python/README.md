@@ -184,12 +184,12 @@ Each result is within c 2^-106 |f(x)| + e of the exact f(x):
 | `exp` | -745.2 to 709.78 | 5.465 | 2^-1073 | 0 below, inf above | Proposition 44 of the paper, checked by Lean 4 (`DDSpec.lean`) |
 | `log` | every positive finite x | 15.351 | 2^-1071 | -inf at 0, NaN below | as `exp` |
 | `sin`, `cos` | hi from -2^52 to 2^52 | 7.85 | 2^-1163 | NaN | Theorem 35 of the paper, checked by Lean 4 (`DDTrig2.lean`), barring underflow inside |
-| `sinh` | -710.47 to 710.47 | 9.83 | 0 | inf of x's sign | by hand, in the crate's `src/explog/hyperbolic.rs` |
+| `sinh` | -710.47 to 710.47 | 9.83 | 0 | inf of x's sign | the crate's `src/explog/hyperbolic.rs`, checked by Lean 4 (`DDHyp2.lean`) |
 | `cosh` | -710.47 to 710.47 | 8.96 | 0 | inf | as `sinh` |
 
-- All the bounds are proved, those of `sinh` and `cosh` from `exp`'s and the published bounds of the double-double
-  operations, neither in [the paper](https://github.com/nmoinvaz/multidouble/blob/main/paper/expansion-error-bounds.pdf)
-  nor by Lean.
+- All the bounds are proved. Those of `sinh` and `cosh`, from `exp`'s and the published bounds of the double-double
+  operations, are not in [the paper](https://github.com/nmoinvaz/multidouble/blob/main/paper/expansion-error-bounds.pdf).
+  The Lean files are in `paper/lean/ExpansionBounds` of the repository.
 - `exp` has full precision down to x = -672. Below, its low part falls under float64's range and the term e is the
   larger one: at x = -700 about 63 bits are left, and at -745 none.
 - `sin` and `cos` keep the bound next to the multiples of pi, and `sinh` and `log` next to their zeros.
