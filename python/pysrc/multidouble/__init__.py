@@ -8,7 +8,8 @@ Backed by the Rust crate multidouble, on the best SIMD backend the CPU has (``is
 - ``fast_div``: elementwise division by two quotients where ``div`` takes three, in about a quarter of the time,
   within 15 2^-106 + 56 2^-159 relative for normalized pairs and barring underflow and overflow;
 - ``DDArray``: an array of double-double numbers with numpy's operators, broadcasting, ``@`` and slices, over the
-  functions below, which refuses numpy's own functions where they would round it to float64;
+  functions below, which refuses numpy's own functions where they would round it to float64; its methods ``exp``,
+  ``log``, ``sin``, ``cos``, ``sinh`` and ``cosh`` have proved error bounds;
 - ``dd_dot``: a dot product in double-double, the exact sum rounded to double-double (to within about 2^-142 sum |x_i
   y_i| before the rounding, for normalized pairs), barring underflow and overflow; with ``fast=True`` in about 40% of
   the time, typically to about (min(n, 64) / 8 + 13 + n^3 2^-71 / 3) 2^-106 of sum |x_i y_i|; ``dd_dot_bound``,

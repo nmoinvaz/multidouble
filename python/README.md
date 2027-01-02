@@ -24,10 +24,12 @@ x = b.solve(md.DDArray([1.0, 2.0]))
 print((b @ x - [1.0, 2.0]).hi)            # zero to about 32 digits
 ```
 
-- `DDArray(hi, lo=None)`: an array of double-double numbers of any shape, the exact sums of two float64 arrays. `+`, `-`,
-  `*`, `/`, `@`, comparisons, slices, `.T`, `reshape`, `sum(axis)`, `cumsum(axis)`, `cumprod(axis)`, `cummax(axis)`,
-  `solve(b)`, `DDArray.maximum(a, b)`, `DDArray.concatenate(arrays, axis)` and `DDArray.eye(n)`. `@` takes their default mode, and `a.matmul(b, fast=True)` the faster one. Only `to_float64()` and `float`
-  round: numpy's own functions raise `TypeError` on a `DDArray`, as do operands with digits that float64 does not hold.
+- `DDArray(hi, lo=None)`: an array of double-double numbers of any shape, the exact sums of two float64 arrays. `+`,
+  `-`, `*`, `/`, `@`, comparisons, slices, `.T`, `reshape`, `sum(axis)`, `cumsum(axis)`, `cumprod(axis)`,
+  `cummax(axis)`, `solve(b)`, `exp()`, `log()`, `sin()`, `cos()`, `sinh()`, `cosh()`, `DDArray.maximum(a, b)`,
+  `DDArray.concatenate(arrays, axis)` and `DDArray.eye(n)`. `@` takes their default mode, and `a.matmul(b, fast=True)`
+  the faster one. Only `to_float64()` and `float` round: numpy's own functions raise `TypeError` on a `DDArray`, as do
+  operands with digits that float64 does not hold.
 - `add`, `sub`, `mul`, `div(ah, al, bh, bl)`: elementwise, any length, 8 lanes at a time on the best SIMD backend the
   CPU has (AVX-512, AVX2, SSE2, NEON or plain), bitwise the same results on every backend; `dd_op(op, ...)` with op 0
   add, 1 mul, 2 div, 3 sub.
@@ -164,6 +166,35 @@ print((b @ x - [1.0, 2.0]).hi)            # zero to about 32 digits
   `apply(uh, ul)`, the product A u in double-double, and `precond(rh, rl)`, an approximate solve such as an f64 LU of
   A: the refinement of a mixed-precision solve to double-double accuracy (`coef="f64"` keeps the coefficients in
   float64, which is cheaper and stalls near float64 accuracy, enough inside a Newton iteration).
+
+## Elementary functions
+
+`exp()`, `log()`, `sin()`, `cos()`, `sinh()` and `cosh()` of a `DDArray` work elementwise on any shape, 8 numbers at a
+time, and give the bits of the Rust crate's functions on every backend:
+
+```python
+x = md.DDArray([0.5, 1e-10]) / 3
+print((x.sinh() / x - 1).hi)              # 4.636e-03 and 1.852e-22, near x^2/6: sinh keeps its digits near 0
+```
+
+Each result is within c 2^-106 |f(x)| + e of the exact f(x):
+
+| Function | Range of x | c | e | Outside the range | Proof |
+|---|---|---|---|---|---|
+| `exp` | -745.2 to 709.78 | 5.465 | 2^-1073 | 0 below, inf above | Proposition 44 of the paper, checked by Lean 4 (`DDSpec.lean`) |
+| `log` | every positive finite x | 15.351 | 2^-1071 | -inf at 0, NaN below | as `exp` |
+| `sin`, `cos` | hi from -2^52 to 2^52 | 7.85 | 2^-1163 | NaN | Theorem 35 of the paper, checked by Lean 4 (`DDTrig2.lean`), barring underflow inside |
+| `sinh` | -710.47 to 710.47 | 9.83 | 0 | inf of x's sign | by hand, in the crate's `src/explog/hyperbolic.rs` |
+| `cosh` | -710.47 to 710.47 | 8.96 | 0 | inf | as `sinh` |
+
+- All the bounds are proved, those of `sinh` and `cosh` from `exp`'s and the published bounds of the double-double
+  operations, neither in [the paper](https://github.com/nmoinvaz/multidouble/blob/main/paper/expansion-error-bounds.pdf)
+  nor by Lean.
+- `exp` has full precision down to x = -672. Below, its low part falls under float64's range and the term e is the
+  larger one: at x = -700 about 63 bits are left, and at -745 none.
+- `sin` and `cos` keep the bound next to the multiples of pi, and `sinh` and `log` next to their zeros.
+- `sinh(-x)` is `-sinh(x)` and `cosh(-x)` is `cosh(x)` to the last bit.
+- NaN gives NaN, and an infinite x gives NaN for `sin` and `cos`. No warning is given.
 
 ## Build and test
 

@@ -41,6 +41,7 @@ macro_rules! f64_args {
 
 mod accumulate;
 mod dense;
+mod functions;
 mod hessenberg;
 mod octo;
 
@@ -1356,6 +1357,7 @@ fn _multidouble(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(isa, m)?)?;
     octo::register(m)?;
     accumulate::register(m)?;
+    functions::register(m)?;
     dense::register(m)?;
     hessenberg::register(m)?;
     Ok(())
