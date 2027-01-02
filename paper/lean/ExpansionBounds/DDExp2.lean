@@ -226,29 +226,15 @@ theorem dd2_run (hp : p = 53) {O : DWOps} (hO : DWSpec p O ηP T) (x : ℝ × �
     unfold dd2R at h1 ⊢
     linarith [a2.trans hRM]
 
-/-- Proposition 44 (`prop:ddexplog`) for `DD::exp`, at `p = 53` with multidouble's constants and binary64's
-subnormals: for a double word `x` with `|x_h| ≤ 745.2`, with `e` the exponent of step (2)'s `U` (`-1023` where
-`U < 2^{-1022}`), the degree `d'` of step (3), the core's scaling of `r` up by `2^{-e}` exact, as in Lemma 33, and its
-scaling back and the last scaling rounded by `S`, the last in two steps, `2^{k₁}` then `2^{k₂}` with `k₂ ≤ 0`:
-`|y - e^x| ≤ 5.465u² e^x + 2^{-1073}`.
-
-What remains assumed: the four published bounds of the double-word operations (`DWSpec`: AccurateDWPlusDW,
-DWPlusFP, DWTimesFP3 and DWTimesDW2 return double words within `e_A`, `e_F`, `e_M` and `e_P` of their exact
-results, DWTimesDW2 up to the slack `η_P = 2^{-1070}`); the rounding rule of a scaling (`hS`: a value is kept, or it
-is below `2^{-1022}` and is rounded to a multiple of `2^{-1074}` within `2^{-1075}`); and no overflow, the model
-having no largest finite value. The floors
-of the scaling back are not assumed: the kernel checks them for each case. multidouble takes `k₁ = k/2`, rounded
-toward zero, so `k₂ > 0` where `k > 0`; both steps then scale up, which binary64 does exactly, and the value is that
-of the split `(k, 0)`. The four algorithms meet `DWSpec` in the model, (A2) (`ddOps_spec'` in `DDSpec.lean`), and so
-does `ddOpsB` in binary64 with subnormals, (A2u) (`ddOpsB_spec`): its DWTimesDW2 is binary64's, and its DWTimesFP3 the
-model's, which binary64's equals at the reduction's `(c_ℓ, -k)` with `k` an integer (`dwTimesFP3B_int`) -/
-theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) T) (S : ℝ → ℝ)
+/-- `prop44_exp`, and step (3)'s `t` is a double word, as the operations on `DWPlusFP(t, 1)` ask -/
+theorem prop44_exp_both (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) T) (S : ℝ → ℝ)
     (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
     (x : ℝ × ℝ) (hx : DW p x) (hx0 : |x.1| ≤ 7452 / 10) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p x.1) (hk2 : k₂ ≤ 0)
     (e : ℤ)
     (hsel : ((2 : ℝ) ^ e ≤ dd2U p (dd2R p O x) ∧ dd2U p (dd2R p O x) < (2 : ℝ) ^ (e + 1)) ∨
       (dd2U p (dd2R p O x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023)) :
-    |S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
+    DW p (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O x) dd2F (ddDeg e)) ∧
+      |S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
           (O.addF (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O x) dd2F (ddDeg e)) 1).1)) +
         S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
           (O.addF (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O x) dd2F (ddDeg e)) 1).2)) -
@@ -408,23 +394,58 @@ theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) :
     have := hlow h1
     have he0 : (0 : ℝ) < (2 : ℝ) ^ e := by positivity
     nlinarith
+  have hbd : ((bq : ℚ) : ℝ) < d' + 2 := by
+    have h1 : ((bq : ℚ) : ℝ) ≤ 1 := by exact_mod_cast hbq1
+    have h2 : (1 : ℝ) ≤ (d' : ℝ) := by exact_mod_cast hd1
+    linarith
+  have hlo : d' ≠ 1 → (2 : ℝ) ^ (-967 : ℤ) * (1 + u p) ≤ ((aq : ℚ) : ℝ) / (1 + ((aq : ℚ) : ℝ)) -
+      ddCoreE p ((dd2EtaP : ℚ) : ℝ) (coreT pos ((bq : ℚ) : ℝ) 0) 0 ((bq : ℚ) : ℝ)
+        (fun k => ((dd2Phi k : ℚ) : ℝ)) d' := fun hd => by
+    rw [← hfl]
+    exact ddFloor_le p hu h4u pos hbq0 hbq1 dd2EtaP dd2Phi d' (s1 hd)
+  have haq0 : (0 : ℝ) ≤ ((aq : ℚ) : ℝ) := by exact_mod_cast b1
+  rw [hR] at hab1 hab2 hpos
+  have htdw := (dd_core p hO h4u (SclDW.of_grid p hp S hS) r hrdw _ _ haq0 hab1 hab2 e d' hd1 hbd dd2F (dd2F_dw p hp)
+    (fun k => ((dd2Phi k : ℚ) : ℝ)) hφ pos hpos hlo he).2.1
   have hthm := dd_thm40_case_sub p hp hO S hS r hrdw (dwVal x) k₁ k₂ hk2 ((dyQ dd2DeltaS : ℚ) : ℝ)
-    (by rw [hk, ← hR]; exact hδ) ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) (by exact_mod_cast b1) (by rw [← hR]; exact hab1)
-    (by rw [← hR]; exact hab2) e d' hd1
-    (by
-      have h1 : ((bq : ℚ) : ℝ) ≤ 1 := by exact_mod_cast hbq1
-      have h2 : (1 : ℝ) ≤ (d' : ℝ) := by exact_mod_cast hd1
-      linarith)
-    dd2F (dd2F_dw p hp) (fun k => ((dd2Phi k : ℚ) : ℝ)) hφ pos (by rw [← hR]; exact hpos)
-    (fun hd => by
-      rw [← hfl]
-      exact ddFloor_le p hu h4u pos hbq0 hbq1 dd2EtaP dd2Phi d' (s1 hd)) he
+    (by rw [hk, ← hR]; exact hδ) ((aq : ℚ) : ℝ) ((bq : ℚ) : ℝ) haq0 hab1 hab2 e d' hd1 hbd
+    dd2F (dd2F_dw p hp) (fun k => ((dd2Phi k : ℚ) : ℝ)) hφ pos hpos hlo he
   -- the kernel's bound of the case
   have hcert := ddExpEps_le p hu h4u pos b1 b2 cD0 b3 dd2Phi d' s2 s3
   rw [heta] at hcert
   have hε : ((5465 / 1000 * red8U ^ 2 : ℚ) : ℝ) = 5465 / 1000 * u p ^ 2 := by push_cast; rw [hu]
   have hcert2 := hcert.trans ((Rat.cast_le (K := ℝ)).mpr s4)
   rw [hε] at hcert2
-  exact hthm.trans (add_le_add (mul_le_mul_of_nonneg_right hcert2 (Real.exp_pos _).le) le_rfl)
+  exact ⟨htdw, hthm.trans (add_le_add (mul_le_mul_of_nonneg_right hcert2 (Real.exp_pos _).le) le_rfl)⟩
+
+/-- Proposition 44 (`prop:ddexplog`) for `DD::exp`, at `p = 53` with multidouble's constants and binary64's
+subnormals: for a double word `x` with `|x_h| ≤ 745.2`, with `e` the exponent of step (2)'s `U` (`-1023` where
+`U < 2^{-1022}`), the degree `d'` of step (3), the core's scaling of `r` up by `2^{-e}` exact, as in Lemma 33, and its
+scaling back and the last scaling rounded by `S`, the last in two steps, `2^{k₁}` then `2^{k₂}` with `k₂ ≤ 0`:
+`|y - e^x| ≤ 5.465u² e^x + 2^{-1073}`.
+
+What remains assumed: the four published bounds of the double-word operations (`DWSpec`: AccurateDWPlusDW,
+DWPlusFP, DWTimesFP3 and DWTimesDW2 return double words within `e_A`, `e_F`, `e_M` and `e_P` of their exact
+results, DWTimesDW2 up to the slack `η_P = 2^{-1070}`); the rounding rule of a scaling (`hS`: a value is kept, or it
+is below `2^{-1022}` and is rounded to a multiple of `2^{-1074}` within `2^{-1075}`); and no overflow, the model
+having no largest finite value. The floors
+of the scaling back are not assumed: the kernel checks them for each case. multidouble takes `k₁ = k/2`, rounded
+toward zero, so `k₂ > 0` where `k > 0`; both steps then scale up, which binary64 does exactly, and the value is that
+of the split `(k, 0)`. The four algorithms meet `DWSpec` in the model, (A2) (`ddOps_spec'` in `DDSpec.lean`), and so
+does `ddOpsB` in binary64 with subnormals, (A2u) (`ddOpsB_spec`): its DWTimesDW2 is binary64's, and its DWTimesFP3 the
+model's, which binary64's equals at the reduction's `(c_ℓ, -k)` with `k` an integer (`dwTimesFP3B_int`) -/
+theorem prop44_exp (hp : p = 53) {O : DWOps} (hO : DWSpec p O ((dd2EtaP : ℚ) : ℝ) T) (S : ℝ → ℝ)
+    (hS : ∀ v, S v = v ∨ (Mult (-1074) (S v) ∧ |v| < (2 : ℝ) ^ (-1022 : ℤ) ∧ |S v - v| ≤ (2 : ℝ) ^ (-1075 : ℤ)))
+    (x : ℝ × ℝ) (hx : DW p x) (hx0 : |x.1| ≤ 7452 / 10) (k₁ k₂ : ℤ) (hk : k₁ + k₂ = expK p x.1) (hk2 : k₂ ≤ 0)
+    (e : ℤ)
+    (hsel : ((2 : ℝ) ^ e ≤ dd2U p (dd2R p O x) ∧ dd2U p (dd2R p O x) < (2 : ℝ) ^ (e + 1)) ∨
+      (dd2U p (dd2R p O x) < (2 : ℝ) ^ (-1022 : ℤ) ∧ e = -1023)) :
+    |S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
+          (O.addF (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O x) dd2F (ddDeg e)) 1).1)) +
+        S ((2 : ℝ) ^ k₂ * S ((2 : ℝ) ^ k₁ *
+          (O.addF (ddExpT O (fun v => (S v.1, S v.2)) e (dd2R p O x) dd2F (ddDeg e)) 1).2)) -
+        Real.exp (dwVal x)| ≤
+      5465 / 1000 * u p ^ 2 * Real.exp (dwVal x) + (2 : ℝ) ^ (-1073 : ℤ) :=
+  (prop44_exp_both p hp hO S hS x hx hx0 k₁ k₂ hk hk2 e hsel).2
 
 end ExpansionBounds
