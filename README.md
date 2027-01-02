@@ -367,8 +367,9 @@ about 6 u², for every pair of double-words, and `mul_recip`'s 7 u² and 2.00003
 octo-double bounds are proved in [the paper](paper/expansion-error-bounds.pdf), where the add, multiply, divide and
 square root each have a second term at most 2⁻¹⁵ of the first. The quad-double bounds are the thresholds the tests
 check, for the default `+`, `*` and `/`; `ieee_add`, `accurate_mul`, `sloppy_div` and `accurate_div` keep 8 u⁴, 8 u⁴,
-32 u⁴ and 16 u⁴. The bounds of sinh and cosh are proved by hand from exp's and the published ones, beside their code in
-[`src/explog/hyperbolic.rs`](src/explog/hyperbolic.rs), not in the paper.
+32 u⁴ and 16 u⁴. The bounds of sinh and cosh follow from exp's and the published ones. Their proof is beside their code
+in [`src/explog/hyperbolic.rs`](src/explog/hyperbolic.rs), not in the paper, and
+[Lean 4 checks it](paper/lean/ExpansionBounds/DDHyp2.lean).
 
 The elementary functions' bounds also have a range and an absolute term. The absolute term exceeds the relative one only
 for exp below eˣ = 2⁻⁶⁴⁸ (2⁻⁹⁶⁹ for the double-double) and for ln where |ln x| < 2⁻⁸⁸ (2⁻⁹⁶⁸), and the ln bound is
