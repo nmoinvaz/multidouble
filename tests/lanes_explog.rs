@@ -19,6 +19,9 @@
 //! function that scales (the double-double and quad-double results end above the subnormals, so a wrong power of two
 //! cannot show there); with each of the scalar functions' mutations, which the lanes share, it still passes.
 //!
+//! `DV::sinh` and `DV::cosh` are compared with `DD`'s on exp's arguments and around their own branches, with the
+//! controls `LANE_STEP` and `LANE_NAN`.
+//!
 //! ```text
 //! cargo test --release --test lanes_explog
 //! cargo test --release --test lanes_explog --features mutate
@@ -407,6 +410,53 @@ fn every_backend(div: usize, scaling: bool) -> Vec<(&'static str, Row)> {
         .collect()
 }
 
+/// the lanes of `DV::sinh` and `DV::cosh` that differ from `DD::sinh` and `DD::cosh` on count vectors, whose lanes take
+/// exp's kinds of argument or lie within 3 ulps of a branch or of the overflow
+#[derive(Clone)]
+struct Hyperbolic {
+    count: usize,
+}
+
+impl Kernel for Hyperbolic {
+    type Output = [usize; 2];
+    #[inline(always)]
+    fn run<S: Simd>(self) -> [usize; 2] {
+        let mut r = Rng(140);
+        let mut misses = [0; 2];
+        for (mut x, _) in vectors(&mut r, F::Exp, 2, self.count, false) {
+            for p in &mut x {
+                if r.next_u64().is_multiple_of(4) {
+                    let c = [2f64.powi(-53), 1.0, 1.5, 40.0, 710.4758600739439][(r.next_u64() % 5) as usize];
+                    let hi = f64::from_bits(c.to_bits() - 3 + r.next_u64() % 6) * r.sym().signum();
+                    let d = DD::new(hi, r.sym() * hi * pow2i(-53));
+                    (p[0], p[1]) = (d.hi, d.lo);
+                }
+            }
+            let v = <DV<S> as Lanes<S>>::load(&x);
+            for (k, y) in [v.sinh(), v.cosh()].into_iter().enumerate() {
+                for j in 0..8 {
+                    let d = DD {
+                        hi: x[j][0],
+                        lo: x[j][1],
+                    };
+                    let want = if k == 0 { d.sinh() } else { d.cosh() };
+                    let got = y.lane(j);
+                    misses[k] += !(same(got.hi, want.hi) && same(got.lo, want.lo)) as usize;
+                }
+            }
+        }
+        misses
+    }
+}
+
+#[test]
+fn sinh_and_cosh_lanes_match_scalar_bit_for_bit() {
+    let count = if cfg!(debug_assertions) { 2000 } else { 16000 };
+    for (isa, misses) in simd::for_each_available(Hyperbolic { count }) {
+        assert_eq!(misses, [0, 0], "{isa}");
+    }
+}
+
 #[test]
 fn lanes_match_scalar_bit_for_bit() {
     common::big_stack(|| {
@@ -422,6 +472,31 @@ fn lanes_match_scalar_bit_for_bit() {
         // a fair share of the vectors mixes special values with other lanes in one call
         assert!(rows.iter().all(|(_, r)| r.mixed * 4 >= r.lanes / 8), "{rows:#?}");
     });
+}
+
+/// The controls of sinh and cosh (feature `mutate`): a skipped Horner step and flipped NaN signs fail the check on
+/// every backend, and the breaks that the scalar functions share leave it passing.
+#[cfg(feature = "mutate")]
+#[test]
+fn sinh_and_cosh_control_fires() {
+    use multidouble::explog::mutate;
+    for (id, caught) in [
+        (mutate::LANE_STEP, true),
+        (mutate::LANE_NAN, true),
+        (mutate::HYP_TERMS, false),
+        (mutate::HYP_RECIP, false),
+    ] {
+        mutate::set(id);
+        let rows = simd::for_each_available(Hyperbolic { count: 2000 });
+        mutate::set(0);
+        for (isa, misses) in rows {
+            let name = mutate::NAMES[id as usize];
+            assert!(
+                misses.iter().all(|&m| (m > 0) == caught),
+                "'{name}' on {isa}: {misses:?}"
+            );
+        }
+    }
 }
 
 /// The controls (feature `mutate`): the lanes' own breaks fail the check on every backend, the skipped Horner step and

@@ -61,6 +61,8 @@ use crate::qv::{self, QV};
 use crate::simd::Simd;
 use crate::v8::{M8, V8};
 
+mod hyperbolic;
+
 /// Deliberate breakage for the controls (feature `mutate`; ids below, 0 = none).
 pub mod mutate {
     /// exp's reduction: ln 2's tail `LN2_LO` cut to its first part, an error of about |k| 2^-102 in r
@@ -88,8 +90,12 @@ pub mod mutate {
     pub const LANE_NAN: u32 = 10;
     /// the f64 functions' fast paths (`exp`, `ln`, `atan2`) without their rounding test: RN of the approximation
     pub const FAST_UNTESTED: u32 = 11;
+    /// sinh and cosh: the series three terms shorter
+    pub const HYP_TERMS: u32 = 12;
+    /// sinh and cosh: e^-|x| / 2 left out everywhere past the series
+    pub const HYP_RECIP: u32 = 13;
     /// the mutations' descriptions, by id
-    pub const NAMES: [&str; 12] = [
+    pub const NAMES: [&str; 14] = [
         "none",
         "exp: ln 2's tail cut to one part",
         "exp: Taylor polynomial at half its degree",
@@ -102,6 +108,8 @@ pub mod mutate {
         "lanes: lane 0's powers of two in ln's series",
         "lanes: NaN lanes from the lanes' arithmetic, NaN signs flipped",
         "f64 fast paths: the rounding test skipped",
+        "sinh, cosh: series three terms shorter",
+        "sinh, cosh: e^-|x| / 2 left out",
     ];
 
     #[cfg(feature = "mutate")]

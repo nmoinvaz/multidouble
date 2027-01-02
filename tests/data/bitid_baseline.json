@@ -4,6 +4,7 @@
     "dd.elementary": "2ee3439adf0d7e468be49731e3cfe6d9e1f6997951f699369c7ae6682c8a446d",
     "dd.pow2_near": "d90710566945c7fcbd5b3b225cdf9aeb59d656bded37bdd66a1fa822fe5ebd19",
     "dd.powi": "787ed050b414c5584309e2a3fa89b2a7a04f95661c4b06b65923da346201b22e",
+    "dd.sinh_cosh": "145dd6c9fdda01b6e2f78d89da3562138180664e06637bb56595ad2357af9344",
     "dd.sqrt_tiny": "dd4409ec6c89d9c9e3cef233ec7ec7369bcce1cf5578cce1e9757c42b279d3ba",
     "dense.inv_lstsq_eigh": "69a39f788e0f0816d130ea637f7eedca611b2cac3042683b39c970c259b5014f",
     "dense.solve": "e55fde26a805a9c637c098159a75cc28211f9f19b5a169b9a18b260b351ebb36",

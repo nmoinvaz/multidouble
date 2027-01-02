@@ -196,6 +196,14 @@ fn scalar_items(out: &mut BTreeMap<String, Vec<u64>>) {
     let big = DD::new(1e6, 0.123);
     [big.sin(), big.cos(), big.tan()].iter().for_each(|&v| w.dd(v));
     out.insert("dd.elementary".into(), w.0);
+    // from a generator of their own, so that the items after keep their inputs
+    let (mut w, mut g) = (Words::default(), Rng(21));
+    for k in 0..64 {
+        let x = g.dd().mul_f([1.0, 2.0, 20.0, 700.0][k % 4]);
+        w.dd(x.sinh());
+        w.dd(x.cosh());
+    }
+    out.insert("dd.sinh_cosh".into(), w.0);
 
     let mut w = Words::default();
     for _ in 0..64 {

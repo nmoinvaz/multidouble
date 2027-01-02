@@ -33,17 +33,17 @@ The lanes give the scalar type's bits on every backend. The scalar types have `s
 on the lanes, NaNs included), and `sin`, `cos`, `tan` and `sin_cos` for arguments whose leading part is at most 2⁵² in
 magnitude, reduced by π/2 to 1216 bits with the bits of exact integer arithmetic. The lanes have `sin`, `cos`, `tan` and
 `sin_cos` too, with the scalar results' bits, NaNs included, and every type has `mul_pwr2`, a scaling by a power of two
-that is exact barring overflow and underflow. Two operations trade accuracy for speed. `DD::fast_div` divides with two
-divisions instead of three, within a proven 15 u² + 56 u³ barring underflow and overflow, and `OD::sloppy_mul` takes
-about 1/1.35 of the time of `*` and gives up 7 to 9 of the 424 bits. An octo-double meets a double-double through
-`OD::mul_dd`, `OD::add_dd` and `OdAcc::add_prod_dd`, which skip the zero parts' products and give the promoted
-operation's bits, a NaN's sign and payload aside. `DD::new`, `QD::new` and `OD::new` (and `OV::new` on each lane) take
-parts in any order and return their exact sum, largest part first, each part at most the ulp of the one before.
-`DD::recip_int(k)`, `QD::recip_int(k)` and `OD::recip_int(k)` are 1/k, and `from_ratio(p, q)` is p/q, rounded to the
-type's parts by exact integer arithmetic (`recip::ratio_parts`): constants that a precision-generic series needs in its
-own rounding, where `DD::ONE / k` widened to quad- or octo-double keeps a 2^-106 error. The lanes have `recip_int` and
-`mul_recip(k)`. The API documentation lists the rest, such as division by a shared divisor and conversion to arrays of
-parts.
+that is exact barring overflow and underflow. `DD` and `DV` also have `sinh` and `cosh`. Two operations trade accuracy
+for speed. `DD::fast_div` divides with two divisions instead of three, within a proven 15 u² + 56 u³ barring underflow
+and overflow, and `OD::sloppy_mul` takes about 1/1.35 of the time of `*` and gives up 7 to 9 of the 424 bits. An
+octo-double meets a double-double through `OD::mul_dd`, `OD::add_dd` and `OdAcc::add_prod_dd`, which skip the zero
+parts' products and give the promoted operation's bits, a NaN's sign and payload aside. `DD::new`, `QD::new` and
+`OD::new` (and `OV::new` on each lane) take parts in any order and return their exact sum, largest part first, each part
+at most the ulp of the one before. `DD::recip_int(k)`, `QD::recip_int(k)` and `OD::recip_int(k)` are 1/k, and
+`from_ratio(p, q)` is p/q, rounded to the type's parts by exact integer arithmetic (`recip::ratio_parts`): constants
+that a precision-generic series needs in its own rounding, where `DD::ONE / k` widened to quad- or octo-double keeps a
+2^-106 error. The lanes have `recip_int` and `mul_recip(k)`. The API documentation lists the rest, such as division by a
+shared divisor and conversion to arrays of parts.
 
 ### Packed storage
 
@@ -352,6 +352,8 @@ gives up in parentheses.
 | ln | 15.351 u² (3.9), proven | 64 u⁴ (6) | 9.926 u⁸ (3.3), proven |
 | sin, cos | 7.85 u² (3.0), proven | 32 u⁴ (5) | 3.17 u⁸ (1.7), proven |
 | tan | 28.5 u² (4.8), proven | 64 u⁴ (6) | 6.42 u⁸ (2.7), proven |
+| sinh | 9.83 u² (3.3), proven | | |
+| cosh | 8.96 u² (3.2), proven | | |
 
 A proven bound holds for every input that meets its hypotheses: for the octo-double, parts on the ladder |xᵢ| ≤
 (2u)ⁱ|x₀| and no underflow in the run, and for the double-double, a double-word. The double-double add's bound is
@@ -364,7 +366,8 @@ about 6 u², for every pair of double-words, and `mul_recip`'s 7 u² and 2.00003
 octo-double bounds are proved in [the paper](paper/expansion-error-bounds.pdf), where the add, multiply, divide and
 square root each have a second term at most 2⁻¹⁵ of the first. The quad-double bounds are the thresholds the tests
 check, for the default `+`, `*` and `/`; `ieee_add`, `accurate_mul`, `sloppy_div` and `accurate_div` keep 8 u⁴, 8 u⁴,
-32 u⁴ and 16 u⁴.
+32 u⁴ and 16 u⁴. The bounds of sinh and cosh are proved by hand from exp's and the published ones, beside their code in
+[`src/explog/hyperbolic.rs`](src/explog/hyperbolic.rs), not in the paper.
 
 The elementary functions' bounds also have a range and an absolute term. The absolute term exceeds the relative one only
 for exp below eˣ = 2⁻⁶⁴⁸ (2⁻⁹⁶⁹ for the double-double) and for ln where |ln x| < 2⁻⁸⁸ (2⁻⁹⁶⁸), and the ln bound is
@@ -376,6 +379,7 @@ relative to |ln x|.
 | tan | \|x₀\| ≤ 2⁵², NaN beyond | 5\|k\|·2⁻¹²¹⁷/\|sin x cos x\|, relative | 5\|k\|·2⁻¹²¹⁷/\|sin x cos x\|, relative |
 | exp | eˣ below f64::MAX + ulp/2, +inf above | 2·2⁻¹⁰⁷⁴ | 8·2⁻¹⁰⁷⁴ |
 | ln | every positive finite x | 2⁻¹⁰⁷¹ | 2⁻⁵⁰⁹ |
+| sinh, cosh | results below f64::MAX + ulp/2, ±inf above | 0 | |
 
 Here k is the multiple of π/2 that the reduction removes, so 5|k|·2⁻¹²¹⁷ < 2⁻¹¹⁶³. The reduction is exact up to π/2's
 1216 fraction bits, which come from Machin's formula [[4]](#ref-machin), π/4 = 4 arctan(1/5) − arctan(1/239), checked
@@ -393,6 +397,7 @@ The largest errors the tests measured on generated inputs, against exact arithme
 | add, multiply, divide | 1.66, 3.12, 1.00 u² | | below 0.01 u⁸ |
 | exp, ln | 1.04, 1.27 u² | 0.55, 0.58 u⁴ | 0.25, 0.0070 u⁸ |
 | sin and cos, tan | 1.82, 4.07 u² | 1.24, 7.18 u⁴ | 0.48, 0.32 u⁸ |
+| sinh, cosh | 1.44, 1.46 u² | | |
 
 The exp and ln row is from ten times the tests' default inputs, and the other rows from the default run. The
 double-double add is measured relative to the result, the quad-double `+` and the octo-double add's second term against
