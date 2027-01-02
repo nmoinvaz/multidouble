@@ -185,6 +185,42 @@ class DDArray:
         s = np.copysign(1.0, self.hi)
         return DDArray._of(s * self.hi, s * self.lo)
 
+    def _function(self, name):
+        hi, lo = md._md.dd_function(name, np.ravel(self.hi), np.ravel(self.lo))
+        return DDArray._of(hi.reshape(self.shape), lo.reshape(self.shape))
+
+    # The bounds below are proved, the package's README says by what. They hold for normalized numbers, as a DDArray's.
+
+    def exp(self):
+        """e^x elementwise, within 5.465 2^-106 e^x + 2^-1073. Below x = -672 the second term is the larger one, as the
+        low part falls below float64's range: at x = -700 only about 63 bits are left. Inf where the result passes
+        float64's largest number (x above 709.78), and 0 below -745.2."""
+        return self._function("exp")
+
+    def log(self):
+        """the natural logarithm elementwise, within 15.351 2^-106 |log x| + 2^-1071 for every positive finite x; -inf
+        for 0 and NaN for a negative number"""
+        return self._function("log")
+
+    def sin(self):
+        """the sine elementwise, within 7.85 2^-106 |sin x| + 2^-1163 for |hi| <= 2^52, also next to the multiples of
+        pi, barring underflow inside; NaN beyond 2^52 and for an infinity"""
+        return self._function("sin")
+
+    def cos(self):
+        """the cosine elementwise, within 7.85 2^-106 |cos x| + 2^-1163 for |hi| <= 2^52, as ``sin``"""
+        return self._function("cos")
+
+    def sinh(self):
+        """the hyperbolic sine elementwise, within 9.83 2^-106 |sinh x|, also near 0, and odd bit for bit; infinite where
+        the result passes float64's largest number (|x| above 710.47)"""
+        return self._function("sinh")
+
+    def cosh(self):
+        """the hyperbolic cosine elementwise, within 8.96 2^-106 cosh x, and even bit for bit; inf where the result
+        passes float64's largest number (|x| above 710.47)"""
+        return self._function("cosh")
+
     def _order(self, other, low, equal):
         """elementwise: whether self is below other by `low`, or equal to it where `equal`. The parts are normalized, so
         the hi parts decide unless they are equal."""
