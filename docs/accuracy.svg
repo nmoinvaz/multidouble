@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="890" height="683" viewBox="0 0 890 683" font-family="system-ui, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="890" height="739" viewBox="0 0 890 739" font-family="system-ui, sans-serif">
 <style>@media (prefers-color-scheme: dark){[fill="#fcfcfb"]{fill:#201f1d}[stroke="#fcfcfb"]{stroke:#201f1d}[fill="#0b0b0b"]{fill:#e8e6e3}[stroke="#0b0b0b"]{stroke:#e8e6e3}[fill="#52514e"]{fill:#a8a49d}[stroke="#52514e"]{stroke:#a8a49d}[fill="#e7e6e2"]{fill:#343230}[stroke="#e7e6e2"]{stroke:#343230}[fill="#c98500"]{fill:#d69a2d}[stroke="#c98500"]{stroke:#d69a2d}[fill="#eb6834"]{fill:#dd5c26}[stroke="#eb6834"]{stroke:#dd5c26}[fill="#eda100"]{fill:#c08800}[stroke="#eda100"]{stroke:#c08800}[fill="#e87ba4"]{fill:#d1678f}[stroke="#e87ba4"]{stroke:#d1678f}[fill="#4a3aa7"]{fill:#7263cf}[stroke="#4a3aa7"]{stroke:#7263cf}[fill="#a6339a"]{fill:#c257b5}[stroke="#a6339a"]{stroke:#c257b5}[fill="#7a7668"]{fill:#948e82}[stroke="#7a7668"]{stroke:#948e82}}</style>
-<rect width="890" height="683" fill="#fcfcfb"/>
+<rect width="890" height="739" fill="#fcfcfb"/>
 <text x="16.0" y="24.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="normal">Error bounds and the largest measured errors, per operation and precision</text>
 <text x="16.0" y="40.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">in units of uⁿ = 2⁻⁵³ⁿ, the rounding of the 53n bits of n parts: proven bounds, the tests' thresholds, and the tests' largest errors; lower is better</text>
 <g><circle cx="21.0" cy="66.0" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>double-double</title></g>
@@ -15,29 +15,29 @@
 <text x="611.8" y="70.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="normal">tested bound</text>
 <g><polygon points="711.4,59.5 717.9,66.0 711.4,72.5 704.9,66.0" fill="#52514e" stroke="#fcfcfb" stroke-width="2"/><title>largest measured</title></g>
 <text x="722.4" y="70.0" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="normal">largest measured</text>
-<line x1="150.0" y1="118.0" x2="150.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="178.0" y1="118.0" x2="178.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<text x="178.0" y="626.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">0.01</text>
-<line x1="206.0" y1="118.0" x2="206.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="243.0" y1="118.0" x2="243.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="271.0" y1="118.0" x2="271.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<text x="271.0" y="626.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">0.1</text>
-<line x1="299.0" y1="118.0" x2="299.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="336.0" y1="118.0" x2="336.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="364.0" y1="118.0" x2="364.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<text x="364.0" y="626.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">1</text>
-<line x1="392.0" y1="118.0" x2="392.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="429.0" y1="118.0" x2="429.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="457.0" y1="118.0" x2="457.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<text x="457.0" y="626.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
-<line x1="485.0" y1="118.0" x2="485.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="522.0" y1="118.0" x2="522.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<line x1="550.0" y1="118.0" x2="550.0" y2="611.0" stroke="#e7e6e2" stroke-width="1"/>
-<text x="550.0" y="626.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
-<line x1="150.0" y1="611.0" x2="550.0" y2="611.0" stroke="#52514e" stroke-width="1"/>
-<line x1="150.0" y1="118.0" x2="150.0" y2="611.0" stroke="#52514e" stroke-width="1"/>
-<text x="350.0" y="645.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="normal">relative error (units of uⁿ, u = 2⁻⁵³)</text>
-<line x1="364.0" y1="118.0" x2="364.0" y2="611.0" stroke="#52514e" stroke-width="1"/>
+<line x1="150.0" y1="118.0" x2="150.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="178.0" y1="118.0" x2="178.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="178.0" y="682.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">0.01</text>
+<line x1="206.0" y1="118.0" x2="206.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="243.0" y1="118.0" x2="243.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="271.0" y1="118.0" x2="271.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="271.0" y="682.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">0.1</text>
+<line x1="299.0" y1="118.0" x2="299.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="336.0" y1="118.0" x2="336.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="364.0" y1="118.0" x2="364.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="364.0" y="682.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">1</text>
+<line x1="392.0" y1="118.0" x2="392.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="429.0" y1="118.0" x2="429.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="457.0" y1="118.0" x2="457.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="457.0" y="682.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">10</text>
+<line x1="485.0" y1="118.0" x2="485.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="522.0" y1="118.0" x2="522.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<line x1="550.0" y1="118.0" x2="550.0" y2="667.0" stroke="#e7e6e2" stroke-width="1"/>
+<text x="550.0" y="682.0" font-size="11" fill="#52514e" text-anchor="middle" font-weight="normal" font-variant-numeric="tabular-nums">100</text>
+<line x1="150.0" y1="667.0" x2="550.0" y2="667.0" stroke="#52514e" stroke-width="1"/>
+<line x1="150.0" y1="118.0" x2="150.0" y2="667.0" stroke="#52514e" stroke-width="1"/>
+<text x="350.0" y="701.0" font-size="12" fill="#0b0b0b" text-anchor="middle" font-weight="normal">relative error (units of uⁿ, u = 2⁻⁵³)</text>
+<line x1="364.0" y1="118.0" x2="364.0" y2="667.0" stroke="#52514e" stroke-width="1"/>
 <text x="364.0" y="112.0" font-size="10" fill="#52514e" text-anchor="middle" font-weight="normal">1 uⁿ: the rounding of 53n bits</text>
 <text x="670.0" y="112.0" font-size="10" fill="#52514e" text-anchor="end" font-weight="bold">bound</text>
 <text x="790.0" y="112.0" font-size="10" fill="#52514e" text-anchor="end" font-weight="bold">measured</text>
@@ -184,13 +184,27 @@
 <g><circle cx="439.1" cy="598.5" r="5.5" fill="#1baf7a" stroke="#fcfcfb" stroke-width="2"/><title>tan, octo-double: proven bound 6.42 u⁸, 2.7 of 424 bits given up</title></g>
 <text x="670.0" y="602.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">6.42 u⁸</text>
 <text x="790.0" y="602.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">0.32 u⁸</text>
-<g opacity="0.35"><line x1="626.0" y1="611.0" x2="568.0" y2="611.0" stroke="#52514e" stroke-width="2"/><polygon points="562.0,611.0 571.0,607.0 571.0,615.0" fill="#52514e"/><text x="594.0" y="604.0" font-size="11" fill="#52514e" text-anchor="middle" transform="rotate(360.0 594.0 611.0)">better</text></g>
+<text x="16.0" y="630.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="normal">sinh</text>
+<text x="140.0" y="630.5" font-size="10" fill="#2a78d6" text-anchor="end" font-weight="bold">DD</text>
+<line x1="378.7" y1="626.5" x2="456.3" y2="626.5" stroke="#2a78d6" stroke-width="2"/>
+<g><polygon points="378.7,620.0 385.2,626.5 378.7,633.0 372.2,626.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>sinh, double-double: largest measured 1.44 u²</title></g>
+<g><circle cx="456.3" cy="626.5" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>sinh, double-double: proven bound 9.83 u², 3.3 of 106 bits given up</title></g>
+<text x="670.0" y="630.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">9.83 u²</text>
+<text x="790.0" y="630.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1.44 u²</text>
+<text x="16.0" y="658.5" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="normal">cosh</text>
+<text x="140.0" y="658.5" font-size="10" fill="#2a78d6" text-anchor="end" font-weight="bold">DD</text>
+<line x1="379.3" y1="654.5" x2="452.6" y2="654.5" stroke="#2a78d6" stroke-width="2"/>
+<g><polygon points="379.3,648.0 385.8,654.5 379.3,661.0 372.8,654.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>cosh, double-double: largest measured 1.46 u²</title></g>
+<g><circle cx="452.6" cy="654.5" r="5.5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><title>cosh, double-double: proven bound 8.96 u², 3.2 of 106 bits given up</title></g>
+<text x="670.0" y="658.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">8.96 u²</text>
+<text x="790.0" y="658.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="normal" font-variant-numeric="tabular-nums">1.46 u²</text>
+<g opacity="0.35"><line x1="626.0" y1="667.0" x2="568.0" y2="667.0" stroke="#52514e" stroke-width="2"/><polygon points="562.0,667.0 571.0,663.0 571.0,671.0" fill="#52514e"/><text x="594.0" y="660.0" font-size="11" fill="#52514e" text-anchor="middle" transform="rotate(360.0 594.0 667.0)">better</text></g>
 <circle cx="364.0" cy="164.5" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
 <line x1="373.6" y1="161.6" x2="410.0" y2="150.5" stroke="#0b0b0b" stroke-width="1"/>
 <text x="414.0" y="154.5" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="bold">proven: no bits lost</text>
 <circle cx="499.3" cy="564.5" r="10" fill="none" stroke="#0b0b0b" stroke-width="1.5"/>
 <line x1="489.6" y1="562.2" x2="439.3" y2="550.5" stroke="#0b0b0b" stroke-width="1"/>
 <text x="435.3" y="554.5" font-size="11" fill="#0b0b0b" text-anchor="end" font-weight="bold">loosest proven: 4.8 bits</text>
-<text x="16.0" y="671.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">multidouble 5.1.0, README Accuracy tables: bounds proved or checked by the tests, largest errors of the tests</text>
-<a href="https://github.com/nmoinvaz/multidouble"><text x="874" y="671" font-size="10" fill="#52514e" text-anchor="end" text-decoration="underline">github.com/nmoinvaz/multidouble</text></a>
+<text x="16.0" y="727.0" font-size="10" fill="#52514e" text-anchor="start" font-weight="normal">multidouble, README Accuracy tables: bounds proved or checked by the tests, largest errors of the tests</text>
+<a href="https://github.com/nmoinvaz/multidouble"><text x="874" y="727" font-size="10" fill="#52514e" text-anchor="end" text-decoration="underline">github.com/nmoinvaz/multidouble</text></a>
 </svg>

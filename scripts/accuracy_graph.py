@@ -13,10 +13,10 @@ from graph_extras import sup
 
 DOCS = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "docs")
 REPO = "https://github.com/nmoinvaz/multidouble"
-VERSION = "5.1.0"
 
 # (precision, n parts): bound, whether it is proven (otherwise the tests' threshold), and the largest measured error,
-# None where the README gives none and a pair ("<", v) where it gives only an upper limit
+# None where the README gives none and a pair ("<", v) where it gives only an upper limit; the double-double alone for
+# sinh and cosh
 TYPES = [("double-double", 2), ("quad-double", 4), ("octo-double", 8)]
 SHORT = ["DD", "QD", "OD"]
 ROWS = [
@@ -28,6 +28,8 @@ ROWS = [
     ("ln", [(15.351, True, 1.27), (64, False, 0.58), (9.926, True, 0.0070)]),
     ("sin, cos", [(7.85, True, 1.82), (32, False, 1.24), (3.17, True, 0.48)]),
     ("tan", [(28.5, True, 4.07), (64, False, 7.18), (6.42, True, 0.32)]),
+    ("sinh", [(9.83, True, 1.44)]),
+    ("cosh", [(8.96, True, 1.46)]),
 ]
 
 
@@ -60,7 +62,7 @@ for op, cells in ROWS:
 W = 890
 left, top = 150, 118
 pw, row_h, gap = 400, 17, 11
-nrows = len(ROWS) * len(TYPES)
+nrows = sum(len(cells) for _, cells in ROWS)
 ph = nrows * row_h + gap * (len(ROWS) - 1) + 8
 svg = Svg(W)
 caption(svg, 16, 24, "Error bounds and the largest measured errors, per operation and precision",
@@ -138,7 +140,7 @@ xt, yt = pos[("tan", 0)]
 callout(svg, xt, yt, "loosest proven: 4.8 bits", dx=-60, dy=-14)
 
 body_bottom = top + ph + 44
-height = footnote(svg, [f"multidouble {VERSION}, README Accuracy tables: bounds proved or checked by the tests, "
+height = footnote(svg, ["multidouble, README Accuracy tables: bounds proved or checked by the tests, "
                         "largest errors of the tests"], "", [],
                   body_bottom, repo_url=REPO)
 with open(os.path.join(DOCS, "accuracy.svg"), "w") as f:

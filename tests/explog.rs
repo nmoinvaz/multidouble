@@ -25,6 +25,9 @@
 //! ln, subnormal, with gaps and zero parts, at the top of the ladder (overlapping by a bit, not greedy, with random
 //! signs; not for the double-double, which must be a double-word), and the special values.
 //!
+//! `DD::sinh` and `DD::cosh` are checked against (e^x -+ e^-x) / 2 from the same reference, within the bounds that
+//! src/explog/hyperbolic.rs proves.
+//!
 //! ```text
 //! cargo test --release --test explog                        the checks (EXPLOG_REPORT=1 prints the worst cases)
 //! cargo test --release --test explog --features mutate      and their controls (`explog::mutate`)
@@ -59,6 +62,9 @@ const START_PINNED: [u64; 1] = [0x3ff2_2e14_015c_154d];
 /// the quad-double thresholds, fixed before the first run
 const QD_EXP: f64 = 64.0;
 const QD_LN: f64 = 64.0;
+/// the proven bounds of `DD::sinh` and `DD::cosh` (src/explog/hyperbolic.rs), in units of u^2
+const DD_SINH: f64 = 9.83;
+const DD_COSH: f64 = 8.96;
 
 // -------------------------------------------------------------------------------------------------------------
 // the reference
@@ -1037,6 +1043,146 @@ fn special_values() {
     check::<DD>();
     check::<QD>();
     check::<OD>();
+}
+
+/// sinh x or cosh x for an exact x, within 2^-1300 relative: from the reference's e^x and e^-x, and for sinh x x (1 +
+/// x^2 / 6) below 2^-250, where those two cancel
+fn hyperbolic_ref(x: &Dy, sinh: bool) -> Dy {
+    if sinh && x.to_f64().abs() < pow2i(-250) {
+        // 1/6 to 300 bits
+        let sixth = Dy {
+            neg: false,
+            m: BigU::from_u64(1).shl(300).divrem_small(6).0,
+            e: -300,
+        };
+        return x.add(&x.mul(x).mul(x).mul(&sixth));
+    }
+    let e = |x: &Dy| exp_ref(x, None).expect("inside the reference's domain").dy();
+    let (a, b) = (e(x), e(&Dy::zero().sub(x)));
+    (if sinh { a.sub(&b) } else { a.add(&b) }).ldexp(-1)
+}
+
+/// the error of y as sinh x or cosh x in units of u^2, infinite for a result that is not the canonical infinity where
+/// the exact one rounds past f64::MAX, and for an infinity or NaN below
+fn hyperbolic_err(x: DD, y: DD, sinh: bool) -> f64 {
+    let want = hyperbolic_ref(&exact(x), sinh);
+    let limit = Dy::from_f64(f64::MAX).add(&Dy::from_f64(pow2i(970)));
+    if y.hi.is_infinite() {
+        let over = want.cmp_abs(&limit) != std::cmp::Ordering::Less;
+        let canonical = y.lo == 0.0 && (y.hi > 0.0) == (!sinh || x.hi > 0.0);
+        return if over && canonical { 0.0 } else { f64::INFINITY };
+    }
+    if !(y.hi.is_finite() && y.lo.is_finite()) {
+        return f64::INFINITY;
+    }
+    if want.is_zero() {
+        return if exact(y).is_zero() { 0.0 } else { f64::INFINITY };
+    }
+    exact(y).sub(&want).ratio(&want) / un::<DD>()
+}
+
+/// the largest error of f as sinh or cosh on n double-words of each kind, by kind: over the range, over the arguments
+/// up to 130, near 0, near the multiples of ln 2 / 2, around the branches at 1, 3/2 and 40, at the overflow
+fn hyperbolic_rows(n: usize, seed: u64, sinh: bool, f: impl Fn(DD) -> DD) -> Vec<(&'static str, f64)> {
+    let mut r = Rng(seed);
+    let l2 = ln2();
+    ["range", "to 130", "near 0", "k ln 2 / 2", "branches", "overflow"]
+        .into_iter()
+        .map(|kind| {
+            let worst = (0..n).fold(0.0f64, |w, i| {
+                let hi = match kind {
+                    "range" => 710.4 * r.sym(),
+                    "to 130" => 130.0 * r.sym(),
+                    "near 0" => r.sym() * pow2i(-((r.next_u64() % [60, 1000][i / 4 % 2]) as i32)),
+                    "k ln 2 / 2" => {
+                        let k = (r.next_u64() % 400) as f64 - 200.0;
+                        let c = l2.mul(&Dy::from_f64(k)).ldexp(-1);
+                        greedy::<DD>(&c.add(&rand_in(&mut r, -120, -5, true))).hi
+                    }
+                    "branches" => {
+                        let c = [1.0f64, 1.5, 40.0][i % 3];
+                        r.sym().signum() * f64::from_bits(c.to_bits() - 3 + r.next_u64() % 6)
+                    }
+                    _ => {
+                        let top = 710.4758600739439f64;
+                        r.sym().signum() * f64::from_bits(top.to_bits() - 3 + r.next_u64() % 6)
+                    }
+                };
+                // without a low part in a quarter
+                let lo = r.sym() * hi * pow2i(-53) * (i % 4 > 0) as u8 as f64;
+                let x = DD::new(hi, lo);
+                w.max(hyperbolic_err(x, f(x), sinh))
+            });
+            (kind, worst)
+        })
+        .collect()
+}
+
+/// sinh and cosh within their proven bounds, odd and even bit for bit. Controls: the two exponentials' difference
+/// misses sinh's bound near 0, and so does a result without its low part everywhere.
+#[test]
+fn sinh_and_cosh_within_bounds() {
+    for (sinh, f, bound) in [(true, DD::sinh as fn(DD) -> DD, DD_SINH), (false, DD::cosh, DD_COSH)] {
+        let rows = hyperbolic_rows(800, 31, sinh, f);
+        println!("{} {rows:.3?}", if sinh { "sinh" } else { "cosh" });
+        assert!(rows.iter().all(|r| r.1 <= bound), "{rows:?}");
+        let cut = hyperbolic_rows(200, 31, sinh, |x| DD::from_f64(f(x).hi));
+        assert!(
+            cut.iter().filter(|r| r.0 != "near 0").all(|r| r.1 > bound),
+            "control: {cut:?}"
+        );
+    }
+    let naive = hyperbolic_rows(200, 31, true, |x| (x.exp() - (-x).exp()).mul_pwr2(0.5));
+    assert!(naive.iter().any(|r| r.0 == "near 0" && r.1 > 1e6), "control: {naive:?}");
+    let mut r = Rng(32);
+    for i in 0..20000 {
+        let x = match i % 2 {
+            0 => DD::new(712.0 * r.sym(), 0.0),
+            _ => r.dd(60),
+        };
+        let bits = |y: DD| (y.hi.to_bits(), y.lo.to_bits());
+        assert_eq!(bits((-x).sinh()), bits(-x.sinh()), "{x:?}");
+        assert_eq!(bits((-x).cosh()), bits(x.cosh()), "{x:?}");
+    }
+}
+
+/// sinh and cosh at zeros, infinities, NaN and the least subnormals, and past the overflow
+#[test]
+fn sinh_and_cosh_special_values() {
+    let bits = |y: DD| (y.hi.to_bits(), y.lo.to_bits());
+    let f = DD::from_f64;
+    for x in [0.0, -0.0, pow2i(-1074), -pow2i(-1074), pow2i(-54)] {
+        assert_eq!(bits(f(x).sinh()), (x.to_bits(), 0));
+        assert_eq!(f(x).cosh().hi, 1.0);
+    }
+    for x in [f64::INFINITY, 1e300, 710.5, 711.0] {
+        for (x, s) in [(x, f64::INFINITY), (-x, f64::NEG_INFINITY)] {
+            assert_eq!(bits(f(x).sinh()), (s.to_bits(), 0));
+            assert_eq!(bits(f(x).cosh()), (f64::INFINITY.to_bits(), 0));
+        }
+    }
+    assert!(f(f64::NAN).sinh().hi.is_nan() && f(f64::NAN).cosh().hi.is_nan());
+    // where e^x has overflowed already
+    assert!(f(710.0).exp().hi.is_infinite() && f(710.0).cosh().hi.is_finite());
+}
+
+/// The controls (feature `mutate`): a series three terms shorter and a missing e^-|x| / 2 break both bounds.
+#[cfg(feature = "mutate")]
+#[test]
+fn sinh_and_cosh_controls_fire() {
+    use multidouble::explog::mutate;
+    for id in [mutate::HYP_TERMS, mutate::HYP_RECIP] {
+        for (sinh, f, bound) in [(true, DD::sinh as fn(DD) -> DD, DD_SINH), (false, DD::cosh, DD_COSH)] {
+            mutate::set(id);
+            let rows = hyperbolic_rows(64, 33, sinh, f);
+            mutate::set(0);
+            assert!(
+                rows.iter().any(|r| r.1 > bound),
+                "'{}': {rows:?}",
+                mutate::NAMES[id as usize]
+            );
+        }
+    }
 }
 
 /// The controls (feature `mutate`): each breakage of `explog::mutate` makes the checks of every type fail.
