@@ -23,7 +23,8 @@ const U2: f64 = 1.0 / (1u128 << 106) as f64;
 ///   matrices to the result.
 ///
 /// They model the algorithms step for step with an unbounded range of exponents. The loops over rows and columns and
-/// the equality of a SIMD lane with the scalar code are not part of them.
+/// the equality of a SIMD lane with the scalar code are not part of them. The tests in `src/dot/model.rs` compare the
+/// code with the definitions of the proofs bit for bit, loops and lanes included, on every backend.
 pub fn dd_dot_bound(n: usize, fast: bool) -> Option<f64> {
     if n > 1 << 24 {
         return None;

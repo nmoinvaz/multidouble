@@ -167,6 +167,14 @@ pub(crate) struct Crt<const Q: usize, const ND: usize, const NS: usize, const NC
     cw: [f64; NC],
 }
 
+#[cfg(test)]
+impl<const Q: usize, const ND: usize, const NS: usize, const NC: usize> Crt<Q, ND, NS, NC> {
+    /// m_k, and the tables pa, pb and lim at k and plim
+    pub(crate) fn row(&self, k: usize) -> (f64, [&[f64]; 4]) {
+        (self.m[k], [&self.pa[k], &self.pb[k], &self.lim[k], &self.plim])
+    }
+}
+
 fn is_prime(x: u64) -> bool {
     x >= 2 && (2..).take_while(|d| d * d <= x).all(|d| !x.is_multiple_of(d))
 }

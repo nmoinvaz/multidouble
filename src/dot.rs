@@ -4,6 +4,8 @@
 //! `fast`, in about 40% of the time, each lane sums its products by `DDotAcc` and the lanes are added in double-double.
 //! The Python package's `dd_dot`, `dd_matvec` and `dd_matmul` are these.
 mod bound;
+#[cfg(test)]
+mod model;
 
 pub use bound::{dd_dot_bound, dd_matmul_bound, dd_matvec_bound};
 
